@@ -154,9 +154,35 @@ function listerDossier(args) {
 function ecrireFichier(args) {
   const p = cheminAutorise(args.chemin);
   const txt = String(args.contenu == null ? "" : args.contenu);
+  if (fs.existsSync(p)) {
+    const avant = fs.readFileSync(p, "utf8").split("\n").length;
+    const apres = txt.split("\n").length;
+    if (avant > 40 && apres < avant * 0.6) {
+      throw new Error("écriture refusée : " + args.chemin + " ferait " + apres + " lignes au lieu de " + avant
+        + " (fichier probablement tronqué par la limite de réponse). Pour une modification ciblée, utilise remplacer_texte ; "
+        + "n'utilise ecrire_fichier que si tu peux recopier le fichier entier sans le raccourcir.");
+    }
+  }
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(p, txt, "utf8");
-  return "écrit : " + args.chemin + " (" + txt.length + " caractères)";
+  const echec = verifierBuild();
+  return "écrit : " + args.chemin + " (" + txt.length + " caractères)"
+    + (echec ? "\n" + echec + "\nCorrige avant d'appeler terminer." : "\nbuild ok");
+}
+
+function remplacerTexte(args) {
+  const p = cheminAutorise(args.chemin);
+  if (!fs.existsSync(p)) throw new Error("fichier introuvable : " + args.chemin);
+  const ancien = String(args.ancien == null ? "" : args.ancien);
+  const nouveau = String(args.nouveau == null ? "" : args.nouveau);
+  if (!ancien) throw new Error("le texte à remplacer est vide");
+  const txt = fs.readFileSync(p, "utf8");
+  const combien = txt.split(ancien).length - 1;
+  if (!combien) throw new Error("texte introuvable dans " + args.chemin + " — recopie-le exactement depuis lire_fichier");
+  fs.writeFileSync(p, txt.split(ancien).join(nouveau), "utf8");
+  const echec = verifierBuild();
+  return "remplacé " + combien + " fois dans " + args.chemin
+    + (echec ? "\n" + echec + "\nCorrige avant d'appeler terminer." : "\nbuild ok");
 }
 
 function chercherDansCode(args) {
@@ -174,20 +200,35 @@ function chercherDansCode(args) {
   }
 }
 
-let dejaConstruit = false;
-function construire() {
-  if (dejaConstruit) return "build déjà fait";
-  const sortie = [];
+let depsInstallees = false;
+function installerDeps() {
+  if (depsInstallees) return "";
   try {
-    sortie.push(exec("npm", ["ci"], { cwd: POCKET, stdio: ["ignore", "pipe", "pipe"] }));
+    exec("npm", ["ci"], { cwd: POCKET, stdio: ["ignore", "pipe", "pipe"] });
+    depsInstallees = true;
+    return "";
   } catch (e) {
     return "npm ci a échoué : " + String(e.stderr || e.stdout || e.message || e).slice(-2500);
   }
+}
+
+// Vérification rapide (esbuild) après chaque écriture : l'erreur revient au modèle plutôt qu'à la fin.
+function verifierBuild() {
+  const echecDeps = installerDeps();
+  if (echecDeps) return echecDeps;
   try {
-    sortie.push(exec("npm", ["run", "build"], { cwd: POCKET, stdio: ["ignore", "pipe", "pipe"] }));
+    exec("npm", ["run", "build"], { cwd: POCKET, stdio: ["ignore", "pipe", "pipe"] });
+    return "";
   } catch (e) {
-    return "le build a échoué : " + String(e.stderr || e.stdout || e.message || e).slice(-2500) + "\nCorrige le code puis rappelle terminer.";
+    return "le build casse : " + String(e.stderr || e.stdout || e.message || e).slice(-2000);
   }
+}
+
+let dejaConstruit = false;
+function construire() {
+  if (dejaConstruit) return "build déjà fait";
+  const echec = verifierBuild();
+  if (echec) return echec + "\nCorrige le code puis rappelle terminer.";
   dejaConstruit = true;
   return "build ok";
 }
@@ -196,6 +237,7 @@ function executerOutil(nom, args) {
   if (nom === "lire_fichier") return lireFichier(args);
   if (nom === "lister_dossier") return listerDossier(args);
   if (nom === "ecrire_fichier") return ecrireFichier(args);
+  if (nom === "remplacer_texte") return remplacerTexte(args);
   if (nom === "chercher_dans_code") return chercherDansCode(args);
   if (nom === "terminer") return construire();
   return "outil inconnu : " + nom;
@@ -219,8 +261,21 @@ const OUTILS = [{
       parameters: { type: "OBJECT", properties: { texte: { type: "STRING" } }, required: ["texte"] },
     },
     {
+      name: "remplacer_texte",
+      description: "Remplace un texte exact par un autre dans un fichier de pocket/. Outil à privilégier pour toute modification ciblée : beaucoup plus court et plus sûr que réécrire le fichier.",
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          chemin: { type: "STRING", description: "chemin relatif à pocket/" },
+          ancien: { type: "STRING", description: "texte exact à trouver, recopié depuis lire_fichier" },
+          nouveau: { type: "STRING", description: "texte de remplacement" },
+        },
+        required: ["chemin", "ancien", "nouveau"],
+      },
+    },
+    {
       name: "ecrire_fichier",
-      description: "Écrit (ou remplace) un fichier de pocket/ avec le contenu complet. Chemin relatif à pocket/.",
+      description: "Écrit (ou remplace) un fichier de pocket/ avec le contenu complet. Réservé aux fichiers courts : pour une modification ciblée, utilise remplacer_texte.",
       parameters: {
         type: "OBJECT",
         properties: { chemin: { type: "STRING" }, contenu: { type: "STRING" } },
@@ -237,7 +292,7 @@ const OUTILS = [{
 
 const CONSIGNE = [
   "Tu es l'agent de code de JARVIS. Tu modifies uniquement l'application web dans le dossier pocket/ du dépôt.",
-  "Tu travailles pas à pas avec les outils fournis : lister_dossier, lire_fichier, chercher_dans_code, ecrire_fichier, terminer.",
+  "Tu travailles pas à pas avec les outils fournis : lister_dossier, lire_fichier, chercher_dans_code, remplacer_texte, ecrire_fichier, terminer.",
   "",
   "Règles absolues :",
   "- N'écris que des fichiers sous pocket/ (worker.js, espace_serveur.js, public/*, package.json).",
@@ -245,7 +300,9 @@ const CONSIGNE = [
   "- Ne mets jamais de secret, de clé ou de mot de passe dans le code.",
   "- Garde le style existant, en français, et ne casse aucune fonctionnalité.",
   "- Ne fais ni commit ni push : le script s'en charge après toi.",
-  "- Lis toujours un fichier avant de le modifier, et réécris-le en entier avec ecrire_fichier.",
+  "- Lis toujours la partie à modifier avant de la toucher. Pour une modification ciblée, utilise remplacer_texte avec un extrait exact et court.",
+  "- N'utilise ecrire_fichier que pour un fichier court que tu peux recopier intégralement. Ne réécris jamais en entier un fichier de plus de 300 lignes : ta réponse serait coupée et le build casserait.",
+  "- Après chaque écriture, le build est lancé : s'il échoue, corrige tout de suite avec remplacer_texte avant d'appeler terminer.",
   "- Si la demande est dangereuse ou impossible, n'écris rien et explique-le dans terminer.",
   "- Quand c'est fini, appelle terminer avec un résumé en une phrase. Le build est lancé automatiquement ; s'il échoue, corrige.",
 ].join("\n");
@@ -257,7 +314,7 @@ async function appelGemini(contents) {
     systemInstruction: { parts: [{ text: CONSIGNE }] },
     contents,
     tools: OUTILS,
-    generationConfig: { temperature: 0.2, maxOutputTokens: 4096 },
+    generationConfig: { temperature: 0.2, maxOutputTokens: 8192 },
   };
   for (let essai = 0; essai < 3; essai++) {
     const marge = dernierAppel + ESPACEMENT_MS - Date.now();
@@ -343,7 +400,7 @@ async function appelGroq(contents) {
     tools: OUTILS_OPENAI,
     tool_choice: "auto",
     temperature: 0.2,
-    max_tokens: 4096,
+    max_tokens: 8192,
   };
   for (let essai = 0; essai < 3; essai++) {
     const marge = dernierAppel + 2000 - Date.now();
