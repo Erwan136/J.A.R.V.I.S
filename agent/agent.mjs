@@ -14,7 +14,7 @@ const GEM_BASE = (process.env.GEMINI_BASE_URL || "https://generativelanguage.goo
 let fournisseur = GEM_KEY ? "gemini" : "groq";
 const GH_TOKEN = (process.env.GH_TOKEN || process.env.GITHUB_TOKEN || "").trim();
 const REPO_SLUG = (process.env.GITHUB_REPOSITORY || "").trim();
-const MAX_ETAPES = Math.min(Math.max(Number(process.env.AGENT_MAX_STEPS) || 18, 4), 60);
+const MAX_ETAPES = Math.min(Math.max(Number(process.env.AGENT_MAX_STEPS) || 24, 4), 60);
 const ESPACEMENT_MS = Math.max(Number(process.env.GEMINI_ESPACEMENT_MS) || 5000, 1000);
 const PAUSE_INITIALE_MS = Math.max(Number(process.env.GEMINI_PAUSE_INITIALE_MS) || 12000, 0);
 let dernierAppel = 0;
@@ -167,7 +167,9 @@ function ecrireFichier(args) {
   const p = cheminAutorise(args.chemin);
   const txt = String(args.contenu == null ? "" : args.contenu);
   if (fs.existsSync(p)) {
-    const avant = fs.readFileSync(p, "utf8").split("\n").length;
+    const actuel = fs.readFileSync(p, "utf8");
+    if (actuel === txt) return "identique : " + args.chemin + " n'a pas changé";
+    const avant = actuel.split("\n").length;
     const apres = txt.split("\n").length;
     if (avant > 40 && apres < avant * 0.6) {
       throw new Error("écriture refusée : " + args.chemin + " ferait " + apres + " lignes au lieu de " + avant
@@ -189,9 +191,10 @@ function remplacerTexte(args) {
   const ancien = String(args.ancien == null ? "" : args.ancien);
   const nouveau = String(args.nouveau == null ? "" : args.nouveau);
   if (!ancien) throw new Error("le texte à remplacer est vide");
+  if (ancien === nouveau) return "aucun changement : le texte à remplacer est identique au remplacement";
   const txt = fs.readFileSync(p, "utf8");
   const combien = txt.split(ancien).length - 1;
-  if (!combien) throw new Error("texte introuvable dans " + args.chemin + " — recopie-le exactement depuis lire_fichier");
+  if (!combien) throw new Error("texte introuvable dans " + args.chemin + " — recopie-le exactement depuis lire_fichier, sans les numéros de ligne");
   fs.writeFileSync(p, txt.split(ancien).join(nouveau), "utf8");
   ecrit = true;
   const echec = verifierBuild();
@@ -215,7 +218,12 @@ function chercherDansCode(args) {
 }
 
 let ecrit = false;
-let termineSansEcrit = false;
+const journal = [];
+
+function apercu(v) {
+  const s = String(v == null ? "" : v).replace(/\s+/g, " ").trim();
+  return s.length > 70 ? s.slice(0, 70) + "…" : s;
+}
 
 let depsInstallees = false;
 function installerDeps() {
@@ -251,15 +259,17 @@ function construire() {
 }
 
 function executerOutil(nom, args) {
+  const a = args || {};
+  journal.push(nom + "(" + Object.keys(a).map((k) => k + "=" + apercu(a[k])).join(", ") + ")");
+  if (journal.length > 60) journal.shift();
   if (nom === "lire_fichier") return lireFichier(args);
   if (nom === "lister_dossier") return listerDossier(args);
   if (nom === "ecrire_fichier") return ecrireFichier(args);
   if (nom === "remplacer_texte") return remplacerTexte(args);
   if (nom === "chercher_dans_code") return chercherDansCode(args);
   if (nom === "terminer") {
-    if (!ecrit && !termineSansEcrit) {
-      termineSansEcrit = true;
-      return "aucune modification enregistrée : modifie d'abord un fichier avec remplacer_texte (ou ecrire_fichier), puis rappelle terminer.";
+    if (!ecrit) {
+      return "aucune modification enregistrée : le fichier est resté identique. Modifie-le vraiment avec remplacer_texte, puis rappelle terminer.";
     }
     return construire();
   }
@@ -336,7 +346,8 @@ const CONSIGNE = [
   "- N'utilise ecrire_fichier que pour un fichier court que tu peux recopier intégralement. Ne réécris jamais en entier un fichier de plus de 300 lignes : ta réponse serait coupée et le build casserait.",
   "- Après chaque écriture, le build est lancé : s'il échoue, corrige tout de suite avec remplacer_texte avant d'appeler terminer.",
   "- Si la demande est dangereuse ou impossible, n'écris rien et explique-le dans terminer.",
-  "- Tu dois modifier au moins un fichier : terminer sans aucune écriture est refusé.",
+  "- Tu dois modifier au moins un fichier : terminer sans aucune écriture est refusé et te renvoie une erreur.",
+  "- Méthode pour une modification d'interface : 1) chercher_dans_code avec un mot visible à l'écran (ex. « HISTORIQUE ») ; 2) lire_fichier avec debut = ligne trouvée - 40 et nombre = 100 ; 3) remplacer_texte avec un extrait exact de 2 à 10 lignes copié depuis cette lecture ; 4) terminer.",
   "- Quand c'est fini, appelle terminer avec un résumé en une phrase. Le build est lancé automatiquement ; s'il échoue, corrige.",
 ].join("\n");
 
@@ -541,7 +552,8 @@ async function generer(proposition) {
   if (!diff.trim()) {
     git(["reset", "--hard"]);
     git(["clean", "-fd", "--", "pocket"]);
-    await majProposition(proposition.id, "refusee", "Aucune modification générée par l'agent. " + resume);
+    await majProposition(proposition.id, "refusee",
+      "Aucune modification générée. Outils utilisés : " + (journal.slice(-14).join(" → ") || "aucun"));
     return false;
   }
 
