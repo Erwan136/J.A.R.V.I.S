@@ -138,7 +138,16 @@ function lireFichier(args) {
   const p = cheminAutorise(args.chemin);
   if (!fs.existsSync(p)) return "fichier introuvable : " + args.chemin;
   const txt = fs.readFileSync(p, "utf8");
-  return txt.length > 24000 ? txt.slice(0, 24000) + "\n\n[... tronqué à 24 000 caractères ...]" : txt;
+  const lignes = txt.split("\n");
+  const total = lignes.length;
+  const trop = txt.length > 24000;
+  const debut = Math.max(Math.floor(Number(args.debut) || 1), 1);
+  const demande = Math.floor(Number(args.nombre) || 0);
+  const nombre = Math.min(Math.max(demande || (trop ? 300 : total), 1), 800);
+  if (!trop && !args.debut) return txt;
+  if (debut > total) return "fichier de " + total + " lignes : la ligne de départ " + debut + " est hors limites";
+  const fin = Math.min(debut + nombre - 1, total);
+  return "[lignes " + debut + " à " + fin + " sur " + total + "]\n" + lignes.slice(debut - 1, fin).join("\n");
 }
 
 function listerDossier(args) {
@@ -146,7 +155,10 @@ function listerDossier(args) {
   if (!fs.existsSync(p)) return "dossier introuvable : " + args.chemin;
   const noms = fs.readdirSync(p, { withFileTypes: true })
     .filter((e) => e.name !== "node_modules" && e.name !== "dist" && !e.name.startsWith(".env"))
-    .map((e) => (e.isDirectory() ? e.name + "/" : e.name + " (" + fs.statSync(path.join(p, e.name)).size + " o)"))
+    .map((e) => (e.isDirectory()
+      ? e.name + "/"
+      : e.name + " (" + fs.statSync(path.join(p, e.name)).size + " o, "
+        + fs.readFileSync(path.join(p, e.name), "utf8").split("\n").length + " lignes)"))
     .sort();
   return noms.join("\n") || "(vide)";
 }
@@ -165,6 +177,7 @@ function ecrireFichier(args) {
   }
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(p, txt, "utf8");
+  ecrit = true;
   const echec = verifierBuild();
   return "écrit : " + args.chemin + " (" + txt.length + " caractères)"
     + (echec ? "\n" + echec + "\nCorrige avant d'appeler terminer." : "\nbuild ok");
@@ -180,6 +193,7 @@ function remplacerTexte(args) {
   const combien = txt.split(ancien).length - 1;
   if (!combien) throw new Error("texte introuvable dans " + args.chemin + " — recopie-le exactement depuis lire_fichier");
   fs.writeFileSync(p, txt.split(ancien).join(nouveau), "utf8");
+  ecrit = true;
   const echec = verifierBuild();
   return "remplacé " + combien + " fois dans " + args.chemin
     + (echec ? "\n" + echec + "\nCorrige avant d'appeler terminer." : "\nbuild ok");
@@ -199,6 +213,9 @@ function chercherDansCode(args) {
     return "aucun résultat";
   }
 }
+
+let ecrit = false;
+let termineSansEcrit = false;
 
 let depsInstallees = false;
 function installerDeps() {
@@ -239,7 +256,13 @@ function executerOutil(nom, args) {
   if (nom === "ecrire_fichier") return ecrireFichier(args);
   if (nom === "remplacer_texte") return remplacerTexte(args);
   if (nom === "chercher_dans_code") return chercherDansCode(args);
-  if (nom === "terminer") return construire();
+  if (nom === "terminer") {
+    if (!ecrit && !termineSansEcrit) {
+      termineSansEcrit = true;
+      return "aucune modification enregistrée : modifie d'abord un fichier avec remplacer_texte (ou ecrire_fichier), puis rappelle terminer.";
+    }
+    return construire();
+  }
   return "outil inconnu : " + nom;
 }
 
@@ -252,8 +275,16 @@ const OUTILS = [{
     },
     {
       name: "lire_fichier",
-      description: "Lit un fichier de pocket/. Chemin relatif à pocket/.",
-      parameters: { type: "OBJECT", properties: { chemin: { type: "STRING" } }, required: ["chemin"] },
+      description: "Lit un fichier de pocket/. Les gros fichiers sortent par morceaux : indique debut (numéro de ligne, à partir de 1) et nombre (300 par défaut, 800 max).",
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          chemin: { type: "STRING", description: "chemin relatif à pocket/" },
+          debut: { type: "NUMBER", description: "première ligne à lire" },
+          nombre: { type: "NUMBER", description: "nombre de lignes à lire" },
+        },
+        required: ["chemin"],
+      },
     },
     {
       name: "chercher_dans_code",
@@ -300,10 +331,12 @@ const CONSIGNE = [
   "- Ne mets jamais de secret, de clé ou de mot de passe dans le code.",
   "- Garde le style existant, en français, et ne casse aucune fonctionnalité.",
   "- Ne fais ni commit ni push : le script s'en charge après toi.",
+  "- Les gros fichiers (index.html : 3 700 lignes, worker.js : 2 500 lignes) ne tiennent pas dans une réponse : lis-les par morceaux avec lire_fichier (debut, nombre), repère le texte exact avec chercher_dans_code, puis modifie-le avec remplacer_texte.",
   "- Lis toujours la partie à modifier avant de la toucher. Pour une modification ciblée, utilise remplacer_texte avec un extrait exact et court.",
   "- N'utilise ecrire_fichier que pour un fichier court que tu peux recopier intégralement. Ne réécris jamais en entier un fichier de plus de 300 lignes : ta réponse serait coupée et le build casserait.",
   "- Après chaque écriture, le build est lancé : s'il échoue, corrige tout de suite avec remplacer_texte avant d'appeler terminer.",
   "- Si la demande est dangereuse ou impossible, n'écris rien et explique-le dans terminer.",
+  "- Tu dois modifier au moins un fichier : terminer sans aucune écriture est refusé.",
   "- Quand c'est fini, appelle terminer avec un résumé en une phrase. Le build est lancé automatiquement ; s'il échoue, corrige.",
 ].join("\n");
 
