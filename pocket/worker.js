@@ -1,5 +1,6 @@
 import { griffin } from "@winding-labs/griffin";
 import { espaceAction, espaceExecuter, ESPACE_OUTILS, CONSIGNE_ESPACE } from "./espace_serveur.js";
+import { CATALOGUE } from "./catalogue.js";
 
 const SYSTEM = [
   "Tu es JARVIS, l'assistant personnel d'Antoine.",
@@ -68,7 +69,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v58";
+const VERSION = "v59";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -880,13 +881,40 @@ async function brancherSite(env, brut) {
   return { ok: true, ...site };
 }
 
+// Les sites verifies (catalogue.js) sont enregistres une fois en base :
+// Monsieur n'a rien à coller, ils sont deja branches.
+let catalogueAmorce = false;
+async function amorcerCatalogue(env) {
+  if (catalogueAmorce || !env.DB) return;
+  await sitesTable(env);
+  const maintenant = new Date().toISOString();
+  try {
+    for (let i = 0; i < CATALOGUE.length; i += 50) {
+      const lot = CATALOGUE.slice(i, i + 50).map(([nom, url, type]) =>
+        env.DB.prepare(
+          "INSERT OR IGNORE INTO sites (nom, url, type, endpoint, titre, extrait, cree) VALUES (?, ?, ?, ?, ?, '', ?)",
+        ).bind(nom, url, type, url, nom, maintenant));
+      await env.DB.batch(lot);
+    }
+    catalogueAmorce = true;
+  } catch (e) {
+    // on reessaiera au prochain appel
+  }
+}
+
+export { amorcerCatalogue };
+
 async function lireSite(env, nom) {
   const cherche = String(nom || "").trim();
   if (!cherche) return "nom de site vide";
   await sitesTable(env);
+  await amorcerCatalogue(env);
+  // Un nom exact passe avant une correspondance partielle ("Le Monde" et non
+  // "Le Monde Culture" quand Monsieur dit juste Le Monde).
   const r = await env.DB.prepare(
-    "SELECT * FROM sites WHERE nom LIKE ? OR titre LIKE ? ORDER BY id LIMIT 1",
-  ).bind("%" + cherche + "%", "%" + cherche + "%").first();
+    "SELECT * FROM sites WHERE nom LIKE ? OR titre LIKE ? "
+    + "ORDER BY CASE WHEN lower(nom) = lower(?) THEN 0 ELSE 1 END, id LIMIT 1",
+  ).bind("%" + cherche + "%", "%" + cherche + "%", cherche).first();
   if (!r) {
     const tous = await env.DB.prepare("SELECT nom FROM sites ORDER BY id").all();
     const noms = (tous.results || []).map((x) => x.nom).slice(0, 12);
@@ -2636,6 +2664,7 @@ export default {
     if (url.pathname === "/sites" && request.method === "GET") {
       try {
         await sitesTable(env);
+        await amorcerCatalogue(env);
         const r = await env.DB.prepare("SELECT nom, url, type, titre, cree FROM sites ORDER BY id").all();
         return json({ sites: r.results || [] });
       } catch (e) {
