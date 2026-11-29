@@ -126,7 +126,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v77";
+const VERSION = "v78";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -2653,20 +2653,6 @@ export default {
       }
     }
 
-    if (url.pathname === "/diag-stt" && request.method === "POST") {
-      // Diagnostic : transcrit un audio fourni, sans authentification, pour verifier la chaine.
-      try {
-        const o = await request.json();
-        const audio = String(o.audio || "").replace(/^data:[^,]+,/, "");
-        const mime = String(o.mime || "audio/wav").split(";")[0];
-        const t0 = Date.now();
-        const texte = await transcrireGemini(audio, mime, env, null);
-        return json({ texte, ms: Date.now() - t0, octets: audio.length, modele: env.GEMINI_STT_MODEL || "gemini-3.5-flash-lite" });
-      } catch (e) {
-        return json({ erreur: String((e && e.message) || e) }, 502);
-      }
-    }
-
     if (url.pathname === "/diag-stt") {
       // Diagnostic public : envoie un bip court a chaque cle et rapporte code + duree.
       // Aucune valeur de cle n'est exposee. Limite a un appel par minute.
@@ -2707,7 +2693,7 @@ export default {
         }
         return json({ modele: modeles, formes: sortie });
       }
-      if (Date.now() - dernierDiag < 8000) return json({ erreur: "diagnostic deja lance a l'instant" }, 429);
+      if (Date.now() - dernierDiag < 300000) return json({ erreur: "diagnostic deja lance a l'instant" }, 429);
       dernierDiag = Date.now();
       const echantillon = wavEssai();
       const modele = url.searchParams.get("modele") || modelePrincipal(env);
