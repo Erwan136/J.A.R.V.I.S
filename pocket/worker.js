@@ -131,7 +131,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v113";
+const VERSION = "v114";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -140,6 +140,7 @@ const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
   "/fil", "/faits", "/souvenirs", "/diag", "/ecole", "/ecole-sync",
   "/tg-envoi", "/tg-chats", "/gemini-lien", "/espace", "/pouls", "/actions-pc",
+  "/agent-cle",
 ];
 
 function lireCookie(request, nom) {
@@ -210,7 +211,7 @@ async function cleAppareilValide(donne, env) {
 
 async function jetonMachineValide(request, url, env) {
   // toutes les cles que Monsieur peut avoir posees dans son .env
-  const connues = [env.SYNC_KEY, env.ECOLODIRECTE_MDP, env.APP_TOKEN]
+  const connues = [env.SYNC_KEY, env.ECOLODIRECTE_MDP, env.APP_TOKEN, env.JARVIS_CLE]
     .map((v) => String(v || "").trim())
     .filter(Boolean);
   const donne = request.headers.get("X-Token") || url.searchParams.get("k")
@@ -3520,6 +3521,7 @@ export default {
         agentPC: !!(env.SYNC_KEY || env.ECOLODIRECTE_MDP || env.APP_TOKEN),
         agentPCLe: ["SYNC_KEY", "ECOLODIRECTE_MDP", "APP_TOKEN"].filter((n) => !!env[n]),
         agentGithub: !!env.GH_AGENT_TOKEN,
+        codebuff: !!(env.CODEBUFF_API_KEY && String(env.CODEBUFF_API_KEY).trim().startsWith("cb_")),
         protege: !!env.APP_TOKEN,
         clesMuettes: clesMuettes.size,
         derniereTranscription,
@@ -3770,6 +3772,26 @@ export default {
         return json(res, res.ok ? 200 : 400);
       } catch (e) {
         return json({ ok: false, erreur: String((e && e.message) || e) }, 400);
+      }
+    }
+
+    // Le workflow GitHub recupere la cle Codebuff ici, sans la stocker dans
+    // GitHub et sans jamais l'afficher. Route privee : jeton machine obligatoire.
+    if (url.pathname === "/agent-cle" && request.method === "GET") {
+      try {
+        const cle = String(env.CODEBUFF_API_KEY || "").trim();
+        if (!cle.startsWith("cb_")) {
+          return json({ cle: "", raison: "aucune cle Codebuff (cb_...) dans les secrets du site" });
+        }
+        return new Response(JSON.stringify({ cle }), {
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": "no-store",
+            ...CORS,
+          },
+        });
+      } catch (e) {
+        return json({ cle: "", raison: String((e && e.message) || e) }, 502);
       }
     }
 

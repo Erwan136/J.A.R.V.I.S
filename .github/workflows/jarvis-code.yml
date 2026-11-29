@@ -19,7 +19,7 @@ concurrency:
 jobs:
   coder:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Récupérer le dépôt
         uses: actions/checkout@v4
@@ -39,9 +39,24 @@ jobs:
           path: pocket/node_modules
           key: ${{ runner.os }}-node22-${{ hashFiles('pocket/package-lock.json') }}
 
+      - name: Installer les dépendances de pocket
+        working-directory: pocket
+        run: npm ci
+
+      - name: Cache des dépendances de l'agent
+        uses: actions/cache@v4
+        with:
+          path: agent/node_modules
+          key: ${{ runner.os }}-agent-${{ hashFiles('agent/package-lock.json') }}
+
+      - name: Installer le SDK Codebuff
+        working-directory: agent
+        run: npm ci
+
       - name: Préparer ou appliquer une proposition
         working-directory: agent
         env:
+          CODEBUFF_API_KEY: ${{ secrets.CODEBUFF_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
           GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}

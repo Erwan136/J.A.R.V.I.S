@@ -4,5 +4,8 @@
   "type": "module",
   "scripts": {
     "start": "node agent.mjs"
+  },
+  "dependencies": {
+    "@codebuff/sdk": "^0.10.7"
   }
 }

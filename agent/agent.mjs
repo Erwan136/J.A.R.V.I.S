@@ -2,6 +2,8 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
+import { boucleCodebuff } from "./codebuff.mjs";
+
 const ROOT = process.env.AGENT_ROOT ? path.resolve(process.env.AGENT_ROOT) : path.resolve(import.meta.dirname, "..");
 const POCKET = path.join(ROOT, "pocket");
 const SITE = (process.env.JARVIS_SITE || "https://jarvis-de-poche-trhitj-preview.freebuff.site").replace(/\/+$/, "");
@@ -150,6 +152,28 @@ async function ouvrirPage(args) {
   } catch (e) {
     return "erreur reseau : " + String((e && e.message) || e).slice(0, 200);
   }
+}
+
+// La cle Codebuff peut venir d'un secret GitHub, ou directement des secrets
+// du site (route privee, jamais affichee). Sans cle cb_..., on garde Gemini.
+async function cleCodebuff() {
+  const envKey = String(process.env.CODEBUFF_API_KEY || "").trim();
+  if (envKey.startsWith("cb_")) {
+    console.log("Codebuff : cle GitHub disponible");
+    return envKey;
+  }
+  try {
+    const d = await jarvis("/agent-cle");
+    const cle = String((d && d.cle) || "").trim();
+    if (cle.startsWith("cb_")) {
+      console.log("Codebuff : cle recuperee depuis JARVIS");
+      return cle;
+    }
+    console.log("Codebuff : " + String((d && d.raison) || "aucune cle cb_... disponible") + " — repli Gemini");
+  } catch (e) {
+    console.log("Codebuff : cle indisponible (" + String((e && e.message) || e).slice(0, 160) + ") — repli Gemini");
+  }
+  return "";
 }
 
 async function propositions() {
@@ -942,12 +966,42 @@ async function boucleGemini(proposition) {
   return resume || "modification appliquée";
 }
 
-async function generer(proposition) {
+async function generer(proposition, cleCB) {
   const debut = Date.now();
   await signaler(proposition.id, "analyse du dépôt", 10);
   const branche = preparer(proposition.id);
   await signaler(proposition.id, "génération du patch", 30);
-  const resume = await boucleGemini(proposition);
+  let resume;
+  if (cleCB) {
+    try {
+      await signaler(proposition.id, "Codebuff travaille", 35);
+      const texte = await boucleCodebuff({
+        proposition,
+        root: ROOT,
+        signaler,
+        apiKey: cleCB,
+      });
+      await signaler(proposition.id, "vérification (build, tests)", 75);
+      const etat = construire();
+      if (etat !== "build ok" && etat !== "build déjà fait") {
+        throw new Error("vérification après Codebuff : " + etat.slice(0, 800));
+      }
+      resume = "Préparé par Codebuff.\n\n" + texte;
+    } catch (e) {
+      console.error("Codebuff a echoue : " + String((e && e.stack) || e).slice(0, 2000));
+      try {
+        git(["reset", "--hard"]);
+        git(["clean", "-fd", "--", ...dossiersGit()]);
+      } catch (e2) { /* rien */ }
+      dejaConstruit = false;
+      await signaler(proposition.id, "repli Gemini", 45);
+      const repli = await boucleGemini(proposition);
+      resume = "Codebuff n'a pas abouti (" + String((e && e.message) || e).slice(0, 240)
+        + ") — repli Gemini.\n\n" + repli;
+    }
+  } else {
+    resume = await boucleGemini(proposition);
+  }
   await signaler(proposition.id, "vérification (build, diff)", 75);
   const secondes = Math.round((Date.now() - debut) / 1000);
   // Une annotation publique avec le chrono : on peut mesurer un vrai run sans
@@ -1060,13 +1114,16 @@ async function principal() {
     if (detail && detail.proposition && detail.proposition.image) premiere.image = detail.proposition.image;
   } catch (e) { /* capture facultative */ }
   console.log("Préparation de la proposition", premiere.id, ":", premiere.demande);
-  if (!GEM_KEY && !GROQ_KEY) {
-    await majProposition(premiere.id, "refusee", "Aucune clé IA : ajoute GEMINI_API_KEY (ou GROQ_API_KEY) dans GitHub → Settings → Secrets and variables → Actions.");
-    throw new Error("GEMINI_API_KEY et GROQ_API_KEY manquants dans les secrets GitHub");
+  const cleCB = await cleCodebuff();
+  // Le SDK ne doit jamais retrouver cette cle dans l'environnement de ses outils.
+  delete process.env.CODEBUFF_API_KEY;
+  if (!GEM_KEY && !GROQ_KEY && !cleCB) {
+    await majProposition(premiere.id, "refusee", "Aucune clé IA : ajoute CODEBUFF_API_KEY (cb_...) dans GitHub → Settings → Secrets and variables → Actions, ou GEMINI_API_KEY.");
+    throw new Error("CODEBUFF_API_KEY, GEMINI_API_KEY et GROQ_API_KEY manquants");
   }
   propositionEnCours = premiere;
   try {
-    await generer(premiere);
+    await generer(premiere, cleCB);
     propositionEnCours = null;
   } catch (e) {
     console.error(e && e.stack || e);
