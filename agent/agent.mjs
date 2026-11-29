@@ -9,6 +9,11 @@ const CLE = (process.env.JARVIS_CLE || "").trim();
 const GEM_KEY = (process.env.GEMINI_API_KEY || "").trim();
 const MODELE = (process.env.AGENT_MODEL || process.env.GEMINI_MODEL || "gemini-3.5-flash").trim();
 const GROQ_KEY = (process.env.GROQ_API_KEY || "").trim();
+// Fournisseur compatible OpenAI : Freebuff (https://freebuff.com/api/v1/paid),
+// OpenRouter, etc. Active seulement si la cle ET le modele sont fournis.
+const OPENAI_KEY = (process.env.OPENAI_API_KEY || "").trim();
+const OPENAI_BASE = (process.env.OPENAI_BASE_URL || "https://freebuff.com/api/v1/paid").replace(/\/+$/, "");
+const OPENAI_MODELE = (process.env.OPENAI_MODEL || "").trim();
 const GROQ_MODELE = (process.env.GROQ_MODEL || "openai/gpt-oss-120b").trim();
 const GEM_BASE = (process.env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com/v1beta").replace(/\/+$/, "");
 let fournisseur = GEM_KEY ? "gemini" : "groq";
@@ -24,6 +29,7 @@ const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 delete process.env.JARVIS_CLE;
 delete process.env.GEMINI_API_KEY;
 delete process.env.GROQ_API_KEY;
+delete process.env.OPENAI_API_KEY;
 delete process.env.GH_TOKEN;
 delete process.env.GITHUB_TOKEN;
 
@@ -561,9 +567,13 @@ function versOpenAI(contents) {
 }
 
 async function appelGroq(contents) {
-  const url = "https://api.groq.com/openai/v1/chat/completions";
+  return appelOpenAI(contents, "https://api.groq.com/openai/v1", GROQ_KEY, GROQ_MODELE);
+}
+
+async function appelOpenAI(contents, base, cle, modele) {
+  const url = base.replace(/\/+$/, "") + "/chat/completions";
   const corps = {
-    model: GROQ_MODELE,
+    model: modele,
     messages: versOpenAI(contents),
     tools: OUTILS_OPENAI,
     tool_choice: "auto",
@@ -578,7 +588,7 @@ async function appelGroq(contents) {
     try {
       r = await fetch(url, {
         method: "POST",
-        headers: { Authorization: "Bearer " + GROQ_KEY, "Content-Type": "application/json" },
+        headers: { Authorization: "Bearer " + cle, "Content-Type": "application/json" },
         body: JSON.stringify(corps),
       });
     } catch (e) {
@@ -624,10 +634,20 @@ async function appelGroq(contents) {
     }
     return parts;
   }
-  throw new Error("Groq n'a pas respecte la liste d'outils apres plusieurs essais.");
+  throw new Error("Le fournisseur n'a pas respecte la liste d'outils apres plusieurs essais.");
 }
 
+let imageEnAttente = false;
+
 async function appelModele(contents) {
+  if (OPENAI_KEY && OPENAI_MODELE && !(imageEnAttente && GEM_KEY)) {
+    try {
+      return await appelOpenAI(contents, OPENAI_BASE, OPENAI_KEY, OPENAI_MODELE);
+    } catch (e) {
+      const m = String((e && e.message) || e);
+      console.log("fournisseur fort indisponible (" + m.slice(0, 120) + ") — bascule sur le fournisseur habituel");
+    }
+  }
   if (fournisseur === "groq") return appelGroq(contents);
   const secours = (process.env.GEMINI_MODEL_SECOURS || "gemini-3.5-flash-lite").trim();
   try {
@@ -660,6 +680,7 @@ async function boucleGemini(proposition) {
       + (capture && fournisseur === "gemini" ? "\n\nUne capture d'ecran est jointe : lis-la pour voir le probleme exact." : "")
       + "\n\nApplique la modification avec les outils, puis appelle terminer.",
   }];
+  imageEnAttente = Boolean(capture && GEM_KEY);
   if (capture && fournisseur === "gemini") {
     partsInitiales.push({ inline_data: { mime_type: capture[1], data: capture[2] } });
   }
