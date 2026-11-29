@@ -20,6 +20,8 @@ const SYSTEM = [
   "Pour un mail, tu le retrouves avec gmail_chercher puis tu le lis avec gmail_lire : ne devine jamais son contenu.",
   "Tu ne supprimes un mail que si Monsieur le demande clairement ; la corbeille (recuperable) est le defaut,",
   "et tu ne supprimes definitivement que s'il reclame explicitement une suppression sans retour.",
+  "Pour nettoyer beaucoup de mails d'un coup, tu as gmail_vider (jusqu'a 2000 par appel) : ce n'est pas interdit par Google,",
+  "ne dis jamais le contraire. Tu annonces le nombre et la portee, puis tu appelles gmail_vider avec confirmer=true.",
   "Quand tu agis, annonce en une phrase ce que tu as fait, avec la date ou le destinataire.",
   "Tu es UN SEUL et meme JARVIS : celui de son ordinateur, celui de son telephone et celui de Telegram.",
   "Le fil partage ci-dessous contient les echanges recents de tous ses appareils : sers-t'en pour suivre la conversation,",
@@ -69,7 +71,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v60";
+const VERSION = "v61";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -680,6 +682,58 @@ async function gmailLire(tok, a) {
   ].join("\n");
 }
 
+// Vidage en masse : Gmail accepte jusqu'a 1000 identifiants par appel
+// (batchDelete = definitif, batchModify = corbeille, recuperable 30 jours).
+async function gmailVider(tok, a) {
+  const requete = String(a.requete || "in:inbox").trim().slice(0, 200) || "in:inbox";
+  const plafond = Math.min(Math.max(Number(a.max) || 200, 1), 2000);
+  const definitif = a.definitif === true || a.definitif === "true";
+  const confirme = a.confirmer === true || a.confirmer === "true";
+  if (!confirme) {
+    return "confirmation manquante : rappelle gmail_vider avec confirmer=true apres avoir annonce a Monsieur combien de mails seront traites ("
+      + (definitif ? "suppression definitive" : "mise a la corbeille") + ").";
+  }
+  const ids = [];
+  let pageToken = "";
+  while (ids.length < plafond) {
+    const u = "https://gmail.googleapis.com/gmail/v1/users/me/messages?q=" + encodeURIComponent(requete)
+      + "&maxResults=" + Math.min(500, plafond - ids.length)
+      + (pageToken ? "&pageToken=" + encodeURIComponent(pageToken) : "");
+    const r = await fetch(u, { headers: { Authorization: "Bearer " + tok } });
+    if (!r.ok) return "liste impossible (" + r.status + ") : l'autorisation ne couvre peut-etre pas la modification.";
+    const d = await r.json();
+    for (const m of d.messages || []) ids.push(m.id);
+    pageToken = d.nextPageToken || "";
+    if (!pageToken) break;
+  }
+  if (!ids.length) return "aucun mail a supprimer pour : " + requete;
+  // Filet de securite : on ne depasse jamais le plafond annonce a Monsieur.
+  const retenus = ids.slice(0, plafond);
+  let faits = 0;
+  const echecs = [];
+  for (let i = 0; i < retenus.length; i += 500) {
+    const lot = retenus.slice(i, i + 500);
+    const chemin = definitif
+      ? "https://gmail.googleapis.com/gmail/v1/users/me/messages/batchDelete"
+      : "https://gmail.googleapis.com/gmail/v1/users/me/messages/batchModify";
+    const corps = definitif
+      ? { ids: lot }
+      : { ids: lot, addLabelIds: ["TRASH"], removeLabelIds: ["INBOX"] };
+    const r = await fetch(chemin, {
+      method: "POST",
+      headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" },
+      body: JSON.stringify(corps),
+    });
+    if (r.ok) faits += lot.length;
+    else echecs.push(r.status + " " + (await r.text().catch(() => "")).slice(0, 100));
+  }
+  const fin = definitif
+    ? "supprimes definitivement"
+    : "mis a la corbeille (recuperables 30 jours)";
+  return faits + " mails " + fin + " sur " + retenus.length + " trouves pour « " + requete + " »"
+    + (echecs.length ? " — echecs : " + echecs.slice(0, 3).join(" | ") : "") + ".";
+}
+
 async function gmailSupprimer(tok, a) {
   const id = String(a.id || "").trim();
   if (!id) return "identifiant de mail manquant : utilise d'abord gmail_chercher.";
@@ -902,7 +956,7 @@ async function amorcerCatalogue(env) {
   }
 }
 
-export { amorcerCatalogue };
+export { amorcerCatalogue, gmailVider };
 
 async function lireSite(env, nom) {
   const cherche = String(nom || "").trim();
@@ -1641,6 +1695,20 @@ const OUTILS = [{
       },
     },
     {
+      name: "gmail_vider",
+      description: "Vide une partie de la boite Gmail en masse (jusqu'a 2000 mails) : corbeille par defaut, suppression definitive si definitif=true. Exige confirmer=true. A utiliser quand Monsieur demande de vider, nettoyer ou supprimer plein de mails d'un coup.",
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          requete: { type: "STRING", description: "selection Gmail, par exemple in:inbox ou category:promotions ou from:spam@x" },
+          max: { type: "INTEGER", description: "nombre maximum de mails, 200 par defaut" },
+          definitif: { type: "BOOLEAN", description: "vrai pour suppression sans retour" },
+          confirmer: { type: "BOOLEAN", description: "obligatoire, vrai apres avoir annonce le nombre a Monsieur" },
+        },
+        required: ["requete", "confirmer"],
+      },
+    },
+    {
       name: "gmail_supprimer",
       description: "Met un mail a la corbeille (recuperable 30 jours). definitif=true le supprime sans retour possible. Uniquement quand Monsieur le demande explicitement.",
       parameters: {
@@ -1922,6 +1990,7 @@ async function executerOutil(nom, args, env, attente) {
     if (nom === "gmail_chercher") return await gmailChercher(tok, args || {});
     if (nom === "gmail_lire") return await gmailLire(tok, args || {});
     if (nom === "gmail_supprimer") return await gmailSupprimer(tok, args || {});
+    if (nom === "gmail_vider") return await gmailVider(tok, args || {});
     if (nom === "creer_dossier_drive") return await creerDossierDrive(tok, (args || {}).nom);
     if (nom === "ecrire_note_drive") return await ecrireNoteDrive(tok, args || {});
     return "outil inconnu : " + nom;
