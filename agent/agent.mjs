@@ -145,8 +145,10 @@ function preparer(id) {
 function cheminAutorise(rel) {
   const brut = String(rel || "").trim();
   if (!brut) throw new Error("chemin vide");
-  const p = path.resolve(POCKET, brut);
-  const base = path.resolve(POCKET);
+  const normalise = brut.replace(/\\/g, "/").replace(/^\/+/, "");
+  const dansAgent = normalise === "agent" || normalise.startsWith("agent/");
+  const base = path.resolve(dansAgent ? ROOT : POCKET);
+  const p = path.resolve(base, dansAgent && normalise === "agent" ? "." : normalise);
   if (p !== base && !p.startsWith(base + path.sep)) throw new Error("chemin interdit : " + brut);
   const morceaux = path.relative(base, p).split(path.sep).map((m) => m.toLowerCase());
   if (morceaux.some((m) => m === "node_modules" || m === "dist" || m === ".git")) throw new Error("dossier interdit : " + brut);
@@ -230,7 +232,7 @@ function chercherDansCode(args) {
     const sortie = exec("grep", [
       "-rn", "-F", "--max-count=3",
       "--exclude-dir=node_modules", "--exclude-dir=dist",
-      "--", texte, "pocket",
+      "--", texte, "pocket", "agent",
     ]);
     return sortie.slice(0, 6000) || "aucun résultat";
   } catch (e) {
@@ -300,10 +302,14 @@ function construire() {
   return "build ok";
 }
 
+function dossiersGit() {
+  return fs.existsSync(path.join(ROOT, "agent")) ? ["pocket", "agent"] : ["pocket"];
+}
+
 function lireDiff() {
-  try { git(["add", "-N", "--", "pocket"]); } catch (e) { /* rien à indexer */ }
+  try { git(["add", "-N", "--", ...dossiersGit()]); } catch (e) { /* rien à indexer */ }
   let d = "";
-  try { d = git(["diff", "--", "pocket"]); } catch (e) { return "diff indisponible : " + String(e.message || e).slice(0, 300); }
+  try { d = git(["diff", "--", ...dossiersGit()]); } catch (e) { return "diff indisponible : " + String(e.message || e).slice(0, 300); }
   if (!d.trim()) return "aucune modification pour l'instant";
   return d.length > 6000 ? d.slice(0, 6000) + "\n… (diff tronqué)" : d;
 }
@@ -363,12 +369,12 @@ const OUTILS = [{
   functionDeclarations: [
     {
       name: "lister_dossier",
-      description: "Liste les fichiers d'un dossier de pocket/. Chemin relatif à pocket/ (ex: '.', 'public').",
+      description: "Liste les fichiers d'un dossier de pocket/ ou d'agent/. Chemin relatif (ex: '.', 'public', 'agent').",
       parameters: { type: "OBJECT", properties: { chemin: { type: "STRING", description: "chemin relatif" } }, required: ["chemin"] },
     },
     {
       name: "lire_fichier",
-      description: "Lit un fichier de pocket/. Les gros fichiers sortent par morceaux : indique debut (numéro de ligne, à partir de 1) et nombre (300 par défaut, 800 max).",
+      description: "Lit un fichier de pocket/ ou d'agent/. Les gros fichiers sortent par morceaux : indique debut (numéro de ligne, à partir de 1) et nombre (300 par défaut, 800 max).",
       parameters: {
         type: "OBJECT",
         properties: {
@@ -381,12 +387,12 @@ const OUTILS = [{
     },
     {
       name: "chercher_dans_code",
-      description: "Cherche un texte exact dans pocket/ et renvoie les lignes trouvées.",
+      description: "Cherche un texte exact dans pocket/ et agent/, et renvoie les lignes trouvées.",
       parameters: { type: "OBJECT", properties: { texte: { type: "STRING" } }, required: ["texte"] },
     },
     {
       name: "remplacer_texte",
-      description: "Remplace un texte exact par un autre dans un fichier de pocket/. Outil à privilégier pour toute modification ciblée : beaucoup plus court et plus sûr que réécrire le fichier.",
+      description: "Remplace un texte exact par un autre dans un fichier de pocket/ ou d'agent/. Outil à privilégier pour toute modification ciblée : beaucoup plus court et plus sûr que réécrire le fichier.",
       parameters: {
         type: "OBJECT",
         properties: {
@@ -399,7 +405,7 @@ const OUTILS = [{
     },
     {
       name: "ecrire_fichier",
-      description: "Écrit (ou remplace) un fichier de pocket/ avec le contenu complet. Réservé aux fichiers courts : pour une modification ciblée, utilise remplacer_texte.",
+      description: "Écrit (ou remplace) un fichier de pocket/ ou d'agent/ avec le contenu complet. Réservé aux fichiers courts : pour une modification ciblée, utilise remplacer_texte.",
       parameters: {
         type: "OBJECT",
         properties: { chemin: { type: "STRING" }, contenu: { type: "STRING" } },
@@ -465,6 +471,8 @@ const CONSIGNE = [
   "- Après trois recherches sans avoir écrit, arrête-toi de chercher : choisis l'extrait le plus plausible et modifie-le.",
   "- Si la demande est vague, prends l'interprétation la plus probable et fais la plus petite modification concrète : une proposition vide est pire qu'une modification imparfaite.",
   "- Quand c'est fini, appelle terminer avec un résumé en une phrase. Le build est lancé automatiquement ; s'il échoue, corrige.",
+  "- Tu couvres deux dossiers : pocket/ (le site, chemins comme public/index.html) et agent/ (ton propre code, chemins comme agent/agent.mjs). Le reste du depot t'est interdit.",
+  "- Commence par un plan de trois lignes maximum (fichiers concernés, étapes), puis exécute-le sans le répéter.",
   "- Tu peux te tester toi-meme : executer avec node --check <fichier> pour la syntaxe, npm run build pour le bundle, npm test pour la suite de tests (elle verifie aussi que les identifiants du HTML utilises par le script existent). Ne termine jamais sans un build vert et les tests verts.",
   "- Après une modification délicate, appelle verifier pour savoir tôt si le build casse ; avant terminer, appelle lire_diff et relis ton diff.",
   "- Les noms d'outils sont exactement ceux de la liste (lister_dossier, lire_fichier, chercher_dans_code, remplacer_texte, ecrire_fichier, terminer) : ne les traduis jamais et n'en invente aucun autre.",
@@ -677,10 +685,27 @@ async function appelModele(contents) {
   }
 }
 
+// Le contexte grossit a chaque lecture et noie le modele : on tronque les
+// vieux resultats d'outils, jamais les messages recents.
+function compacter(contents, garde) {
+  const recents = garde || 8;
+  if (contents.length <= recents + 4) return;
+  for (let i = 1; i < contents.length - recents; i++) {
+    const parts = (contents[i] && contents[i].parts) || [];
+    for (const p of parts) {
+      const r = p && p.functionResponse;
+      const t = r && r.response && r.response.resultat;
+      if (typeof t !== "string" || t.length <= 400) continue;
+      r.response.resultat = t.slice(0, 220) + "\n[… résultat ancien tronqué pour alléger le contexte]";
+    }
+  }
+}
+
 async function boucleGemini(proposition) {
   const debut = Date.now();
   if (PAUSE_INITIALE_MS) await dormir(PAUSE_INITIALE_MS);
   const listing = listerDossier({ chemin: "." });
+  const listingAgent = listerDossier({ chemin: "agent" });
   const capture = /^data:([^;,]+);base64,(.+)$/s.exec(String(proposition.image || ""));
   const partsInitiales = [{
     text: "Demande de Monsieur : " + String(proposition.demande || "").trim()
@@ -699,8 +724,10 @@ async function boucleGemini(proposition) {
   let aEcrit = false;
   let diffVu = false;
   let revueFaite = false;
+  let planFait = false;
   const dejaCherche = new Set();
   for (let etape = 0; etape < MAX_ETAPES; etape++) {
+    compacter(contents);
     // Une annotation par etape : on voit avancer le run sans ouvrir les logs.
     console.log("::notice::etape " + (etape + 1) + " - " + Math.round((Date.now() - debut) / 1000)
       + "s - " + (journal.slice(-3).join(" → ") || "demarrage"));
@@ -712,6 +739,12 @@ async function boucleGemini(proposition) {
     const texte = parts.filter((p) => typeof p.text === "string").map((p) => p.text).join("").trim();
     if (!appels.length) {
       if (termine) { resume = resume || texte; break; }
+      if (!planFait && etape === 0 && texte) {
+        planFait = true;
+        contents.push({ role: "model", parts: [{ text: texte }] });
+        contents.push({ role: "user", parts: [{ text: "Plan accepté. Exécute-le maintenant avec les outils, sans le répéter." }] });
+        continue;
+      }
       if (texte && aEcrit && dejaConstruit) {
         // Le modele repond en texte apres avoir ecrit et valide le build :
         // c'est sa conclusion, on l'accepte au lieu de le relancer en boucle.
@@ -794,8 +827,8 @@ async function generer(proposition) {
   console.log("::notice::agent " + secondes + "s, " + journal.length + " outils : " + journal.slice(-8).join(" → "));
 
   // "add -N" fait apparaître aussi les nouveaux fichiers dans le diff.
-  git(["add", "-N", "--", "pocket"]);
-  const diff = git(["diff", "--", "pocket"]);
+  git(["add", "-N", "--", ...dossiersGit()]);
+  const diff = git(["diff", "--", ...dossiersGit()]);
   if (!diff.trim()) {
     git(["reset", "--hard"]);
     git(["clean", "-fd", "--", "pocket"]);
@@ -805,7 +838,7 @@ async function generer(proposition) {
       + " Outils utilisés : " + (journal.slice(-18).join(" → ") || "aucun"));
   }
 
-  git(["add", "pocket"]);
+  git(["add", ...dossiersGit()]);
   git(["commit", "-m", "JARVIS : " + String(proposition.demande || "").slice(0, 100)]);
   if (GH_TOKEN && REPO_SLUG) {
     const basic = Buffer.from("x-access-token:" + GH_TOKEN).toString("base64");
@@ -923,7 +956,7 @@ async function principal() {
   }
 }
 
-export { executerOutil, cheminAutorise, boucleGemini, versOpenAI, appelGroq };
+export { executerOutil, cheminAutorise, boucleGemini, versOpenAI, appelGroq, compacter };
 
 if (!process.env.AGENT_NO_MAIN) {
   principal().catch((e) => {
