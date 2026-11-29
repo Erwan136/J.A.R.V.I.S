@@ -131,7 +131,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v114";
+const VERSION = "v115";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -1599,7 +1599,7 @@ let demandeOriginelle = "";
 let imageCourante = "";
 
 // Lance l'agent GitHub (workflow jarvis-code) sans passer par l'interface GitHub.
-async function declencherAgent(env, execution) {
+async function declencherAgent(env, execution, forcer) {
   const jeton = String((env && env.GH_AGENT_TOKEN) || "").trim();
   if (!jeton) return false;
   // Un run dure plusieurs minutes : sans ce garde-fou, chaque evenement
@@ -1609,7 +1609,9 @@ async function declencherAgent(env, execution) {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT)").run();
     const vu = await env.DB.prepare("SELECT valeur FROM reglages WHERE cle = 'agent_dernier_lancement'").first();
     const dernier = Number((vu && vu.valeur) || 0);
-    if (Date.now() - dernier < 60000) return false;
+    // Une demande explicite de Monsieur passe tout de suite ; un evenement
+    // automatique garde le garde-fou pour ne pas empiler les runs.
+    if (!forcer && Date.now() - dernier < 60000) return false;
     await env.DB.prepare("INSERT INTO reglages (cle, valeur) VALUES ('agent_dernier_lancement', ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur").bind(String(Date.now())).run();
   } catch (e) {
     // Sans base : on prefere quand meme lancer, sinon l'agent ne partirait jamais.
@@ -3824,7 +3826,7 @@ export default {
             await env.DB.prepare(
               "UPDATE propositions SET statut = ?, resume = COALESCE(?, resume), maj = ? WHERE id = ?",
             ).bind(statut, resume, maintenant, id).run();
-            if (statut === "validee_web") await declencherAgent(env, execution);
+            if (statut === "validee_web") await declencherAgent(env, execution, true);
             return json({ ok: true, id, statut });
           }
           const demande = String(b.demande || "").trim();
@@ -3834,7 +3836,7 @@ export default {
           const info = await env.DB.prepare(
             "INSERT INTO propositions (demande, resume, statut, cible, cree, maj) VALUES (?, ?, ?, ?, ?, ?)",
           ).bind(demande.slice(0, 500), String(b.resume || "").slice(0, 4000), statut, cible, maintenant, maintenant).run();
-          const lance = cible === "web" ? await declencherAgent(env, execution) : false;
+          const lance = cible === "web" ? await declencherAgent(env, execution, b.direct === true) : false;
           return json({
             ok: true,
             id: info.meta && info.meta.last_row_id,
