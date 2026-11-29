@@ -374,6 +374,7 @@ const CONSIGNE = [
   "- Après trois recherches sans avoir écrit, arrête-toi de chercher : choisis l'extrait le plus plausible et modifie-le.",
   "- Si la demande est vague, prends l'interprétation la plus probable et fais la plus petite modification concrète : une proposition vide est pire qu'une modification imparfaite.",
   "- Quand c'est fini, appelle terminer avec un résumé en une phrase. Le build est lancé automatiquement ; s'il échoue, corrige.",
+  "- Les noms d'outils sont exactement ceux de la liste (lister_dossier, lire_fichier, chercher_dans_code, remplacer_texte, ecrire_fichier, terminer) : ne les traduis jamais et n'en invente aucun autre.",
 ].join("\n");
 
 async function appelGemini(contents, modele) {
@@ -507,7 +508,28 @@ async function appelGroq(contents) {
       await dormir(15000 * (essai + 1));
       continue;
     }
-    if (!r.ok) throw new Error("Groq " + r.status + " " + JSON.stringify(d).slice(0, 400));
+    if (!r.ok) {
+      const brut = JSON.stringify(d);
+      // Le modèle invente parfois un nom d'outil (« leer_fichier ») : Groq
+      // rejette alors TOUT l'appel en 400. On corrige et on relance au lieu
+      // de perdre la proposition.
+      if (r.status === 400 && /tool call validation failed|was not in request\.tools|tool_use_failed/i.test(brut)) {
+        const mauvais = (/tool '([^']+)'/.exec(brut) || /"name":\s*"([^"]+)"/.exec(brut) || [])[1];
+        console.log("Groq a refuse un outil inconnu" + (mauvais ? " (« " + mauvais + " »)" : "") + " — consigne de correction envoyee");
+        contents.push({
+          role: "user",
+          parts: [{
+            text: "Outil inconnu" + (mauvais ? " : " + mauvais : "")
+              + ". Les seuls outils autorises sont exactement : lister_dossier, lire_fichier, chercher_dans_code,"
+              + " remplacer_texte, ecrire_fichier, terminer. N'invente aucun autre nom, ne traduis pas les noms"
+              + " et n'utilise pas d'autre langue. Reprends la tache avec ces outils.",
+          }],
+        });
+        await dormir(500);
+        continue;
+      }
+      throw new Error("Groq " + r.status + " " + brut.slice(0, 400));
+    }
     const msg = ((d.choices || [])[0] || {}).message || {};
     const parts = [];
     if (msg.content) parts.push({ text: String(msg.content) });
@@ -518,7 +540,7 @@ async function appelGroq(contents) {
     }
     return parts;
   }
-  throw new Error("Groq 429 : limite atteinte.");
+  throw new Error("Groq n'a pas respecte la liste d'outils apres plusieurs essais.");
 }
 
 async function appelModele(contents) {
@@ -762,7 +784,7 @@ async function principal() {
   }
 }
 
-export { executerOutil, cheminAutorise, boucleGemini, versOpenAI };
+export { executerOutil, cheminAutorise, boucleGemini, versOpenAI, appelGroq };
 
 if (!process.env.AGENT_NO_MAIN) {
   principal().catch((e) => {
