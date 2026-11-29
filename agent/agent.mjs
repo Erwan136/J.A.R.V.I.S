@@ -8,16 +8,31 @@ const SITE = (process.env.JARVIS_SITE || "https://jarvis-de-poche-trhitj-preview
 const CLE = (process.env.JARVIS_CLE || "").trim();
 // Plusieurs cles Gemini : l'agent bascule de l'une a l'autre des qu'une cle
 // repond 429. Liste separee par des virgules, ou cles numerotees.
+function nettoyerCle(c) {
+  return String(c || "").trim()
+    .replace(/^Bearer\s+/i, "")
+    .replace(/^["'\s]+|["'\s]+$/g, "");
+}
+
 function listeClesGemini() {
   const brut = [process.env.GEMINI_API_KEYS, process.env.GEMINI_API_KEY_AGENT,
     process.env.GEMINI_API_KEY_2, process.env.GEMINI_API_KEY]
     .filter(Boolean).join(",");
   const vues = new Set();
-  return brut.split(/[\s,;]+/).map((c) => c.trim())
+  return brut.split(/[\s,;]+/).map(nettoyerCle)
     .filter((c) => c && !vues.has(c) && (vues.add(c), true));
 }
 const CLES_GEMINI = listeClesGemini();
+const clesMortes = new Set();
 let indexCleGemini = 0;
+
+function cleSuivante() {
+  for (let pas = 1; pas <= CLES_GEMINI.length; pas++) {
+    const i = (indexCleGemini + pas) % CLES_GEMINI.length;
+    if (!clesMortes.has(CLES_GEMINI[i])) return i;
+  }
+  return -1;
+}
 const GEM_KEY = CLES_GEMINI[0] || "";
 const MODELE = (process.env.AGENT_MODEL || process.env.GEMINI_MODEL || "gemini-3.5-flash").trim();
 const GROQ_KEY = (process.env.GROQ_API_KEY || "").trim();
@@ -518,8 +533,21 @@ async function appelGemini(contents, modele) {
       continue;
     }
     const d = await r.json().catch(() => ({}));
+    if ((r.status === 401 || r.status === 403) && CLES_GEMINI.length > 1) {
+      clesMortes.add(CLES_GEMINI[indexCleGemini]);
+      const suivante = cleSuivante();
+      if (suivante < 0) {
+        throw new Error("aucune cle Gemini valide : les " + CLES_GEMINI.length
+          + " cles fournies sont refusees (401/403). Verifie GEMINI_API_KEY, GEMINI_API_KEY_2, GEMINI_API_KEY_3"
+          + " dans les secrets GitHub : une valeur vide, tronquee ou d'un autre type (jeton OAuth) suffit a ce refus.");
+      }
+      indexCleGemini = suivante;
+      console.log("Gemini " + r.status + " — cle refusee, bascule sur la cle " + (indexCleGemini + 1) + "/" + CLES_GEMINI.length);
+      continue;
+    }
     if (r.status === 429 && CLES_GEMINI.length > 1) {
-      indexCleGemini = (indexCleGemini + 1) % CLES_GEMINI.length;
+      const suivante = cleSuivante();
+      indexCleGemini = suivante < 0 ? 0 : suivante;
       console.log("Gemini 429 — bascule sur la cle " + (indexCleGemini + 1) + "/" + CLES_GEMINI.length);
       continue;
     }

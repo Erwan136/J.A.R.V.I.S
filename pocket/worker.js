@@ -126,7 +126,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v67";
+const VERSION = "v68";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -2104,12 +2104,18 @@ async function fetchGemini(env, url, init, useCase, attente) {
   let index = 0;
   const avecCle = (u, c) => (c ? u.replace(/([?&]key=)[^&]*/, "$1" + encodeURIComponent(c)) : u);
   const reessayable = (s) => s === 429 || s === 500 || s === 503 || s === 504;
-  const essaisMax = 3 + Math.max(0, cles.length - 1) * 2;
+  const essaisMax = Math.max(6, 3 + Math.max(0, cles.length - 1) * 2);
   let reponse = null;
   for (let essai = 0; essai < essaisMax; essai++) {
     reponse = await client.fetch(avecCle(url, cles[index]), init);
     if (reponse.ok) return reponse;
     try { await reponse.body.cancel(); } catch (e) {}
+    if ((reponse.status === 401 || reponse.status === 403) && cles.length > 1) {
+      cles.splice(index, 1);
+      index = index % cles.length;
+      console.log("Gemini " + reponse.status + " — cle refusee, " + cles.length + " cle(s) restante(s)");
+      continue;
+    }
     if (reponse.status === 429 && cles.length > 1) {
       index = (index + 1) % cles.length;
       console.log("Gemini 429 — bascule sur la cle " + (index + 1) + "/" + cles.length);
