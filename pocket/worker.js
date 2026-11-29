@@ -131,7 +131,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v110";
+const VERSION = "v111";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -251,6 +251,10 @@ function json(obj, status) {
 // Etat du quota Gemini : un 429 n'est pas une panne, c'est une limite. On
 // retient jusqu'a quand, pour repondre en local au lieu de marteler l'API.
 const quotaEtat = { jusqua: 0, note: "", parJour: false };
+// Quand flash est epuise ou surcharge sur toutes les cles, on ne le sonde plus
+// a chaque message : on repond par le secours, et on reteste flash un peu plus
+// tard pour retrouver la meilleure qualite des qu'elle revient.
+const flashPause = { jusqua: 0, raison: "" };
 
 export function detailsQuota(corps) {
   const s = String(corps || "");
@@ -306,6 +310,8 @@ async function quotaSauver(env) {
       ["quota_jusqua", String(quotaEtat.jusqua || 0)],
       ["quota_note", quotaEtat.note || ""],
       ["quota_par_jour", quotaEtat.parJour ? "1" : "0"],
+      ["flash_jusqua", String(flashPause.jusqua || 0)],
+      ["flash_raison", flashPause.raison || ""],
       ["quota_version", VERSION],
       ["quota_maj", new Date().toISOString()],
     ];
@@ -317,14 +323,27 @@ async function quotaSauver(env) {
   } catch (e) { /* la base ne doit jamais bloquer une reponse */ }
 }
 
+// Trace serveur : les durees reelles de chaque reponse, lisibles dans /health
+// sans console ni fichier chez Monsieur.
+async function traceServeur(env, etape, detail) {
+  if (!env.DB) return;
+  try {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS traces (id INTEGER PRIMARY KEY AUTOINCREMENT, quand TEXT, etape TEXT, detail TEXT)").run();
+    await env.DB.prepare("INSERT INTO traces (quand, etape, detail) VALUES (?,?,?)")
+      .bind(new Date().toISOString(), String(etape).slice(0, 40), String(detail).slice(0, 200)).run();
+  } catch (e) { /* diagnostic facultatif */ }
+}
+
 let quotaLu = false;
 async function quotaCharger(env) {
   if (quotaLu || !env.DB) return;
   quotaLu = true;
   try {
-    const r = await env.DB.prepare("SELECT cle, valeur FROM reglages WHERE cle LIKE 'quota_%'").all();
+    const r = await env.DB.prepare("SELECT cle, valeur FROM reglages WHERE cle LIKE 'quota_%' OR cle LIKE 'flash_%'").all();
     const m = {};
     for (const x of (r.results || [])) m[x.cle] = x.valeur;
+    flashPause.jusqua = Number(m.flash_jusqua || 0);
+    flashPause.raison = m.flash_raison || "";
     // Un quota note par une version precedente est ignore : le modele de
     // secours peut avoir change, et un deploiement doit reessayer une fois.
     if (m.quota_version !== VERSION) return;
@@ -2499,7 +2518,6 @@ async function fetchGemini(env, url, init, useCase, attente) {
   const rapide = useCase === "transcription";
   let index = 0;
   let pauses = 0;
-  let tours = 0;
   let reponse = null;
   for (let essai = 0; essai < 12; essai++) {
     let panne = null;
@@ -2560,16 +2578,11 @@ async function fetchGemini(env, url, init, useCase, attente) {
       return reponse;
     }
     if (reessayable(reponse.status)) {
-      // Surcharge d'une cle : on tente la suivante avant de conclure.
+      // Surcharge d'une cle : on tente la suivante avant de conclure. Inutile
+      // de refaire un tour complet : le secours prendrait encore plus de temps.
       try { await reponse.body.cancel(); } catch (e) {}
       if (index < cles.length - 1) {
         index++;
-        continue;
-      }
-      if (tours < 1) {
-        tours++;
-        index = 0;
-        await new Promise((r) => setTimeout(r, 900));
         continue;
       }
       return reponse;
@@ -2605,6 +2618,15 @@ async function noterQuota(env, e) {
   await quotaSauver(env);
 }
 
+// Flash a echoue sur toutes ses cles : on le met en pause (3 min, ou jusqu'a
+// minuit si son quota du jour est reellement epuise) et on repond avec le secours.
+async function pauseFlash(env, e) {
+  const q = detailsQuota(e && e.message);
+  flashPause.jusqua = q.parJour ? finJourParis() : Date.now() + 180000;
+  flashPause.raison = q.parJour ? "quota flash epuise" : "flash surcharge";
+  await quotaSauver(env);
+}
+
 let dernierModeleUtilise = "";
 
 async function appelGeminiModele(env, corps, modele, useCase, attente) {
@@ -2631,11 +2653,21 @@ async function appelGeminiModele(env, corps, modele, useCase, attente) {
 
 async function appelGemini(env, corps, useCase, attente) {
   const principal = modelePrincipal(env);
+  const secours = modeleSecours(env);
+  // Flash est en pause : on va droit au secours au lieu de le sonder a chaque message.
+  if (secours !== principal && Date.now() < flashPause.jusqua) {
+    try {
+      return await appelGeminiModele(env, corps, secours, useCase, attente);
+    } catch (e) {
+      if (estErreurQuota(e)) await noterQuota(env, e);
+      throw e;
+    }
+  }
   try {
     return await appelGeminiModele(env, corps, principal, useCase, attente);
   } catch (e) {
-    const secours = modeleSecours(env);
     if (secours === principal || !modeleIndisponible(e)) throw e;
+    await pauseFlash(env, e);
     try {
       return await appelGeminiModele(env, corps, secours, useCase, attente);
     } catch (e2) {
@@ -2819,19 +2851,31 @@ async function geminiFluxModele(env, corps, modele, useCase, attente, onTexte) {
 // le modele de secours prend le relais sans couper la conversation.
 async function geminiFlux(env, corps, useCase, attente, onTexte) {
   const principal = modelePrincipal(env);
+  const secours = modeleSecours(env);
   let recu = false;
   const suivre = (t) => { recu = true; onTexte(t); };
+  const lancer = (modele) => geminiFluxModele(env, corps, modele, useCase, attente, suivre);
+  // Flash est en pause : le secours repond tout de suite, sans perdre plusieurs
+  // secondes a retenter des cles qu'on sait indisponibles.
+  if (secours !== principal && Date.now() < flashPause.jusqua) {
+    try {
+      return await lancer(secours);
+    } catch (e) {
+      if (estErreurQuota(e)) await noterQuota(env, e);
+      throw e;
+    }
+  }
   try {
-    return await geminiFluxModele(env, corps, principal, useCase, attente, suivre);
+    return await lancer(principal);
   } catch (e) {
     if (recu || !modeleIndisponible(e)) throw e;
-    const secours = modeleSecours(env);
     if (secours === principal) {
       if (estErreurQuota(e)) await noterQuota(env, e);
       throw e;
     }
+    await pauseFlash(env, e);
     try {
-      return await geminiFluxModele(env, corps, secours, useCase, attente, suivre);
+      return await lancer(secours);
     } catch (e2) {
       if (estErreurQuota(e2)) await noterQuota(env, e2);
       throw e2;
@@ -3465,6 +3509,7 @@ export default {
         modele: modelePrincipal(env),
         delais: {...journalDelais},
         quota: { actif: quotaActif(), jusqua: quotaEtat.jusqua || null, note: quotaEtat.note, parJour: quotaEtat.parJour },
+        flash: { actif: Date.now() < flashPause.jusqua, jusqua: flashPause.jusqua || null, raison: flashPause.raison },
         chat: {...etatChat, duree: etatChat.debut ? Date.now() - etatChat.debut : null},
         traces: await (async () => {
           try {
@@ -3940,6 +3985,7 @@ export default {
       // question et le canal pour repondre normalement.
       let texte = "";
       let canal = "telephone";
+      const debutRequete = Date.now();
       try {
         if (env.APP_TOKEN) {
           const donne = url.searchParams.get("t") || request.headers.get("X-Token") || "";
@@ -4042,6 +4088,8 @@ export default {
                 etatChat.etape = "modele";
                 const reponse = await discuterFlux(texte, env, ctxFlux, canal, { riche, image, revisions, matiere, archive }, attente, (t) => { aParle = true; envoie({ t }); });
                 etatChat.etape = "ecriture";
+                const pDelai = traceServeur(env, "delai", "total=" + (Date.now() - debutRequete) + "ms contexte=" + (journalDelais.contexte || 0) + "ms modele=" + (journalDelais.modele || 0) + "ms " + (dernierModeleUtilise || ""));
+                if (attente) attente(pDelai); else await pDelai;
                 await budgetAjouter(env, texte, reponse);
                 envoie({ fin: true, reponse, pourquoi: await pourquoiReponse(env) });
                 const taches = [
@@ -4085,6 +4133,8 @@ export default {
         const ctx = await contexteBride(texte, env);
         const trace = [];
         const reponse = await discuter(texte, env, ctx, trace, canal, { riche, image, revisions, matiere, archive }, attente);
+        const pDelai = traceServeur(env, "delai", "total=" + (Date.now() - debutRequete) + "ms contexte=" + (journalDelais.contexte || 0) + "ms modele=" + (journalDelais.modele || 0) + "ms " + (dernierModeleUtilise || ""));
+        if (attente) attente(pDelai); else await pDelai;
         await budgetAjouter(env, texte, reponse);
         if (!revisions) {
           await memoireEcrire(env, "user", texte);
