@@ -1,0 +1,19 @@
+name: Brief du matin
+
+on:
+  schedule:
+    # 6h UTC : 7h à Paris en hiver, 8h en été.
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+jobs:
+  brief:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Demander le brief au site
+        env:
+          SITE: ${{ vars.JARVIS_SITE }}
+          CLE: ${{ secrets.JARVIS_CLE }}
+        run: |
+          if [ -z "$SITE" ]; then SITE="https://jarvis-de-poche-trhitj-preview.freebuff.site"; fi
+          curl -fsS --max-time 90 -H "X-Token: $CLE" "$SITE/brief?envoi=1"

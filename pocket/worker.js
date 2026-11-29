@@ -126,7 +126,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v80";
+const VERSION = "v81";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -1135,7 +1135,16 @@ async function seancesRichardais(jour) {
 
 let cacheWeb = { q: "", t: "", exp: 0 };
 
+let dernieresSources = [];
+
+function sourcesDuTexte(txt) {
+  const vues = new Set();
+  const liens = String(txt || "").match(/https?:\/\/[^\s)"'<>]+/g) || [];
+  return liens.filter((u) => !vues.has(u) && (vues.add(u), true)).slice(0, 5).map((url) => ({ titre: "", url }));
+}
+
 async function rechercheWeb(question, env, attente) {
+  dernieresSources = [];
   const cle = String(question || "").trim().toLowerCase();
   if (cacheWeb.t && cacheWeb.q === cle && Date.now() < cacheWeb.exp) return cacheWeb.t;
   const modeles = [modelePrincipal(env), "gemini-3.5-flash-lite"];
@@ -1150,6 +1159,7 @@ async function rechercheWeb(question, env, attente) {
       const parts = await appelGeminiModele(env, corps, modele, "web-search", attente);
       const txt = parts.map((p) => p.text || "").join("").trim();
       if (txt) {
+        if (!dernieresSources.length) dernieresSources = sourcesDuTexte(txt);
         cacheWeb = { q: cle, t: txt, exp: Date.now() + 300000 };
         return txt;
       }
@@ -1495,6 +1505,14 @@ function filTexte(msgs) {
   });
   return "Fil unique JARVIS (derniers echanges sur ses autres appareils, du plus ancien au plus recent) :\n"
     + lignes.join("\n");
+}
+
+async function pourquoiReponse(env) {
+  let faits = [];
+  let memoire = 0;
+  try { faits = (await faitsLire(env, 6)).map((t) => String(t).slice(0, 140)); } catch (e) { faits = []; }
+  try { memoire = (await souvenirsLire(env)).length; } catch (e) { memoire = 0; }
+  return { modele: modelePrincipal(env), faits, memoire, sources: dernieresSources.slice(0, 6) };
 }
 
 async function contexte(texte, env) {
@@ -2170,6 +2188,13 @@ async function appelGeminiModele(env, corps, modele, useCase, attente) {
   const data = await r.json();
   if (!r.ok) throw erreurGemini(r.status, JSON.stringify(data));
   const cand = (data.candidates || [])[0] || {};
+  const gm = cand.groundingMetadata || {};
+  const chunks = (gm.groundingChunks || []).map((c) => c && c.web).filter((w) => w && w.uri);
+  if (chunks.length) {
+    const vues = new Set();
+    dernieresSources = chunks.map((w) => ({ titre: String(w.title || "").slice(0, 90), url: String(w.uri) }))
+      .filter((x) => !vues.has(x.url) && (vues.add(x.url), true)).slice(0, 6);
+  }
   return ((cand.content || {}).parts) || [];
 }
 
@@ -2785,6 +2810,66 @@ export default {
       }
     }
 
+    if (url.pathname === "/resume" && request.method === "POST") {
+      try {
+        const cleR = request.headers.get("X-Token") || url.searchParams.get("k") || "";
+        const attenduR = env.APP_TOKEN;
+        if (attenduR && cleR !== attenduR) return json({ erreur: "cle invalide" }, 401);
+        const o = await request.json().catch(() => ({}));
+        const messages = Array.isArray(o.messages) ? o.messages.slice(-40) : [];
+        const dialogue = messages.map((m) => (m.qui === "moi" ? "Monsieur : " : "Jarvis : ") + String(m.texte || "").slice(0, 900)).join("\n");
+        if (dialogue.length < 200) return json({ ok: false, erreur: "conversation trop courte" });
+        const corps = {
+          contents: [{ role: "user", parts: [{ text: "Voici une conversation entre Monsieur et toi.\n\n" + dialogue
+            + "\n\nGarde uniquement ce qui reste vrai et utile plus tard : goûts, contexte (classe, matières, projets), décisions prises,"
+            + " habitudes, difficultés. Ignore l'éphémère. Réponds en 3 à 6 puces courtes, en français, sans préambule." }] }],
+          generationConfig: { temperature: 0.2, maxOutputTokens: 400 },
+        };
+        const parts = await appelGeminiModele(env, corps, "gemini-3.5-flash-lite", "resume", null);
+        const resume = parts.map((p) => p.text || "").join("").trim();
+        if (!resume) return json({ ok: false, erreur: "resume vide" });
+        const ancien = (await souvenirsLire(env)).replace(/^Memoire de l'ordinateur[^\n]*\n/, "");
+        const jour = new Date().toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" });
+        const nouveau = (ancien ? ancien + "\n" : "") + "— " + jour + " —\n" + resume;
+        await souvenirsEcrire(env, nouveau.slice(-18000));
+        return json({ ok: true, resume });
+      } catch (e) {
+        return json({ ok: false, erreur: String((e && e.message) || e) }, 502);
+      }
+    }
+
+    if (url.pathname === "/brief") {
+      try {
+        const cleB = request.headers.get("X-Token") || url.searchParams.get("k") || "";
+        const attenduB = env.APP_TOKEN || env.SYNC_KEY;
+        if (!attenduB || cleB !== attenduB) return json({ erreur: "cle invalide" }, 401);
+        const jour = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Paris" });
+        let texte = "Bonjour Monsieur. Nous sommes le " + jour + ".\n";
+        const e = await ecoleLire(env);
+        if (e && e.texte) texte += "\nÀ faire :\n" + String(e.texte).replace(/\s+/g, " ").slice(0, 600) + "\n";
+        let titres = "";
+        try { titres = await actualites(""); } catch (err) { titres = ""; }
+        if (titres && String(titres).indexOf("indisponible") < 0) texte += "\nÀ la une :\n" + String(titres).slice(0, 500) + "\n";
+        let envoye = false;
+        if (url.searchParams.get("envoi") === "1" && env.TELEGRAM_TOKEN && env.DB) {
+          try {
+            const l = await env.DB.prepare("SELECT chat FROM tg WHERE id = 1").first();
+            if (l && l.chat) {
+              const r = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_TOKEN + "/sendMessage", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ chat_id: l.chat, text: texte }),
+              });
+              envoye = r.ok;
+            }
+          } catch (err) { envoye = false; }
+        }
+        return json({ ok: true, texte, envoye });
+      } catch (e) {
+        return json({ erreur: String((e && e.message) || e) }, 502);
+      }
+    }
+
     if (url.pathname === "/health") {
       let google = false;
       try {
@@ -3325,9 +3410,10 @@ export default {
               };
               envoie({ debut: true });
               try {
+                dernieresSources = [];
                 const ctxFlux = await contexte(texte, env);
                 const reponse = await discuterFlux(texte, env, ctxFlux, canal, { riche, image, revisions, matiere, archive }, attente, (t) => envoie({ t }));
-                envoie({ fin: true, reponse });
+                envoie({ fin: true, reponse, pourquoi: await pourquoiReponse(env) });
                 const taches = [
                   filEcrire(env, canal, "user", texte),
                   filEcrire(env, canal, "assistant", reponse),
@@ -3354,6 +3440,7 @@ export default {
           });
         }
 
+        dernieresSources = [];
         const ctx = await contexte(texte, env);
         const trace = [];
         const reponse = await discuter(texte, env, ctx, trace, canal, { riche, image, revisions, matiere, archive }, attente);
@@ -3367,7 +3454,7 @@ export default {
         ]);
 
         if (url.searchParams.get("fmt") === "text") {
-          return json({ question: texte, reponse, outils: trace, fil: filQ + filR });
+          return json({ question: texte, reponse, outils: trace, fil: filQ + filR, pourquoi: await pourquoiReponse(env) });
         }
         const audio = await demanderAFish(reponse, env);
         return new Response(audio, {

@@ -262,6 +262,13 @@
   .prop-chat pre { max-height: 160px; }
   .acte.ok { color: #9cf0b6; border-color: rgba(120, 240, 170, 0.5); background: rgba(60, 220, 130, 0.1); }
   .acte.no { color: var(--rouge); border-color: rgba(255, 90, 80, 0.4); background: rgba(255, 90, 80, 0.1); }
+  .pied-reponse { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .pied-reponse .sources { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pied-reponse .sources a { font-size: 11px; color: var(--cyan); border: 1px solid rgba(95, 230, 255, 0.22);
+    border-radius: 999px; padding: 3px 9px; text-decoration: none; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pied-reponse details { font-size: 11px; color: var(--muted); }
+  .pied-reponse summary { cursor: pointer; letter-spacing: 0.06em; }
+  .pied-reponse ul { margin: 6px 0 0; padding-left: 16px; display: flex; flex-direction: column; gap: 3px; }
   .outil { display: block; width: 100%; text-align: left; border: 1px solid rgba(255, 179, 71, 0.22); border-radius: 10px;
     background: rgba(24, 18, 8, 0.55); color: var(--texte); padding: 12px 14px; cursor: pointer; font-family: var(--sans); }
   .outil:hover { border-color: rgba(255, 179, 71, 0.5); }
@@ -1218,6 +1225,45 @@ function afficherPropositionsChat() {
 }
 
 let notesVives = [];
+function piedReponse(p) {
+  const d = document.createElement("div");
+  d.className = "pied-reponse";
+  const sources = (p.sources || []).filter((x) => x && x.url);
+  if (sources.length) {
+    const row = document.createElement("div");
+    row.className = "sources";
+    sources.slice(0, 5).forEach((src) => {
+      const a = document.createElement("a");
+      a.href = src.url;
+      a.target = "_blank";
+      a.rel = "noopener";
+      let hote = "source";
+      try { hote = new URL(src.url).hostname.replace(/^www\./, ""); } catch (e) {}
+      a.textContent = src.titre ? String(src.titre).slice(0, 42) : hote;
+      a.title = src.url;
+      row.appendChild(a);
+    });
+    d.appendChild(row);
+  }
+  const details = document.createElement("details");
+  const resume = document.createElement("summary");
+  resume.textContent = "pourquoi cette réponse ?";
+  details.appendChild(resume);
+  const ul = document.createElement("ul");
+  const lignes = ["modèle : " + (p.modele || "inconnu")];
+  (p.faits || []).forEach((f) => lignes.push("fait retenu : " + f));
+  if (p.memoire) lignes.push("mémoire partagée : " + p.memoire + " caractères");
+  if (sources.length) lignes.push(sources.length + " source(s) consultée(s)");
+  lignes.forEach((t) => {
+    const li = document.createElement("li");
+    li.textContent = t;
+    ul.appendChild(li);
+  });
+  details.appendChild(ul);
+  d.appendChild(details);
+  return d;
+}
+
 function rendre() {
   notesVives.forEach((n) => n.remove());
   notesVives = [];
@@ -1231,7 +1277,11 @@ function rendre() {
     fil.appendChild(v);
     return;
   }
-  messages.forEach((m, i) => fil.appendChild(elementMessage(m, i)));
+  messages.forEach((m, i) => {
+    const el = elementMessage(m, i);
+    fil.appendChild(el);
+    if (m.qui !== "moi" && m.pourquoi) el.appendChild(piedReponse(m.pourquoi));
+  });
   afficherPropositionsChat();
   enBas();
 }
@@ -1589,6 +1639,22 @@ function voixContinue() {
   };
 }
 
+let resumeJusqua = 0;
+
+async function resumerSiBesoin() {
+  if (messages.length < 24 || messages.length - resumeJusqua < 16) return;
+  resumeJusqua = messages.length;
+  try {
+    const r = await fetch("/resume", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Token": jeton },
+      body: JSON.stringify({ messages: messages.slice(-40).map((m) => ({ qui: m.qui, texte: m.texte })) }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (d && d.ok) note("mémoire mise à jour");
+  } catch (e) { /* silencieux : ne doit jamais gener */ }
+}
+
 async function reponseFlux(texte, image, t0) {
   const corps = { text: texte, mode };
   if (mode === "revisions") corps.matiere = matiereRev;
@@ -1608,6 +1674,7 @@ async function reponseFlux(texte, image, t0) {
   const place = messages.push({ qui: "lui", texte: "", iso: new Date().toISOString() }) - 1;
   let complet = "";
   let erreur = "";
+  let pourquoiEnCours = null;
   let dernier = 0;
   const rafraichir = (force) => {
     const t = performance.now();
@@ -1624,6 +1691,7 @@ async function reponseFlux(texte, image, t0) {
     let o = null;
     try { o = JSON.parse(ligne); } catch (e) { return; }
     if (o.erreur) { erreur = String(o.erreur); return; }
+    if (o.fin && o.pourquoi) pourquoiEnCours = o.pourquoi;
     if (typeof o.t === "string" && o.t) {
       complet += o.t;
       messages[place].texte = complet;
@@ -1642,7 +1710,9 @@ async function reponseFlux(texte, image, t0) {
   traiter(tampon);
   complet = complet.trim();
   messages[place].texte = complet;
+  if (pourquoiEnCours) messages[place].pourquoi = pourquoiEnCours;
   rafraichir(true);
+  resumerSiBesoin();
   if (!complet) throw new Error(erreur || "réponse vide");
   note("réponse en " + ((performance.now() - t0) / 1000).toFixed(1) + " s");
   if (voix) await voix.finir();
@@ -1670,7 +1740,7 @@ async function parler(texte) {
   controleur = new AbortController();
   if (sonActif && !enQuestion()) demarrerEcouteStop();
   try {
-    if (!enQuestion() && sonActif) {
+    if (!enQuestion()) {
       await reponseFlux(texte, image, t0);
     } else {
       const corps = { text: texte, mode };
@@ -1688,6 +1758,8 @@ async function parler(texte) {
       const reponse = String(d.reponse || "").trim();
       if (!reponse) throw new Error("réponse vide");
       ajouter("lui", reponse);
+      if (d.pourquoi) { messages[messages.length - 1].pourquoi = d.pourquoi; rendre(); }
+      resumerSiBesoin();
       note("réponse en " + ((performance.now() - t0) / 1000).toFixed(1) + " s");
       if (enQuestion()) {
         autoCoupe = true;
