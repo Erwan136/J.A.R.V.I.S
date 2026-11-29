@@ -127,7 +127,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v83";
+const VERSION = "v84";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -528,6 +528,43 @@ async function ecoleApi(e, chemin) {
     },
   });
   return await r.json().catch(() => ({ code: r.status }));
+}
+
+// Transforme la reponse cahierdetexte en lignes lisibles, sans dependre
+// d'une forme exacte : on parcourt prudemment tout ce qui ressemble a un devoir.
+function devoirsEnTexte(data) {
+  const lignes = [];
+  const source = (data && (data.cahierDeTextes || data)) || {};
+  if (typeof source !== "object") return lignes;
+  for (const date of Object.keys(source)) {
+    const entrees = source[date];
+    if (!Array.isArray(entrees)) continue;
+    for (const e of entrees) {
+      const mats = (e && (e.matieres || e.matiere)) || [];
+      const liste = Array.isArray(mats) ? mats : [mats];
+      for (const m of liste) {
+        if (!m || typeof m !== "object") continue;
+        const aFaire = m.aFaire || {};
+        const contenu = aFaire.contenu || aFaire.message || m.contenu || "";
+        const matiere = m.matiere || m.libelle || m.nom || "";
+        const propre = String(contenu).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+        if (propre) lignes.push(date + " · " + String(matiere).trim() + " : " + propre);
+      }
+    }
+  }
+  return lignes;
+}
+
+async function ecoleDevoirs(env) {
+  const e = await ecoleLogin(env);
+  if (!e) return { ok: false, erreur: "identifiants école absents" };
+  if (e.erreur) return { ok: false, erreur: e.erreur };
+  const brut = await ecoleApi(e, "eleves/" + e.id + "/cahierdetexte.awp?verbe=GET&v=4.72.0");
+  if (!brut || brut.code !== 200) {
+    return { ok: false, erreur: "cahier de textes : code " + (brut && brut.code) + " " + String((brut && brut.message) || "").slice(0, 120) };
+  }
+  const lignes = devoirsEnTexte(brut.data);
+  return { ok: true, eleve: e.nom, lignes, texte: lignes.join("\n") };
 }
 
 async function classroomCours(tok) {
@@ -1013,6 +1050,7 @@ async function amorcerCatalogue(env) {
 }
 
 let dernierDiag = 0;
+let dernierDiagEcole = 0;
 
 export { amorcerCatalogue, gmailVider, ressemblance, mecontentement, modelePrincipal, clesGemini };
 
@@ -2834,6 +2872,33 @@ export default {
         const nouveau = (ancien ? ancien + "\n" : "") + "— " + jour + " —\n" + resume;
         await souvenirsEcrire(env, nouveau.slice(-18000));
         return json({ ok: true, resume });
+      } catch (e) {
+        return json({ ok: false, erreur: String((e && e.message) || e) }, 502);
+      }
+    }
+
+    if (url.pathname === "/diag-ecole") {
+      if (Date.now() - dernierDiagEcole < 300000) return json({ erreur: "diagnostic deja lance a l'instant" }, 429);
+      dernierDiagEcole = Date.now();
+      const r = await ecoleDevoirs(env);
+      // Aucun contenu personnel : seulement l'etat et des compteurs.
+      return json({
+        connecte: !!r.ok,
+        jours: r.ok ? new Set(r.lignes.map((l) => l.slice(0, 10))).size : 0,
+        lignes: r.ok ? r.lignes.length : 0,
+        erreur: r.ok ? "" : String(r.erreur || "").slice(0, 160),
+      });
+    }
+
+    if (url.pathname === "/ecole-refresh") {
+      try {
+        const cleE = request.headers.get("X-Token") || url.searchParams.get("k") || "";
+        const attenduE = env.APP_TOKEN || env.SYNC_KEY || env.ECOLODIRECTE_MDP;
+        if (!attenduE || cleE !== attenduE) return json({ erreur: "cle invalide" }, 401);
+        const r = await ecoleDevoirs(env);
+        if (!r.ok) return json({ ok: false, erreur: r.erreur }, 502);
+        await ecoleStocker(env, r.texte.slice(0, 8000));
+        return json({ ok: true, lignes: r.lignes.length, jours: new Set(r.lignes.map((l) => l.slice(0, 10))).size });
       } catch (e) {
         return json({ ok: false, erreur: String((e && e.message) || e) }, 502);
       }
