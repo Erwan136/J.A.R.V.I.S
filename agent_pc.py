@@ -7,7 +7,7 @@ execute sur CET ordinateur, puis raconte ce qui s'est passe.
     python agent_pc.py --boucle   (tourne en continu, une verification toutes les 20 s)
 
 La cle se met dans .env a cote de ce fichier :
-    JARVIS_CLE=la-meme-cle-que-SYNC_KEY
+    JARVIS_CLE=ta-cle-deja-utilisee   (ou SYNC_KEY=..., rien a refaire)
     JARVIS_SITE=https://jarvis-de-poche-trhitj-preview.freebuff.site
 
 Seules les actions de la liste blanche sont executees. Rien d'autre ne passe.
@@ -29,7 +29,16 @@ PAUSE = int(os.environ.get("JARVIS_PAUSE", "20"))
 
 
 def charger_env():
+    """Reprend la cle deja utilisee par les autres scripts, sans rien redemander.
+
+    Ordre : variables d'environnement, puis .env (JARVIS_CLE ou SYNC_KEY),
+    puis les fichiers de cle existants (memo_sync_key.txt, cle_jarvis.txt).
+    """
     global CLE, SITE
+    if not CLE:
+        CLE = (os.environ.get("JARVIS_CLE") or os.environ.get("SYNC_KEY") or "").strip()
+    if "JARVIS_SITE" not in os.environ:
+        SITE = (os.environ.get("JARVIS_URL") or SITE).strip().rstrip("/")
     for f in (ICI / ".env", ICI / "pocket" / ".env"):
         if not f.exists():
             continue
@@ -39,10 +48,19 @@ def charger_env():
                 continue
             k, v = ligne.split("=", 1)
             k, v = k.strip(), v.strip().strip('"').strip("'")
-            if k == "JARVIS_CLE" and not CLE:
+            if k in ("JARVIS_CLE", "SYNC_KEY") and not CLE:
                 CLE = v
-            elif k == "JARVIS_SITE" and "JARVIS_SITE" not in os.environ:
+            elif k in ("JARVIS_SITE", "JARVIS_URL") and "JARVIS_SITE" not in os.environ and "JARVIS_URL" not in os.environ:
                 SITE = v.rstrip("/")
+    if not CLE:
+        for nom in ("memo_sync_key.txt", "cle_jarvis.txt"):
+            f = ICI / nom
+            try:
+                CLE = f.read_text(encoding="utf-8").strip()
+            except OSError:
+                CLE = ""
+            if CLE:
+                break
 
 
 def appel(methode, chemin, corps=None):
