@@ -14,7 +14,11 @@ const SYSTEM = [
   "Pour Drive, tu vois les noms, types, dates et liens des fichiers, mais pas leur contenu :",
   "ne propose pas de lire un fichier, tu peux seulement le retrouver et donner son lien.",
   "Tu peux agir : creer un rendez-vous, creer une tache, chercher un contact, envoyer un mail",
-  "(uniquement si on te demande explicitement d'envoyer), creer un dossier ou ecrire un fichier dans Drive.",
+  "(uniquement si on te demande explicitement d'envoyer), chercher, lire ou supprimer un mail,",
+  "creer un dossier ou ecrire un fichier dans Drive.",
+  "Pour un mail, tu le retrouves avec gmail_chercher puis tu le lis avec gmail_lire : ne devine jamais son contenu.",
+  "Tu ne supprimes un mail que si Monsieur le demande clairement ; la corbeille (recuperable) est le defaut,",
+  "et tu ne supprimes definitivement que s'il reclame explicitement une suppression sans retour.",
   "Quand tu agis, annonce en une phrase ce que tu as fait, avec la date ou le destinataire.",
   "Tu es UN SEUL et meme JARVIS : celui de son ordinateur, celui de son telephone et celui de Telegram.",
   "Le fil partage ci-dessous contient les echanges recents de tous ses appareils : sers-t'en pour suivre la conversation,",
@@ -64,7 +68,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v57";
+const VERSION = "v58";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -583,6 +587,115 @@ async function mails(tok) {
 
 function nomsVides() {
   return "aucun mail non lu.";
+}
+
+/* ---------- Gmail : chercher, lire, supprimer ---------- */
+
+function b64decode(texte) {
+  try {
+    const bin = atob(String(texte || "").replace(/-/g, "+").replace(/_/g, "/"));
+    return new TextDecoder("utf-8").decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+  } catch (e) {
+    return "";
+  }
+}
+
+function enteteDe(payload, nom) {
+  const liste = (payload && payload.headers) || [];
+  const trouve = liste.find((h) => String(h.name || "").toLowerCase() === String(nom).toLowerCase());
+  return trouve ? String(trouve.value || "") : "";
+}
+
+// Le corps d'un mail est un arbre de parties : on prend le texte brut en premier.
+function corpsTexte(partie) {
+  if (!partie) return "";
+  const mime = String(partie.mimeType || "");
+  if (mime.startsWith("text/plain") && partie.body && partie.body.data) return b64decode(partie.body.data);
+  for (const p of partie.parts || []) {
+    const t = corpsTexte(p);
+    if (t) return t;
+  }
+  if (!mime && partie.body && partie.body.data) return b64decode(partie.body.data);
+  return "";
+}
+
+function corpsHtml(partie) {
+  if (!partie) return "";
+  if (String(partie.mimeType || "").startsWith("text/html") && partie.body && partie.body.data) {
+    return b64decode(partie.body.data);
+  }
+  for (const p of partie.parts || []) {
+    const t = corpsHtml(p);
+    if (t) return t;
+  }
+  return "";
+}
+
+async function gmailChercher(tok, a) {
+  const requete = String(a.requete || "in:inbox").trim().slice(0, 300) || "in:inbox";
+  const max = Math.min(Math.max(Number(a.max) || 8, 1), 10);
+  const u = "https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=" + max
+    + "&q=" + encodeURIComponent(requete);
+  const r = await fetch(u, { headers: { Authorization: "Bearer " + tok } });
+  if (!r.ok) return "Gmail indisponible (" + r.status + ") — l'autorisation ne couvre peut-etre pas la lecture.";
+  const d = await r.json();
+  const ids = (d.messages || []).map((m) => m.id);
+  if (!ids.length) return "aucun mail pour : " + requete;
+  const lignes = [];
+  for (const id of ids) {
+    const m2 = await fetch(
+      "https://gmail.googleapis.com/gmail/v1/users/me/messages/" + encodeURIComponent(id)
+      + "?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date",
+      { headers: { Authorization: "Bearer " + tok } },
+    );
+    if (!m2.ok) continue;
+    const j = await m2.json();
+    const quand = enteteDe(j.payload, "Date").replace(/\s+/g, " ").slice(0, 31);
+    lignes.push("- id " + id + " | " + quand + " | " + enteteDe(j.payload, "From")
+      + " | " + enteteDe(j.payload, "Subject")
+      + (j.snippet ? "\n  " + String(j.snippet).replace(/\s+/g, " ").slice(0, 150) : ""));
+  }
+  return lignes.length ? lignes.join("\n") : "aucun mail lisible pour : " + requete;
+}
+
+async function gmailLire(tok, a) {
+  const id = String(a.id || "").trim();
+  if (!id) return "identifiant de mail manquant : utilise d'abord gmail_chercher.";
+  const r = await fetch(
+    "https://gmail.googleapis.com/gmail/v1/users/me/messages/" + encodeURIComponent(id) + "?format=full",
+    { headers: { Authorization: "Bearer " + tok } },
+  );
+  if (!r.ok) return "mail illisible (" + r.status + ").";
+  const j = await r.json();
+  let corps = corpsTexte(j.payload);
+  if (!corps) corps = texteDeHtml(corpsHtml(j.payload));
+  return [
+    "De : " + enteteDe(j.payload, "From"),
+    "A : " + enteteDe(j.payload, "To"),
+    "Date : " + enteteDe(j.payload, "Date"),
+    "Objet : " + enteteDe(j.payload, "Subject"),
+    "",
+    String(corps || "(corps vide)").replace(/\n{3,}/g, "\n\n").trim().slice(0, 1500),
+  ].join("\n");
+}
+
+async function gmailSupprimer(tok, a) {
+  const id = String(a.id || "").trim();
+  if (!id) return "identifiant de mail manquant : utilise d'abord gmail_chercher.";
+  const definitif = a.definitif === true || a.definitif === "true";
+  const u = "https://gmail.googleapis.com/gmail/v1/users/me/messages/" + encodeURIComponent(id)
+    + (definitif ? "" : "/trash");
+  const r = await fetch(u, {
+    method: definitif ? "DELETE" : "POST",
+    headers: { Authorization: "Bearer " + tok },
+  });
+  if (!r.ok) {
+    const d = await r.text().catch(() => "");
+    return "suppression impossible (" + r.status + ") " + d.slice(0, 140);
+  }
+  return definitif
+    ? "mail " + id + " supprime definitivement."
+    : "mail " + id + " mis a la corbeille (recuperable 30 jours).";
 }
 
 function genreDrive(mime) {
@@ -1479,6 +1592,39 @@ const OUTILS = [{
       },
     },
     {
+      name: "gmail_chercher",
+      description: "Cherche dans la boite Gmail avec la syntaxe Gmail (from:, is:unread, facture, sujet:). Renvoie les identifiants, expediteurs et objets.",
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          requete: { type: "STRING", description: "requete Gmail, par exemple from:banque ou is:unread" },
+          max: { type: "INTEGER", description: "nombre de mails, 8 par defaut" },
+        },
+        required: ["requete"],
+      },
+    },
+    {
+      name: "gmail_lire",
+      description: "Lit un mail a partir de son identifiant donne par gmail_chercher.",
+      parameters: {
+        type: "OBJECT",
+        properties: { id: { type: "STRING" } },
+        required: ["id"],
+      },
+    },
+    {
+      name: "gmail_supprimer",
+      description: "Met un mail a la corbeille (recuperable 30 jours). definitif=true le supprime sans retour possible. Uniquement quand Monsieur le demande explicitement.",
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          id: { type: "STRING" },
+          definitif: { type: "BOOLEAN", description: "vrai pour suppression definitive" },
+        },
+        required: ["id"],
+      },
+    },
+    {
       name: "creer_dossier_drive",
       description: "Cree un dossier dans Google Drive.",
       parameters: { type: "OBJECT", properties: { nom: { type: "STRING" } }, required: ["nom"] },
@@ -1745,6 +1891,9 @@ async function executerOutil(nom, args, env, attente) {
     if (nom === "creer_tache") return await creerTache(tok, args || {});
     if (nom === "chercher_contact") return await chercherContact(tok, (args || {}).nom);
     if (nom === "envoyer_mail") return await envoyerMail(tok, args || {});
+    if (nom === "gmail_chercher") return await gmailChercher(tok, args || {});
+    if (nom === "gmail_lire") return await gmailLire(tok, args || {});
+    if (nom === "gmail_supprimer") return await gmailSupprimer(tok, args || {});
     if (nom === "creer_dossier_drive") return await creerDossierDrive(tok, (args || {}).nom);
     if (nom === "ecrire_note_drive") return await ecrireNoteDrive(tok, args || {});
     return "outil inconnu : " + nom;
