@@ -3767,9 +3767,10 @@ async function viderHistorique() {
   try {
     const r = await fetch("/propositions/vider-historique", { method: "POST" });
     if (!r.ok) throw new Error("Erreur " + r.status);
-    historique();
+    dessinerPropositions(await majBadge());
+    toast("historique vidé");
   } catch (e) {
-    alert("Impossible de vider l'historique");
+    toast("impossible de vider l'historique");
   }
 }
 document.getElementById("vider-historique-btn")?.addEventListener("click", viderHistorique);

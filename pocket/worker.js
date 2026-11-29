@@ -62,7 +62,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v47";
+const VERSION = "v49";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions",
@@ -2171,6 +2171,17 @@ export default {
         return json({ eleve: e.nom, code: brut.code, apercu: JSON.stringify(brut).slice(0, 2500) });
       } catch (ex) {
         return json({ erreur: String((ex && ex.message) || ex) }, 502);
+      }
+    }
+
+    if (url.pathname === "/propositions/vider-historique" && request.method === "POST") {
+      try {
+        if (!env.DB) return json({ erreur: "pas de base" }, 500);
+        await propositionsTable(env);
+        await env.DB.prepare("DELETE FROM propositions").run();
+        return json({ ok: true });
+      } catch (e) {
+        return json({ erreur: String((e && e.message) || e) }, 502);
       }
     }
 
