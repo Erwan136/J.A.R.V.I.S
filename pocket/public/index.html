@@ -236,6 +236,14 @@
   .panneau-barre .champ { padding: 0 10px; }
   .panneau-barre input { padding: 10px 0; }
   .panneau-barre button { height: 38px; min-width: 38px; font-size: 14px; }
+  .demande-agent { display: flex; gap: 8px; padding: 12px 16px 8px; border-bottom: 1px solid var(--line); }
+  .demande-agent input { flex: 1 1 auto; min-width: 0; padding: 10px 12px; background: #0a121d; border: 1px solid rgba(95, 230, 255, 0.22); border-radius: 8px; color: var(--txt); font: inherit; font-size: 13px; }
+  .demande-agent input::placeholder { color: var(--muted); }
+  .demande-agent input:focus { outline: none; border-color: var(--cy); box-shadow: 0 0 0 2px rgba(95, 230, 255, 0.12); }
+  .demande-agent button { height: 40px; padding: 0 14px; font-size: 10px; letter-spacing: 0.14em; }
+  .demande-etat { padding: 0 16px 10px; font-size: 10px; line-height: 1.5; letter-spacing: 0.06em; color: var(--muted); }
+  .demande-etat.ok { color: #86e0b6; }
+  .demande-etat.ko { color: #e0a45a; }
   .panneau-liste { overflow-y: auto; padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 12px; }
   .sauve { border: 1px solid rgba(95, 230, 255, 0.14); border-radius: 10px; padding: 14px 16px; background: rgba(9, 16, 26, 0.85); }
   .sauve-q { font-size: 12px; color: var(--gold); letter-spacing: 0.04em; margin-bottom: 8px; }
@@ -506,7 +514,7 @@
     <button class="hud-bouton" id="gemini-bouton" type="button" title="ouvrir Gemini" hidden>GEMINI</button>
     <button class="hud-bouton" id="gemini-compte" type="button" title="compte Gemini par défaut" hidden>?</button>
     <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
-    <button class="hud-bouton" id="ouvrir-propositions" type="button" title="modifications du code">✓<i id="nb-props" hidden></i></button>
+    <button class="hud-bouton" id="ouvrir-propositions" type="button" title="demander une modification de JARVIS">✎<i id="nb-props" hidden></i></button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <button class="hud-bouton" id="ouvrir-biblio" type="button" title="réponses enregistrées">◫</button>
     <button class="hud-bouton" id="export-conv" type="button" title="télécharger la conversation en fichier">⤓</button>
@@ -604,9 +612,14 @@
       <b>Modifications du code</b>
       <button id="fermer-propositions" type="button" title="fermer">✕</button>
     </div>
+    <form class="demande-agent" id="demande-agent">
+      <input id="demande-agent-texte" type="text" maxlength="500" autocomplete="off" placeholder="Décris la modification voulue…" />
+      <button id="demande-agent-envoyer" type="submit">ENVOYER</button>
+    </form>
+    <div class="demande-etat" id="demande-agent-etat"></div>
     <div class="panneau-barre">
       <span style="flex:1 1 auto; font-size:10px; letter-spacing:0.1em; color:var(--muted); line-height:1.6;">
-        Oui : l'agent fusionne la PR tout seul. Non : il l'abandonne. Rien à faire sur GitHub.
+        L'agent prépare la modification depuis ta demande. Oui : il fusionne. Non : il abandonne. Rien à faire sur GitHub.
       </span>
       <button id="rafraichir-propositions" type="button" title="rafraîchir">⟳</button>
       <button id="vider-historique-btn" type="button" title="vider l'historique">🗑</button>
@@ -2086,6 +2099,23 @@ const panneauProps = document.getElementById("propositions");
 const listeProps = document.getElementById("liste-propositions");
 const nbProps = document.getElementById("nb-props");
 const URL_PROPS = "/propositions";
+const formDemande = document.getElementById("demande-agent");
+const champDemande = document.getElementById("demande-agent-texte");
+const boutonDemande = document.getElementById("demande-agent-envoyer");
+const etatDemande = document.getElementById("demande-agent-etat");
+let suiviProps = null;
+
+function arreterSuiviProps() {
+  if (suiviProps) { clearInterval(suiviProps); suiviProps = null; }
+}
+
+function suivreProps() {
+  if (suiviProps) return;
+  suiviProps = setInterval(async () => {
+    if (panneauProps.hidden) { arreterSuiviProps(); return; }
+    await majBadge();
+  }, 4000);
+}
 const voileOutils = document.getElementById("outils");
 const boutonOutils = document.getElementById("outils-bouton");
 if (boutonOutils) boutonOutils.addEventListener("click", () => { voileOutils.hidden = false; });
@@ -2220,7 +2250,7 @@ function dessinerPropositions(liste) {
   if (!liste || !liste.length) {
     const v = document.createElement("div");
     v.className = "prop-vide";
-    v.textContent = "aucune proposition — sur le PC : python auto_ameliorer.py \"ta demande\"";
+    v.textContent = "aucune proposition — écris ta demande en haut de ce panneau";
     listeProps.appendChild(v);
     return;
   }
@@ -2266,12 +2296,52 @@ async function decider(id, statut) {
 async function ouvrirPropositions() {
   panneauProps.hidden = false;
   dessinerPropositions(await majBadge());
+  suivreProps();
 }
+
+async function envoyerDemande(e) {
+  e.preventDefault();
+  const demande = champDemande.value.trim();
+  if (!demande) { champDemande.focus(); return; }
+  boutonDemande.disabled = true;
+  etatDemande.className = "demande-etat";
+  etatDemande.textContent = "transmission à l'agent…";
+  try {
+    const r = await fetch(URL_PROPS, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ demande, cible: "web" }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.erreur || ("refus " + r.status));
+    champDemande.value = "";
+    const num = d.id ? " (n°" + d.id + ")" : "";
+    if (d.agentConfigure === false) {
+      etatDemande.className = "demande-etat ko";
+      etatDemande.textContent = "demande enregistrée" + num + ", mais l'agent GitHub n'est pas configuré : il ne peut pas la prendre.";
+    } else if (d.agent) {
+      etatDemande.className = "demande-etat ok";
+      etatDemande.textContent = "transmise à l'agent" + num + ". Il prépare la modification ; tu la valides ci-dessous.";
+    } else {
+      etatDemande.className = "demande-etat ok";
+      etatDemande.textContent = "demande enregistrée" + num + ". L'agent la prendra à son prochain passage (moins de 10 min).";
+    }
+    dessinerPropositions(await majBadge());
+    suivreProps();
+  } catch (err) {
+    etatDemande.className = "demande-etat ko";
+    etatDemande.textContent = "non transmise : " + String((err && err.message) || err);
+  } finally {
+    boutonDemande.disabled = false;
+  }
+}
+
+if (formDemande) formDemande.addEventListener("submit", envoyerDemande);
 
 document.getElementById("ouvrir-propositions").addEventListener("click", ouvrirPropositions);
 
-document.getElementById("fermer-propositions").addEventListener("click", () => { panneauProps.hidden = true; });
-panneauProps.addEventListener("click", (e) => { if (e.target === panneauProps) panneauProps.hidden = true; });
+document.getElementById("fermer-propositions").addEventListener("click", () => { panneauProps.hidden = true; arreterSuiviProps(); });
+panneauProps.addEventListener("click", (e) => { if (e.target === panneauProps) { panneauProps.hidden = true; arreterSuiviProps(); } });
 document.getElementById("rafraichir-propositions").addEventListener("click", async () => {
   dessinerPropositions(await majBadge());
 });

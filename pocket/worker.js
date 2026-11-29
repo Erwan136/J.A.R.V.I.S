@@ -131,7 +131,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v112";
+const VERSION = "v113";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -3812,8 +3812,13 @@ export default {
           const info = await env.DB.prepare(
             "INSERT INTO propositions (demande, resume, statut, cible, cree, maj) VALUES (?, ?, ?, ?, ?, ?)",
           ).bind(demande.slice(0, 500), String(b.resume || "").slice(0, 4000), statut, cible, maintenant, maintenant).run();
-          if (cible === "web") await declencherAgent(env, execution);
-          return json({ ok: true, id: info.meta && info.meta.last_row_id });
+          const lance = cible === "web" ? await declencherAgent(env, execution) : false;
+          return json({
+            ok: true,
+            id: info.meta && info.meta.last_row_id,
+            agent: lance,
+            agentConfigure: !!env.GH_AGENT_TOKEN,
+          });
         }
         if (request.method === "DELETE") {
           if (!id) return json({ erreur: "id manquant" }, 400);
