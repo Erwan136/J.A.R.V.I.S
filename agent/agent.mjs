@@ -14,7 +14,7 @@ const GEM_BASE = (process.env.GEMINI_BASE_URL || "https://generativelanguage.goo
 let fournisseur = GEM_KEY ? "gemini" : "groq";
 const GH_TOKEN = (process.env.GH_TOKEN || process.env.GITHUB_TOKEN || "").trim();
 const REPO_SLUG = (process.env.GITHUB_REPOSITORY || "").trim();
-const MAX_ETAPES = Math.min(Math.max(Number(process.env.AGENT_MAX_STEPS) || 12, 4), 60);
+const MAX_ETAPES = Math.min(Math.max(Number(process.env.AGENT_MAX_STEPS) || 18, 4), 60);
 const ESPACEMENT_MS = Math.max(Number(process.env.GEMINI_ESPACEMENT_MS) || 2000, 1000);
 const PAUSE_INITIALE_MS = Math.max(Number(process.env.GEMINI_PAUSE_INITIALE_MS) || 1000, 0);
 let dernierAppel = 0;
@@ -369,7 +369,10 @@ const CONSIGNE = [
   "- Si la demande est dangereuse ou impossible, n'écris rien et explique-le dans terminer.",
   "- Tu dois modifier au moins un fichier : terminer sans aucune écriture est refusé et te renvoie une erreur.",
   "- Méthode pour une modification d'interface : 1) chercher_dans_code avec un mot visible à l'écran (ex. « HISTORIQUE ») ; 2) lire_fichier avec debut = ligne trouvée - 40 et nombre = 100 ; 3) remplacer_texte avec un extrait exact de 2 à 10 lignes copié depuis cette lecture ; 4) terminer.",
-  "- Va vite : 8 appels d'outils suffisent. Une recherche, une lecture ciblée, une modification, terminer. Ne relis jamais un fichier déjà lu et n'explore pas les dossiers un par un.",
+  "- Va vite : une recherche, une lecture ciblée, une modification, terminer. Ne relis jamais un fichier déjà lu et n'explore pas les dossiers un par un.",
+  "- Ne lance jamais deux fois la même recherche : le résultat est déjà dans la conversation, et une recherche identique te sera refusée.",
+  "- Après trois recherches sans avoir écrit, arrête-toi de chercher : choisis l'extrait le plus plausible et modifie-le.",
+  "- Si la demande est vague, prends l'interprétation la plus probable et fais la plus petite modification concrète : une proposition vide est pire qu'une modification imparfaite.",
   "- Quand c'est fini, appelle terminer avec un résumé en une phrase. Le build est lancé automatiquement ; s'il échoue, corrige.",
 ].join("\n");
 
@@ -554,6 +557,9 @@ async function boucleGemini(proposition) {
   }];
   let termine = false;
   let resume = "";
+  let nbRecherches = 0;
+  let aEcrit = false;
+  const dejaCherche = new Set();
   for (let etape = 0; etape < MAX_ETAPES; etape++) {
     // Une annotation par etape : on voit avancer le run sans ouvrir les logs.
     console.log("::notice::etape " + (etape + 1) + " - " + Math.round((Date.now() - debut) / 1000)
@@ -579,10 +585,21 @@ async function boucleGemini(proposition) {
       const f = p.functionCall;
       const args = f.args || {};
       let resultat = "";
-      try {
-        resultat = executerOutil(f.name, args);
-      } catch (e) {
-        resultat = "erreur : " + String(e.message || e).slice(0, 500);
+      const cle = f.name === "chercher_dans_code" ? "rech:" + String(args.texte || "") : "";
+      if (cle && dejaCherche.has(cle)) {
+        // Anti-boucle : le modèle relançait la même recherche jusqu'à épuiser
+        // ses étapes, puis la proposition finissait « aucune modification ».
+        resultat = "Recherche identique déjà faite pour « " + args.texte
+          + " » : le résultat est plus haut dans la conversation. Ne recommence pas, écris la modification ou termine.";
+      } else {
+        try {
+          resultat = executerOutil(f.name, args);
+        } catch (e) {
+          resultat = "erreur : " + String(e.message || e).slice(0, 500);
+        }
+        if (cle && !String(resultat).startsWith("erreur")) { dejaCherche.add(cle); nbRecherches++; }
+        if ((f.name === "remplacer_texte" || f.name === "ecrire_fichier")
+          && !String(resultat).startsWith("erreur")) aEcrit = true;
       }
       if (f.name === "terminer") {
         resume = String(args.resume || "").slice(0, 500);
@@ -591,6 +608,16 @@ async function boucleGemini(proposition) {
       reponses.push({ functionResponse: { name: f.name, response: { resultat: String(resultat).slice(0, 6000) } } });
     }
     contents.push({ role: "user", parts: reponses });
+    if (!aEcrit && nbRecherches >= 3) {
+      contents.push({
+        role: "user",
+        parts: [{
+          text: "Assez de recherches : tu dois maintenant écrire. Prends l'extrait exact le plus plausible et appelle remplacer_texte"
+            + " (ou ecrire_fichier pour un fichier court), puis terminer. Si après une lecture tu ne trouves vraiment rien,"
+            + " explique-le dans terminer plutôt que de chercher encore.",
+        }],
+      });
+    }
     if (termine) break;
   }
   if (!termine) {
@@ -617,8 +644,8 @@ async function generer(proposition) {
     git(["clean", "-fd", "--", "pocket"]);
     // On remonte l'echec au workflow : une proposition qui n'a rien produit ne doit
     // pas passer pour un run reussi, sinon personne ne voit pourquoi.
-    throw new Error("aucune modification enregistrée — outils utilisés : "
-      + (journal.slice(-18).join(" → ") || "aucun"));
+    throw new Error("l'agent a cherché sans écrire, donc rien à proposer — reformule en citant le texte exact à changer."
+      + " Outils utilisés : " + (journal.slice(-18).join(" → ") || "aucun"));
   }
 
   git(["add", "pocket"]);
