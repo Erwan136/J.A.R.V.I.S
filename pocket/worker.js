@@ -126,7 +126,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v74";
+const VERSION = "v75";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -2453,7 +2453,7 @@ function wavEssai() {
 }
 
 async function transcrireGemini(base64, mime, env, attente) {
-  const modele = modelePrincipal(env);
+  const modele = env.GEMINI_STT_MODEL || "gemini-3.5-flash-lite";
   const url = "https://generativelanguage.googleapis.com/v1beta/models/"
     + modele + ":generateContent?key=" + env.GEMINI_API_KEY;
   const corps = {
@@ -2469,7 +2469,7 @@ async function transcrireGemini(base64, mime, env, attente) {
         { inlineData: { mimeType: mime, data: base64 } },
       ],
     }],
-    generationConfig: { temperature: 0, maxOutputTokens: 800, thinkingConfig: { thinkingLevel: "low" } },
+    generationConfig: { temperature: 0, maxOutputTokens: 400 },
   };
   const r = await fetchGemini(env, url, {
     method: "POST",
@@ -2659,7 +2659,7 @@ export default {
       if (Date.now() - dernierDiag < 8000) return json({ erreur: "diagnostic deja lance a l'instant" }, 429);
       dernierDiag = Date.now();
       const echantillon = wavEssai();
-      const modele = modelePrincipal(env);
+      const modele = url.searchParams.get("modele") || modelePrincipal(env);
       const brutDemande = url.searchParams.get("brut") === "1";
       const resultats = [];
       for (const cle of clesGemini(env)) {
