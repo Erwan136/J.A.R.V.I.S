@@ -1882,40 +1882,11 @@ async function parler(texte) {
     interrompre();
   }, 90000);
   if (sonActif && !enQuestion()) demarrerEcouteStop();
-    if (!enQuestion()) {
-      await reponseFlux(texte, image, t0, !!lien);
-    } else {
-      const corps = { text: texte, mode };
-      if (mode === "revisions") corps.matiere = matiereRev;
-      corps.archive = await archiveBridee(texte, mode === "revisions" ? matiereRev : null);
-      if (image) corps.image = { mime: image.mime, data: image.base64 };
-      const r = await fetch("ask?fmt=text&t=" + encodeURIComponent(jeton), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(corps),
-        signal: controleur.signal,
-      });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.erreur || ("erreur " + r.status));
-      const reponse = String(d.reponse || "").trim();
-      if (!reponse) throw new Error("réponse vide");
-      ajouter("lui", reponse);
-      if (d.pourquoi) { messages[messages.length - 1].pourquoi = d.pourquoi; rendre(); }
-      resumerSiBesoin();
-      note("réponse en " + ((performance.now() - t0) / 1000).toFixed(1) + " s");
-      if (enQuestion()) {
-        autoCoupe = true;
-        if (sonActif) {
-          modeAffichage("parle", "transmission vocale");
-          await lireVif(reponse);
-        } else {
-          decouper(reponse).slice(0, AVANCE).forEach(chargerTts);
-        }
-      } else if (sonActif) {
-        modeAffichage("parle", "transmission vocale");
-        await lireVif(reponse);
-      }
-    }
+    // Tous les modes passent par le flux : la réponse s'affiche dès le premier
+    // mot, au lieu d'attendre la fin de la génération. C'était la cause de la
+    // longue attente silencieuse en mode questions.
+    if (enQuestion()) autoCoupe = true;
+    await reponseFlux(texte, image, t0, !!lien);
   } catch (e) {
     tracer("erreur", String((e && e.name) || "") + " " + String((e && e.message) || e || ""));
     if (String(e && e.name) !== "AbortError") note(String((e && e.message) || e || "incident"), true);
