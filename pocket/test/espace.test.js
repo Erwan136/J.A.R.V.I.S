@@ -181,6 +181,10 @@ test("« ouvre ecoledirecte.com » devient un ordre direct, pas un refus", () =>
 
   assert.equal(commandeDirecte("ouvre École Directe").args.url, "https://www.ecoledirecte.com");
   assert.equal(commandeDirecte("ouvre le site de l'école directe").args.url, "https://www.ecoledirecte.com");
+  // ce que la dictee entend souvent : sans le e final, sans accent, en majuscules
+  assert.equal(commandeDirecte("ouvre école direct").args.url, "https://www.ecoledirecte.com");
+  assert.equal(commandeDirecte("OUVRE ECOLE DIRECT").args.url, "https://www.ecoledirecte.com");
+  assert.equal(commandeDirecte("Ouvre École Directe.").args.url, "https://www.ecoledirecte.com");
 
   assert.equal(commandeDirecte("éteins le pc").args.action, "eteindre");
   assert.equal(commandeDirecte("verrouille la session").args.action, "verrouiller");
@@ -188,7 +192,14 @@ test("« ouvre ecoledirecte.com » devient un ordre direct, pas un refus", () =>
 });
 
 test("les phrases qui ne sont pas des ordres nets ne sont pas detournees", () => {
-  for (const q of ["ouvre le dossier", "quel temps fait-il", "comment ça va", "ouvre-moi des perspectives"]) {
+  for (const q of ["quel temps fait-il", "comment ça va", "ouvre-moi des perspectives", "parle-moi de l'école"]) {
     assert.equal(commandeDirecte(q), null, q);
   }
+});
+
+test("un site inconnu ne part pas en recherche : on demande l'adresse", () => {
+  const r = commandeDirecte("ouvre un machin flou");
+  assert.equal(r.outil, "ouvrir");
+  assert.equal(r.args.url, "");
+  assert.match(r.args.demande, /machin/);
 });

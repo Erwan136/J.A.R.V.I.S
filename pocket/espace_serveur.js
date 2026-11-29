@@ -882,15 +882,34 @@ async function objectifsLire(ctx) {
    ecoledirecte.com » doit produire une action, pas un refus. On les reconnait
    ici, une fois, avec des regles etroites. */
 const SITES_CONNUS = {
-  "ecole directe": "https://www.ecoledirecte.com",
-  "ecoledirecte": "https://www.ecoledirecte.com",
-  "ecole-directe": "https://www.ecoledirecte.com",
-  "google": "https://www.google.com",
-  "youtube": "https://www.youtube.com",
-  "gmail": "https://mail.google.com",
-  "pronote": "https://www.index-education.com/fr/logiciel-gestion-vie-scolaire.php",
-  "whatsapp": "https://web.whatsapp.com",
+  ecoledirecte: "https://www.ecoledirecte.com",
+  google: "https://www.google.com",
+  youtube: "https://www.youtube.com",
+  gmail: "https://mail.google.com",
+  whatsapp: "https://web.whatsapp.com",
+  pronote: "https://www.index-education.com/fr/logiciel-gestion-vie-scolaire.php",
 };
+
+/* Forme comparable : sans accents, sans espaces ni ponctuation.
+   « École Directe », « ecole direct », « ECOLE-DIRECTE » et « ecoledirecte »
+   donnent tous la meme chose. */
+function compacter(t) {
+  return String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
+}
+
+function siteConnu(cible) {
+  const c = compacter(cible);
+  if (!c) return "";
+  // « l'école directe » -> « lecoledirecte » : on essaie aussi sans le l initial.
+  const essais = c.startsWith("l") && c.length > 7 ? [c, c.slice(1)] : [c];
+  for (const cc of essais) {
+    if (SITES_CONNUS[cc]) return SITES_CONNUS[cc];
+    for (const cle of Object.keys(SITES_CONNUS)) {
+      if (cc.length >= 6 && (cle.startsWith(cc) || cc.startsWith(cle))) return SITES_CONNUS[cle];
+    }
+  }
+  return "";
+}
 
 export function commandeDirecte(entree) {
   const t = String(entree || "").trim().replace(/\s+/g, " ");
@@ -899,15 +918,19 @@ export function commandeDirecte(entree) {
   // « ouvre X » : c'est la page qui s'en charge, sans agent ni fichier.
   const m = /^(?:ouvre|ouvrir|lance|va sur|acc[eè]de [aà]|go to)\s+(.+)$/i.exec(sans);
   if (m) {
-    let cible = m[1].trim()
+    const demande = m[1].trim()
       .replace(/\s+(?:s'?il te pla[iî]t|stp|svp)$/i, "")
       .replace(/[.,;!?»"']+$/, "")
+      .trim();
+    const cible = demande
       .replace(/^(?:le site\s+(?:de\s+|d')?|la page\s+(?:de\s+|d')?|le site web\s+(?:de\s+|d')?)/i, "")
       .trim();
-    const cle = cible.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/^l['’]/i, "");
-    if (SITES_CONNUS[cle]) return { outil: "ouvrir", args: { url: SITES_CONNUS[cle] } };
     if (/^https?:\/\/[^\s]+$/i.test(cible)) return { outil: "ouvrir", args: { url: cible } };
     if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(\/[^\s]*)?$/i.test(cible)) return { outil: "ouvrir", args: { url: "https://" + cible } };
+    const connu = siteConnu(cible);
+    if (connu) return { outil: "ouvrir", args: { url: connu } };
+    // Pas reconnu : on repond vite, on ne lance pas une recherche de deux minutes.
+    return { outil: "ouvrir", args: { url: "", demande } };
   }
 
   if (/^(?:[eé]teins|[eé]teindre)\s+(?:le\s+|mon\s+|ton\s+)?(?:pc|ordinateur|ordi)\b/i.test(sans)) {

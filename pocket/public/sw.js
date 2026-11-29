@@ -1,6 +1,6 @@
 /* JARVIS — coquille hors ligne : le reseau d'abord, le cache en secours. */
 const CACHE = "jarvis-coquille-v1";
-const STATIQUES = ["/", "/espace.js?v=45.0", "/espace.css?v=45.0", "/manifest.webmanifest"];
+const STATIQUES = ["/", "/espace.js?v=46.0", "/espace.css?v=45.0", "/manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIQUES)).catch(() => {}).then(() => self.skipWaiting()));
