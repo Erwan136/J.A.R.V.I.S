@@ -126,7 +126,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v72";
+const VERSION = "v73";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -2671,8 +2671,8 @@ export default {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              contents: [{ role: "user", parts: [{ text: "Transcris cet audio." }, { inlineData: { mimeType: "audio/wav", data: echantillon } }] }],
-              generationConfig: { temperature: 0, maxOutputTokens: 200 },
+              contents: [{ role: "user", parts: [{ text: "Reponds uniquement AUDIO si un fichier audio est joint, RIEN sinon." }, { inlineData: { mimeType: "audio/wav", data: echantillon } }] }],
+              generationConfig: { temperature: 0, maxOutputTokens: 30, thinkingConfig: { thinkingLevel: "low" } },
             }),
             signal: AbortSignal.timeout(9000),
           };
