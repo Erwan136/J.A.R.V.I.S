@@ -1729,7 +1729,7 @@ function lienDemande(texte) {
 async function reponseFlux(texte, image, t0, dejaOuvert) {
   const corps = { text: texte, mode };
   if (mode === "revisions") corps.matiere = matiereRev;
-  corps.archive = await gArchiveContexte(texte, mode === "revisions" ? matiereRev : null);
+  corps.archive = await archiveBridee(texte, mode === "revisions" ? matiereRev : null);
   if (image) corps.image = { mime: image.mime, data: image.base64 };
   const r = await fetch("ask?fmt=flux&t=" + encodeURIComponent(jeton), {
     method: "POST",
@@ -1854,7 +1854,7 @@ async function parler(texte) {
     } else {
       const corps = { text: texte, mode };
       if (mode === "revisions") corps.matiere = matiereRev;
-      corps.archive = await gArchiveContexte(texte, mode === "revisions" ? matiereRev : null);
+      corps.archive = await archiveBridee(texte, mode === "revisions" ? matiereRev : null);
       if (image) corps.image = { mime: image.mime, data: image.base64 };
       const r = await fetch("ask?fmt=text&t=" + encodeURIComponent(jeton), {
         method: "POST",
@@ -3099,6 +3099,19 @@ function gMotsDe(question) {
     vus[m] = 1;
     return true;
   }).slice(0, 24);
+}
+
+/* L'archive Gemini est un bonus : si sa lecture traine (IndexedDB bloquee,
+   gros import), on envoie la question sans elle au bout de 3 s. */
+async function archiveBridee(question, slug) {
+  try {
+    return await Promise.race([
+      gArchiveContexte(question, slug),
+      new Promise((res) => setTimeout(() => res(""), 3000)),
+    ]);
+  } catch (e) {
+    return "";
+  }
 }
 
 async function gArchiveContexte(question, slug) {
