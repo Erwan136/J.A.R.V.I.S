@@ -40,17 +40,29 @@ function git(args, options) {
   return exec("git", args, options);
 }
 
+// fetch() de Node masque la vraie cause ("fetch failed") : on remonte le code
+// reseau (ECONNRESET, ENOTFOUND, UND_ERR_CONNECT_TIMEOUT...) pour diagnostiquer.
+function causeReseau(e) {
+  const c = e && e.cause;
+  return String((c && (c.code || c.message)) || (e && e.message) || e);
+}
+
 async function jarvis(chemin, options = {}) {
   if (!CLE) throw new Error("JARVIS_CLE manquant dans les secrets GitHub");
-  const r = await fetch(SITE + chemin, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      "X-Token": CLE,
-      "User-Agent": "Jarvis-Code-Agent/1.0",
-      ...(options.headers || {}),
-    },
-  });
+  let r;
+  try {
+    r = await fetch(SITE + chemin, {
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        "X-Token": CLE,
+        "User-Agent": "Jarvis-Code-Agent/1.0",
+        ...(options.headers || {}),
+      },
+    });
+  } catch (e) {
+    throw new Error("JARVIS injoignable (" + causeReseau(e) + ")");
+  }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.erreur || ("JARVIS HTTP " + r.status));
   return d;
@@ -375,11 +387,18 @@ async function appelGemini(contents, modele) {
     const marge = dernierAppel + ESPACEMENT_MS - Date.now();
     if (marge > 0) await dormir(marge);
     dernierAppel = Date.now();
-    const r = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(corps),
-    });
+    let r;
+    try {
+      r = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(corps),
+      });
+    } catch (e) {
+      console.log("réseau Gemini : " + causeReseau(e) + " — nouvel essai");
+      await dormir(1500 * (essai + 1));
+      continue;
+    }
     const d = await r.json().catch(() => ({}));
     if (r.status === 429) {
       const pause = 6000 * (essai + 1);
@@ -467,11 +486,18 @@ async function appelGroq(contents) {
     const marge = dernierAppel + 2000 - Date.now();
     if (marge > 0) await dormir(marge);
     dernierAppel = Date.now();
-    const r = await fetch(url, {
-      method: "POST",
-      headers: { Authorization: "Bearer " + GROQ_KEY, "Content-Type": "application/json" },
-      body: JSON.stringify(corps),
-    });
+    let r;
+    try {
+      r = await fetch(url, {
+        method: "POST",
+        headers: { Authorization: "Bearer " + GROQ_KEY, "Content-Type": "application/json" },
+        body: JSON.stringify(corps),
+      });
+    } catch (e) {
+      console.log("réseau Groq : " + causeReseau(e) + " — nouvel essai");
+      await dormir(1500 * (essai + 1));
+      continue;
+    }
     const d = await r.json().catch(() => ({}));
     if (r.status === 429) {
       console.log("Groq 429 — pause avant nouvel essai");
@@ -646,6 +672,29 @@ async function refuser(proposition) {
   } catch (e) { /* déjà fermée */ }
 }
 
+// Un nouveau declenchement annule le run en cours (concurrency). Sans ce
+// garde-fou, l'annulation ressemble a un echec : le fetch coupe remonte
+// "fetch failed" et la proposition etait marquee refusee. On la remet en file.
+let propositionEnCours = null;
+let interrompu = false;
+
+function surArret() {
+  if (interrompu) return;
+  interrompu = true;
+  const p = propositionEnCours;
+  if (!p) process.exit(0);
+  console.log("::warning::run interrompu — la proposition " + p.id + " repart en file");
+  majProposition(
+    p.id,
+    "a_generer_web",
+    "Interrompu par un nouveau déclenchement : la préparation reprend automatiquement au run suivant.",
+  ).catch(() => {}).finally(() => process.exit(0));
+  setTimeout(() => process.exit(0), 5000);
+}
+
+process.on("SIGTERM", surArret);
+process.on("SIGINT", surArret);
+
 async function principal() {
   const liste = await propositions();
 
@@ -666,16 +715,23 @@ async function principal() {
     await majProposition(premiere.id, "refusee", "Aucune clé IA : ajoute GEMINI_API_KEY (ou GROQ_API_KEY) dans GitHub → Settings → Secrets and variables → Actions.");
     throw new Error("GEMINI_API_KEY et GROQ_API_KEY manquants dans les secrets GitHub");
   }
+  propositionEnCours = premiere;
   try {
     await generer(premiere);
+    propositionEnCours = null;
   } catch (e) {
     console.error(e && e.stack || e);
     try {
       git(["reset", "--hard"]);
       git(["clean", "-fd", "--", "pocket"]);
     } catch (e2) { /* rien */ }
-    await majProposition(premiere.id, "refusee", "Erreur de l'agent : " + String(e.message || e).slice(0, 500));
-    process.exitCode = 1;
+    // Une annulation n'est pas un refus : la proposition repart en file.
+    if (interrompu) {
+      process.exitCode = 1;
+    } else {
+      await majProposition(premiere.id, "refusee", "Erreur de l'agent : " + String(e.message || e).slice(0, 500));
+      process.exitCode = 1;
+    }
   }
 }
 
