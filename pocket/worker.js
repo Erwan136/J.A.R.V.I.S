@@ -126,7 +126,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v64";
+const VERSION = "v65";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -1341,16 +1341,22 @@ const CANAL_NOM = { pc: "son ordinateur", telephone: "son telephone", telegram: 
 
 async function propositionsTable(env) {
   await env.DB.prepare(
-    "CREATE TABLE IF NOT EXISTS propositions (id INTEGER PRIMARY KEY AUTOINCREMENT, demande TEXT, resume TEXT, statut TEXT, cible TEXT DEFAULT 'pc', cree TEXT, maj TEXT)",
+    "CREATE TABLE IF NOT EXISTS propositions (id INTEGER PRIMARY KEY AUTOINCREMENT, demande TEXT, resume TEXT, statut TEXT, cible TEXT DEFAULT 'pc', cree TEXT, maj TEXT, image TEXT)",
   ).run();
   try {
     await env.DB.prepare("ALTER TABLE propositions ADD COLUMN cible TEXT DEFAULT 'pc'").run();
+  } catch (e) { /* deja presente */ }
+  try {
+    await env.DB.prepare("ALTER TABLE propositions ADD COLUMN image TEXT").run();
   } catch (e) { /* deja presente */ }
 }
 
 // Texte exact de la derniere demande de Monsieur, repris dans la proposition
 // pour que l'agent de code ne travaille pas sur une demande deformee.
 let demandeOriginelle = "";
+// Derniere capture jointe a la demande : elle part avec la proposition pour que
+// l'agent de code voie le bug au lieu de le deviner.
+let imageCourante = "";
 
 // Lance l'agent GitHub (workflow jarvis-code) sans passer par l'interface GitHub.
 async function declencherAgent(env, execution) {
@@ -1997,9 +2003,10 @@ async function executerOutil(nom, args, env, attente) {
       const complete = (demandeOriginelle && demandeOriginelle !== demande)
         ? demande + "\n\nDemande exacte de Monsieur : " + demandeOriginelle
         : demande;
+      const capture = String(imageCourante || "").slice(0, 1500000);
       const info = await env.DB.prepare(
-        "INSERT INTO propositions (demande, resume, statut, cible, cree, maj) VALUES (?, '', 'a_generer_web', 'web', ?, ?)",
-      ).bind(complete.slice(0, 900), maintenant, maintenant).run();
+        "INSERT INTO propositions (demande, resume, statut, cible, cree, maj, image) VALUES (?, '', 'a_generer_web', 'web', ?, ?, ?)",
+      ).bind(complete.slice(0, 900), maintenant, maintenant, capture).run();
       const lance = await declencherAgent(env);
       if (!lance) {
         return "proposition " + (info.meta && info.meta.last_row_id)
@@ -2126,6 +2133,10 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
   const ici = canal || "telephone";
   const o = options || {};
   demandeOriginelle = String(texte || "").slice(0, 600);
+  imageCourante = (o.image && o.image.data)
+    ? "data:" + String(o.image.mime || "image/jpeg").split(";")[0] + ";base64,"
+      + String(o.image.data).replace(/^data:[^,]+,/, "")
+    : "";
   const estRev = (c) => c === "revisions" || c.indexOf("revisions:") === 0;
   // Lire le canal exact : sinon les messages de conversation peuvent
   // repousser tout l'historique de revision hors des 80 derniers messages.
@@ -2287,6 +2298,10 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
   const ici = canal || "telephone";
   const o = options || {};
   demandeOriginelle = String(texte || "").slice(0, 600);
+  imageCourante = (o.image && o.image.data)
+    ? "data:" + String(o.image.mime || "image/jpeg").split(";")[0] + ";base64,"
+      + String(o.image.data).replace(/^data:[^,]+,/, "")
+    : "";
   const estRev = (c) => c === "revisions" || c.indexOf("revisions:") === 0;
   // Lire le canal exact : sinon les messages de conversation peuvent
   // repousser tout l'historique de revision hors des 80 derniers messages.
@@ -2860,7 +2875,7 @@ export default {
         if (request.method === "GET") {
           if (id) {
             const r = await env.DB.prepare(
-              "SELECT id, demande, resume, statut, cible, cree, maj FROM propositions WHERE id = ?",
+              "SELECT id, demande, resume, statut, cible, cree, maj, image FROM propositions WHERE id = ?",
             ).bind(id).first();
             return json({ proposition: r || null });
           }

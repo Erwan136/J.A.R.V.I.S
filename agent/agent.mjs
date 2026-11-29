@@ -286,6 +286,27 @@ function verifierCode() {
   return r === "build ok" ? "build ok : le code compile" : r;
 }
 
+function executerCommande(args) {
+  const prog = String((args || {}).programme || "").trim();
+  const liste = Array.isArray((args || {}).arguments) ? args.arguments.map(String) : [];
+  const estBuild = prog === "npm" && liste[0] === "run" && ["build", "test", "lint"].includes(liste[1]);
+  const estCheck = prog === "node" && liste[0] === "--check" && liste.length === 2;
+  const estTest = prog === "node" && liste[0] === "--test";
+  if (!estBuild && !estCheck && !estTest) {
+    return "commande refusee. Seules sont autorisees : node --check <fichier>, node --test, et npm run build|test|lint.";
+  }
+  try {
+    const sortie = exec(prog, liste, {
+      cwd: POCKET,
+      timeout: 180000,
+      maxBuffer: 4 * 1024 * 1024,
+    });
+    return (String(sortie || "").trim() || "(aucune sortie)").slice(0, 5000);
+  } catch (e) {
+    return ("echec : " + String(e.stdout || "") + String(e.stderr || e.message || e)).slice(0, 5000);
+  }
+}
+
 function executerOutil(nom, args) {
   const a = args || {};
   journal.push(nom + "(" + Object.keys(a).map((k) => k + "=" + apercu(a[k])).join(", ") + ")");
@@ -298,6 +319,7 @@ function executerOutil(nom, args) {
     return r;
   }
   if (nom === "lire_diff") return lireDiff();
+  if (nom === "executer") return executerCommande(args);
   if (nom === "verifier") return verifierCode();
   if (nom === "chercher_dans_code") return chercherDansCode(args);
   if (nom === "terminer") {
@@ -357,6 +379,18 @@ const OUTILS = [{
       },
     },
     {
+      name: "executer",
+      description: "Execute une commande de verification dans le depot : node --check <fichier>, node --test, ou npm run build|test|lint (dans pocket/). Sert a tester toi-meme avant de terminer.",
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          programme: { type: "STRING", description: "node ou npm" },
+          arguments: { type: "ARRAY", items: { type: "STRING" }, description: "arguments exacts, ex. [\"--check\", \"worker.js\"] ou [\"run\", \"build\"]" },
+        },
+        required: ["programme", "arguments"],
+      },
+    },
+    {
       name: "lire_diff",
       description: "Montre le diff exact de tes modifications dans pocket/. À appeler avant terminer pour relire ton travail.",
       parameters: { type: "OBJECT", properties: {} },
@@ -403,6 +437,7 @@ const CONSIGNE = [
   "- Après trois recherches sans avoir écrit, arrête-toi de chercher : choisis l'extrait le plus plausible et modifie-le.",
   "- Si la demande est vague, prends l'interprétation la plus probable et fais la plus petite modification concrète : une proposition vide est pire qu'une modification imparfaite.",
   "- Quand c'est fini, appelle terminer avec un résumé en une phrase. Le build est lancé automatiquement ; s'il échoue, corrige.",
+  "- Tu peux te tester toi-meme : executer avec node --check <fichier> pour la syntaxe, npm run build pour le bundle. Ne termine jamais sans un build vert.",
   "- Après une modification délicate, appelle verifier pour savoir tôt si le build casse ; avant terminer, appelle lire_diff et relis ton diff.",
   "- Les noms d'outils sont exactement ceux de la liste (lister_dossier, lire_fichier, chercher_dans_code, remplacer_texte, ecrire_fichier, terminer) : ne les traduis jamais et n'en invente aucun autre.",
 ].join("\n");
@@ -599,14 +634,17 @@ async function boucleGemini(proposition) {
   const debut = Date.now();
   if (PAUSE_INITIALE_MS) await dormir(PAUSE_INITIALE_MS);
   const listing = listerDossier({ chemin: "." });
-  let contents = [{
-    role: "user",
-    parts: [{
-      text: "Demande de Monsieur : " + String(proposition.demande || "").trim()
-        + "\n\nContenu de pocket/ :\n" + listing
-        + "\n\nApplique la modification avec les outils, puis appelle terminer.",
-    }],
+  const capture = /^data:([^;,]+);base64,(.+)$/s.exec(String(proposition.image || ""));
+  const partsInitiales = [{
+    text: "Demande de Monsieur : " + String(proposition.demande || "").trim()
+      + "\n\nContenu de pocket/ :\n" + listing
+      + (capture && fournisseur === "gemini" ? "\n\nUne capture d'ecran est jointe : lis-la pour voir le probleme exact." : "")
+      + "\n\nApplique la modification avec les outils, puis appelle terminer.",
   }];
+  if (capture && fournisseur === "gemini") {
+    partsInitiales.push({ inline_data: { mime_type: capture[1], data: capture[2] } });
+  }
+  let contents = [{ role: "user", parts: partsInitiales }];
   let termine = false;
   let resume = "";
   let nbRecherches = 0;
@@ -808,6 +846,10 @@ async function principal() {
     return;
   }
   const premiere = aGenerer.sort((a, b) => Number(a.id) - Number(b.id))[0];
+  try {
+    const detail = await jarvis("/propositions?id=" + encodeURIComponent(premiere.id));
+    if (detail && detail.proposition && detail.proposition.image) premiere.image = detail.proposition.image;
+  } catch (e) { /* capture facultative */ }
   console.log("Préparation de la proposition", premiere.id, ":", premiere.demande);
   if (!GEM_KEY && !GROQ_KEY) {
     await majProposition(premiere.id, "refusee", "Aucune clé IA : ajoute GEMINI_API_KEY (ou GROQ_API_KEY) dans GitHub → Settings → Secrets and variables → Actions.");
