@@ -1560,10 +1560,15 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
   // Hors revisions, apercu des revisions recentes : ce qui a ete travaille
   // dans l'onglet Revisions doit rester connu dans les autres modes.
   const revRecents = estRev(ici) ? [] : await filLireRevisions(env, 6);
-  const contents = memes.map((m) => ({
-    role: m.role === "assistant" ? "model" : "user",
-    parts: [{ text: m.texte }],
-  }));
+  // S'assurer que l'historique récent (memes) est pleinement intégré dans contents
+  // sans être noyé dans un template générique ou coupé.
+  const contents = [];
+  for (const m of memes) {
+    contents.push({
+      role: m.role === "assistant" ? "model" : "user",
+      parts: [{ text: m.texte }],
+    });
+  }
   const morceaux = [];
   if (ctx) morceaux.push(ctx);
   if (o.archive) morceaux.push(String(o.archive));
@@ -1573,18 +1578,25 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
     morceaux.push("Revisions recentes de Monsieur (memoire partagee, a utiliser meme hors de l'onglet Revisions) :\n"
       + revRecents.map((m) => (m.role === "assistant" ? "Jarvis : " : "Monsieur : ") + String(m.texte || "").slice(0, 260)).join("\n").slice(0, 2200));
   }
-  let demande = texte;
-  if (morceaux.length) demande = morceaux.join("\n\n") + "\n\nQuestion : " + texte;
-  const partsDemande = [{ text: demande }];
-  if (o.image && o.image.data) {
-    partsDemande.push({
-      inline_data: {
-        mime_type: String(o.image.mime || "image/jpeg").split(";")[0],
-        data: String(o.image.data).replace(/^data:[^,]+,/, ""),
-      },
-    });
+  // Si le message actuel n'est pas déjà le dernier de 'memes', on l'ajoute directement comme dernier tour user,
+  // en conservant le contexte et les morceaux contextuels en amont dans le système ou en préambule léger.
+  const dernierMem = memes.length ? memes[memes.length - 1] : null;
+  const estDejaDernier = dernierMem && dernierMem.role === "user" && String(dernierMem.texte || "").trim() === String(texte || "").trim();
+
+  if (!estDejaDernier) {
+    let demande = texte;
+    if (morceaux.length) demande = morceaux.join("\n\n") + "\n\nMessage actuel de Monsieur : " + texte;
+    const partsDemande = [{ text: demande }];
+    if (o.image && o.image.data) {
+      partsDemande.push({
+        inline_data: {
+          mime_type: String(o.image.mime || "image/jpeg").split(";")[0],
+          data: String(o.image.data).replace(/^data:[^,]+,/, ""),
+        },
+      });
+    }
+    contents.push({ role: "user", parts: partsDemande });
   }
-  contents.push({ role: "user", parts: partsDemande });
 
   const consigne = (o.riche ? SYSTEM_Q : (o.revisions ? SYSTEM_R + (o.matiere ? " Matiere en cours : " + o.matiere + "." : "") : SYSTEM))
     + (o.archive ? " Les discussions Gemini importées fournies ci-dessous sont réellement accessibles : ne dis jamais que tu n'es pas connecté à Gemini, utilise-les comme ses souvenirs." : "")
@@ -1689,10 +1701,15 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
   // Hors revisions, apercu des revisions recentes : ce qui a ete travaille
   // dans l'onglet Revisions doit rester connu dans les autres modes.
   const revRecents = estRev(ici) ? [] : await filLireRevisions(env, 6);
-  const contents = memes.map((m) => ({
-    role: m.role === "assistant" ? "model" : "user",
-    parts: [{ text: m.texte }],
-  }));
+  // S'assurer que l'historique récent (memes) est pleinement intégré dans contents
+  // sans être noyé dans un template générique ou coupé.
+  const contents = [];
+  for (const m of memes) {
+    contents.push({
+      role: m.role === "assistant" ? "model" : "user",
+      parts: [{ text: m.texte }],
+    });
+  }
   const morceaux = [];
   if (ctx) morceaux.push(ctx);
   if (o.archive) morceaux.push(String(o.archive));
@@ -1702,18 +1719,25 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
     morceaux.push("Revisions recentes de Monsieur (memoire partagee, a utiliser meme hors de l'onglet Revisions) :\n"
       + revRecents.map((m) => (m.role === "assistant" ? "Jarvis : " : "Monsieur : ") + String(m.texte || "").slice(0, 260)).join("\n").slice(0, 2200));
   }
-  let demande = texte;
-  if (morceaux.length) demande = morceaux.join("\n\n") + "\n\nQuestion : " + texte;
-  const partsDemande = [{ text: demande }];
-  if (o.image && o.image.data) {
-    partsDemande.push({
-      inline_data: {
-        mime_type: String(o.image.mime || "image/jpeg").split(";")[0],
-        data: String(o.image.data).replace(/^data:[^,]+,/, ""),
-      },
-    });
+  // Si le message actuel n'est pas déjà le dernier de 'memes', on l'ajoute directement comme dernier tour user,
+  // en conservant le contexte et les morceaux contextuels en amont dans le système ou en préambule léger.
+  const dernierMem = memes.length ? memes[memes.length - 1] : null;
+  const estDejaDernier = dernierMem && dernierMem.role === "user" && String(dernierMem.texte || "").trim() === String(texte || "").trim();
+
+  if (!estDejaDernier) {
+    let demande = texte;
+    if (morceaux.length) demande = morceaux.join("\n\n") + "\n\nMessage actuel de Monsieur : " + texte;
+    const partsDemande = [{ text: demande }];
+    if (o.image && o.image.data) {
+      partsDemande.push({
+        inline_data: {
+          mime_type: String(o.image.mime || "image/jpeg").split(";")[0],
+          data: String(o.image.data).replace(/^data:[^,]+,/, ""),
+        },
+      });
+    }
+    contents.push({ role: "user", parts: partsDemande });
   }
-  contents.push({ role: "user", parts: partsDemande });
 
   const consigne = (o.riche ? SYSTEM_Q : (o.revisions ? SYSTEM_R + (o.matiere ? " Matiere en cours : " + o.matiere + "." : "") : SYSTEM))
     + (o.archive ? " Les discussions Gemini importées fournies ci-dessous sont réellement accessibles : ne dis jamais que tu n'es pas connecté à Gemini, utilise-les comme ses souvenirs." : "")
