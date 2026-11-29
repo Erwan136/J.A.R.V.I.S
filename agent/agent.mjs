@@ -359,8 +359,9 @@ const CONSIGNE = [
   "- Quand c'est fini, appelle terminer avec un résumé en une phrase. Le build est lancé automatiquement ; s'il échoue, corrige.",
 ].join("\n");
 
-async function appelGemini(contents) {
-  const url = GEM_BASE + "/models/" + encodeURIComponent(MODELE)
+async function appelGemini(contents, modele) {
+  const choisi = modele || MODELE;
+  const url = GEM_BASE + "/models/" + encodeURIComponent(choisi)
     + ":generateContent?key=" + encodeURIComponent(GEM_KEY);
   const corps = {
     systemInstruction: { parts: [{ text: CONSIGNE }] },
@@ -381,6 +382,12 @@ async function appelGemini(contents) {
     if (r.status === 429) {
       const pause = 15000 * (essai + 1);
       console.log("Gemini 429 — pause de " + Math.round(pause / 1000) + "s avant nouvel essai");
+      await dormir(pause);
+      continue;
+    }
+    if (r.status === 503 || r.status === 500 || r.status === 504) {
+      const pause = 1500 * (essai + 1);
+      console.log("Gemini " + r.status + " (surcharge) — nouvel essai dans " + pause + " ms");
       await dormir(pause);
       continue;
     }
@@ -485,13 +492,21 @@ async function appelGroq(contents) {
 
 async function appelModele(contents) {
   if (fournisseur === "groq") return appelGroq(contents);
+  const secours = (process.env.GEMINI_MODEL_SECOURS || "gemini-3.5-flash-lite").trim();
   try {
     return await appelGemini(contents);
   } catch (e) {
-    if (GROQ_KEY && /429/.test(String(e.message || e))) {
+    const message = String((e && e.message) || e);
+    if (GROQ_KEY && /429/.test(message)) {
       console.log("Gemini 429 — bascule sur Groq pour la suite");
       fournisseur = "groq";
       return appelGroq(contents);
+    }
+    // Surcharge persistante : on termine la modification avec le modele leger
+    // plutot que de perdre la proposition.
+    if (/ 5(00|03|04) /.test(message) && secours !== MODELE) {
+      console.log("Gemini surcharge — bascule sur " + secours);
+      return appelGemini(contents, secours);
     }
     throw e;
   }
