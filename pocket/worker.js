@@ -127,7 +127,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v97";
+const VERSION = "v98";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -3178,6 +3178,12 @@ export default {
         ecoledirecte: !!(env.ECOLODIRECTE_ID && env.ECOLODIRECTE_MDP),
         ecoleSync: ecoleInfo,
         budget: await budgetLire(env),
+        pcFile: await (async () => {
+          try {
+            const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM espace_actions_pc WHERE statut IN ('attente','en_cours')").first();
+            return Number(r && r.n) || 0;
+          } catch (e) { return null; }
+        })(),
         modele: modelePrincipal(env),
         agentPC: !!(env.SYNC_KEY || env.ECOLODIRECTE_MDP || env.APP_TOKEN),
         agentPCLe: ["SYNC_KEY", "ECOLODIRECTE_MDP", "APP_TOKEN"].filter((n) => !!env[n]),
