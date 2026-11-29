@@ -19,7 +19,7 @@ concurrency:
 jobs:
   coder:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Récupérer le dépôt
         uses: actions/checkout@v4

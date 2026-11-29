@@ -7,14 +7,14 @@ const POCKET = path.join(ROOT, "pocket");
 const SITE = (process.env.JARVIS_SITE || "https://jarvis-de-poche-trhitj-preview.freebuff.site").replace(/\/+$/, "");
 const CLE = (process.env.JARVIS_CLE || "").trim();
 const GEM_KEY = (process.env.GEMINI_API_KEY || "").trim();
-const MODELE = (process.env.GEMINI_MODEL || "gemini-3.5-flash").trim();
+const MODELE = (process.env.AGENT_MODEL || process.env.GEMINI_MODEL || "gemini-3.5-flash").trim();
 const GROQ_KEY = (process.env.GROQ_API_KEY || "").trim();
 const GROQ_MODELE = (process.env.GROQ_MODEL || "openai/gpt-oss-120b").trim();
 const GEM_BASE = (process.env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com/v1beta").replace(/\/+$/, "");
 let fournisseur = GEM_KEY ? "gemini" : "groq";
 const GH_TOKEN = (process.env.GH_TOKEN || process.env.GITHUB_TOKEN || "").trim();
 const REPO_SLUG = (process.env.GITHUB_REPOSITORY || "").trim();
-const MAX_ETAPES = Math.min(Math.max(Number(process.env.AGENT_MAX_STEPS) || 18, 4), 60);
+const MAX_ETAPES = Math.min(Math.max(Number(process.env.AGENT_MAX_STEPS) || 24, 4), 60);
 const ESPACEMENT_MS = Math.max(Number(process.env.GEMINI_ESPACEMENT_MS) || 2000, 1000);
 const PAUSE_INITIALE_MS = Math.max(Number(process.env.GEMINI_PAUSE_INITIALE_MS) || 1000, 0);
 let dernierAppel = 0;
@@ -272,14 +272,33 @@ function construire() {
   return "build ok";
 }
 
+function lireDiff() {
+  try { git(["add", "-N", "--", "pocket"]); } catch (e) { /* rien à indexer */ }
+  let d = "";
+  try { d = git(["diff", "--", "pocket"]); } catch (e) { return "diff indisponible : " + String(e.message || e).slice(0, 300); }
+  if (!d.trim()) return "aucune modification pour l'instant";
+  return d.length > 6000 ? d.slice(0, 6000) + "\n… (diff tronqué)" : d;
+}
+
+function verifierCode() {
+  dejaConstruit = false;
+  const r = construire();
+  return r === "build ok" ? "build ok : le code compile" : r;
+}
+
 function executerOutil(nom, args) {
   const a = args || {};
   journal.push(nom + "(" + Object.keys(a).map((k) => k + "=" + apercu(a[k])).join(", ") + ")");
   if (journal.length > 60) journal.shift();
   if (nom === "lire_fichier") return lireFichier(args);
   if (nom === "lister_dossier") return listerDossier(args);
-  if (nom === "ecrire_fichier") return ecrireFichier(args);
-  if (nom === "remplacer_texte") return remplacerTexte(args);
+  if (nom === "ecrire_fichier" || nom === "remplacer_texte") {
+    const r = nom === "ecrire_fichier" ? ecrireFichier(args) : remplacerTexte(args);
+    if (!String(r).startsWith("erreur")) dejaConstruit = false;
+    return r;
+  }
+  if (nom === "lire_diff") return lireDiff();
+  if (nom === "verifier") return verifierCode();
   if (nom === "chercher_dans_code") return chercherDansCode(args);
   if (nom === "terminer") {
     if (!ecrit) {
@@ -338,6 +357,16 @@ const OUTILS = [{
       },
     },
     {
+      name: "lire_diff",
+      description: "Montre le diff exact de tes modifications dans pocket/. À appeler avant terminer pour relire ton travail.",
+      parameters: { type: "OBJECT", properties: {} },
+    },
+    {
+      name: "verifier",
+      description: "Relance le build sans terminer : utile pour savoir tôt si le code casse, puis corriger.",
+      parameters: { type: "OBJECT", properties: {} },
+    },
+    {
       name: "terminer",
       description: "À appeler quand la modification est finie. Lance le build et renvoie son résultat.",
       parameters: { type: "OBJECT", properties: { resume: { type: "STRING" } }, required: ["resume"] },
@@ -374,6 +403,7 @@ const CONSIGNE = [
   "- Après trois recherches sans avoir écrit, arrête-toi de chercher : choisis l'extrait le plus plausible et modifie-le.",
   "- Si la demande est vague, prends l'interprétation la plus probable et fais la plus petite modification concrète : une proposition vide est pire qu'une modification imparfaite.",
   "- Quand c'est fini, appelle terminer avec un résumé en une phrase. Le build est lancé automatiquement ; s'il échoue, corrige.",
+  "- Après une modification délicate, appelle verifier pour savoir tôt si le build casse ; avant terminer, appelle lire_diff et relis ton diff.",
   "- Les noms d'outils sont exactement ceux de la liste (lister_dossier, lire_fichier, chercher_dans_code, remplacer_texte, ecrire_fichier, terminer) : ne les traduis jamais et n'en invente aucun autre.",
 ].join("\n");
 
@@ -581,19 +611,28 @@ async function boucleGemini(proposition) {
   let resume = "";
   let nbRecherches = 0;
   let aEcrit = false;
+  let diffVu = false;
+  let revueFaite = false;
   const dejaCherche = new Set();
   for (let etape = 0; etape < MAX_ETAPES; etape++) {
     // Une annotation par etape : on voit avancer le run sans ouvrir les logs.
     console.log("::notice::etape " + (etape + 1) + " - " + Math.round((Date.now() - debut) / 1000)
       + "s - " + (journal.slice(-3).join(" → ") || "demarrage"));
-    if (Date.now() - debut > 6 * 60 * 1000) {
-      throw new Error("budget de 6 minutes depasse : le modele repond trop lentement ou le quota Gemini est epuise");
+    if (Date.now() - debut > 8 * 60 * 1000) {
+      throw new Error("budget de 8 minutes depasse : le modele repond trop lentement ou le quota Gemini est epuise");
     }
     const parts = await appelModele(contents);
     const appels = parts.filter((p) => p.functionCall && p.functionCall.name);
     const texte = parts.filter((p) => typeof p.text === "string").map((p) => p.text).join("").trim();
     if (!appels.length) {
       if (termine) { resume = resume || texte; break; }
+      if (texte && aEcrit && dejaConstruit) {
+        // Le modele repond en texte apres avoir ecrit et valide le build :
+        // c'est sa conclusion, on l'accepte au lieu de le relancer en boucle.
+        resume = texte;
+        termine = true;
+        break;
+      }
       if (texte) {
         contents.push({ role: "model", parts: [{ text: texte }] });
         contents.push({ role: "user", parts: [{ text: "N'explique pas : utilise les outils, puis appelle terminer." }] });
@@ -623,9 +662,19 @@ async function boucleGemini(proposition) {
         if ((f.name === "remplacer_texte" || f.name === "ecrire_fichier")
           && !String(resultat).startsWith("erreur")) aEcrit = true;
       }
+      if (f.name === "lire_diff" && !String(resultat).startsWith("aucune") && !String(resultat).startsWith("diff indisponible")) {
+        diffVu = true;
+      }
       if (f.name === "terminer") {
         resume = String(args.resume || "").slice(0, 500);
-        if (resultat === "build ok") termine = true;
+        const buildOk = resultat === "build ok" || resultat === "build déjà fait";
+        if (buildOk && !diffVu && !revueFaite) {
+          revueFaite = true;
+          resultat = "build ok, mais tu n'as pas relu ta modification. Appelle lire_diff, vérifie qu'elle correspond exactement"
+            + " à la demande et que rien d'autre n'a changé, puis rappelle terminer.";
+        } else if (buildOk) {
+          termine = true;
+        }
       }
       reponses.push({ functionResponse: { name: f.name, response: { resultat: String(resultat).slice(0, 6000) } } });
     }
@@ -644,7 +693,7 @@ async function boucleGemini(proposition) {
   }
   if (!termine) {
     const etat = construire();
-    if (etat !== "build ok") throw new Error("modification incomplète — " + etat.slice(0, 800));
+    if (etat !== "build ok" && etat !== "build déjà fait") throw new Error("modification incomplète — " + etat.slice(0, 800));
   }
   return resume || "modification appliquée";
 }
