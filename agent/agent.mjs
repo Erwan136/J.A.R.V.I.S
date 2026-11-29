@@ -6,7 +6,9 @@ const ROOT = process.env.AGENT_ROOT ? path.resolve(process.env.AGENT_ROOT) : pat
 const POCKET = path.join(ROOT, "pocket");
 const SITE = (process.env.JARVIS_SITE || "https://jarvis-de-poche-trhitj-preview.freebuff.site").replace(/\/+$/, "");
 const CLE = (process.env.JARVIS_CLE || "").trim();
-const GEM_KEY = (process.env.GEMINI_API_KEY || "").trim();
+// Une cle dediee a l'agent evite de subir les 429 du site : c'est le meilleur
+// levier gratuit, une seconde cle AI Studio double le quota.
+const GEM_KEY = (process.env.GEMINI_API_KEY_AGENT || process.env.GEMINI_API_KEY || "").trim();
 const MODELE = (process.env.AGENT_MODEL || process.env.GEMINI_MODEL || "gemini-3.5-flash").trim();
 const GROQ_KEY = (process.env.GROQ_API_KEY || "").trim();
 // Fournisseur compatible OpenAI : Freebuff (https://freebuff.com/api/v1/paid),
@@ -28,6 +30,7 @@ const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 // L'agent ne doit jamais voir les secrets dans son environnement.
 delete process.env.JARVIS_CLE;
 delete process.env.GEMINI_API_KEY;
+delete process.env.GEMINI_API_KEY_AGENT;
 delete process.env.GROQ_API_KEY;
 delete process.env.OPENAI_API_KEY;
 delete process.env.GH_TOKEN;
@@ -477,7 +480,7 @@ async function appelGemini(contents, modele) {
     tools: OUTILS,
     generationConfig: { temperature: 0.2, maxOutputTokens: 8192 },
   };
-  for (let essai = 0; essai < 3; essai++) {
+  for (let essai = 0; essai < 4; essai++) {
     const marge = dernierAppel + ESPACEMENT_MS - Date.now();
     if (marge > 0) await dormir(marge);
     dernierAppel = Date.now();
@@ -495,8 +498,13 @@ async function appelGemini(contents, modele) {
     }
     const d = await r.json().catch(() => ({}));
     if (r.status === 429) {
-      const pause = 6000 * (essai + 1);
-      console.log("Gemini 429 — pause de " + Math.round(pause / 1000) + "s avant nouvel essai");
+      // Respecter Retry-After quand Google le fournit, sinon attente croissante :
+      // basculer tout de suite sur le modele de secours coutait cher en qualite.
+      const indique = Number(r.headers.get("retry-after"));
+      const pause = Number.isFinite(indique) && indique > 0
+        ? Math.min(indique * 1000, 45000)
+        : Math.min(2000 * Math.pow(2, essai), 30000);
+      console.log("Gemini 429 — pause de " + Math.round(pause / 1000) + "s avant nouvel essai " + (essai + 2) + "/4");
       await dormir(pause);
       continue;
     }
