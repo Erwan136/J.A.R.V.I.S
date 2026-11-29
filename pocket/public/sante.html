@@ -36,6 +36,9 @@
   <h2>Ce qu'il retient de toi</h2>
   <ul id="faits"></ul>
 
+  <h2>Ce qu'il relie</h2>
+  <ul id="relations"></ul>
+
   <h2>Mémoire partagée</h2>
   <div class="carte" id="souvenirs"></div>
 
@@ -44,6 +47,7 @@
 <script>
 const etat = document.getElementById("etat");
 const faits = document.getElementById("faits");
+const relations = document.getElementById("relations");
 const souvenirs = document.getElementById("souvenirs");
 const pied = document.getElementById("pied");
 
@@ -120,6 +124,34 @@ async function chargerMemoire() {
     li.appendChild(b);
     faits.appendChild(li);
   });
+  relations.innerHTML = "";
+  const liens = d.relations || [];
+  if (!liens.length) {
+    const v = document.createElement("div");
+    v.className = "vide";
+    v.textContent = "aucun lien enregistré pour l'instant";
+    relations.appendChild(v);
+  }
+  liens.forEach((r) => {
+    const li = document.createElement("li");
+    const s = document.createElement("span");
+    s.textContent = r.sujet + " " + r.lien + " " + r.objet;
+    const petit = document.createElement("small");
+    petit.textContent = "confiance " + r.confiance + "/5 · " + quand(r.maj);
+    s.appendChild(petit);
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = "oublier";
+    b.onclick = async () => {
+      b.disabled = true;
+      await fetch("/memoire?relation=" + encodeURIComponent(r.id), { method: "DELETE" });
+      chargerMemoire();
+    };
+    li.appendChild(s);
+    li.appendChild(b);
+    relations.appendChild(li);
+  });
+
   const sv = d.souvenirs || {};
   souvenirs.textContent = sv.longueur
     ? sv.longueur + " caractères de mémoire partagée, mis à jour le " + quand(sv.maj)

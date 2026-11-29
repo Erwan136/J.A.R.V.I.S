@@ -127,7 +127,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v92";
+const VERSION = "v93";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -1370,6 +1370,62 @@ async function faitAjouter(env, texte) {
     .bind(String(texte).slice(0, 500), new Date().toISOString()).run();
 }
 
+function sansAccents(t) {
+  return String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+}
+
+let relationsPretes = false;
+async function relationsTable(env) {
+  if (relationsPretes) return;
+  await env.DB.prepare(
+    "CREATE TABLE IF NOT EXISTS relations (id INTEGER PRIMARY KEY AUTOINCREMENT, sujet TEXT, lien TEXT, objet TEXT, sujet_n TEXT, objet_n TEXT, confiance INTEGER DEFAULT 2, source TEXT, cree TEXT, maj TEXT)",
+  ).run();
+  await env.DB.prepare(
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_relations ON relations(sujet_n, lien, objet_n)",
+  ).run();
+  relationsPretes = true;
+}
+
+async function relationsRetenir(env, sujet, lien, objet, source) {
+  const s0 = String(sujet || "").trim().slice(0, 120);
+  const l0 = String(lien || "").trim().slice(0, 120) || "est lié à";
+  const o0 = String(objet || "").trim().slice(0, 200);
+  if (!s0 || !o0) throw new Error("relation incomplète");
+  await relationsTable(env);
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    "INSERT INTO relations (sujet, lien, objet, sujet_n, objet_n, confiance, source, cree, maj) VALUES (?,?,?,?,?,2,?,?,?) "
+    + "ON CONFLICT(sujet_n, lien, objet_n) DO UPDATE SET confiance = MIN(5, relations.confiance + 1), maj = excluded.maj",
+  ).bind(s0, l0, o0, sansAccents(s0), sansAccents(o0), String(source || "conversation").slice(0, 40), now, now).run();
+  return { ok: true, sujet: s0, lien: l0, objet: o0 };
+}
+
+async function relationsLire(env, limite) {
+  await relationsTable(env);
+  const r = await env.DB.prepare(
+    "SELECT id, sujet, lien, objet, confiance, maj FROM relations ORDER BY confiance DESC, id DESC LIMIT ?",
+  ).bind(Number(limite) || 100).all();
+  return r.results || [];
+}
+
+async function relationsPertinentes(env, texte) {
+  const mots = sansAccents(texte).match(/[a-z0-9]{4,}/g) || [];
+  const stops = new Set(["avec", "pour", "dans", "cette", "quel", "quelle", "quels", "quelles", "comment",
+    "pourquoi", "quand", "est", "les", "des", "que", "qui", "mon", "mes", "ton", "tes", "son", "ses",
+    "une", "aux", "leur", "fait", "peux", "veux", "quoi", "elle", "ils", "elles", "nous", "vous", "tout",
+    "plus", "moins", "aussi", "encore", "alors", "donc", "mais", "cest", "etait", "sera", "suis", "es-tu"]);
+  const cles = [...new Set(mots.filter((m) => !stops.has(m)))].slice(0, 6);
+  if (!cles.length) return [];
+  await relationsTable(env);
+  const where = cles.map(() => "(sujet_n LIKE ? OR objet_n LIKE ?)").join(" OR ");
+  const binds = [];
+  for (const c of cles) { binds.push("%" + c + "%", "%" + c + "%"); }
+  const r = await env.DB.prepare(
+    "SELECT sujet, lien, objet, confiance FROM relations WHERE " + where + " ORDER BY confiance DESC, id DESC LIMIT 12",
+  ).bind(...binds).all();
+  return (r.results || []).map((x) => x.sujet + " — " + x.lien + " — " + x.objet + (x.confiance >= 4 ? " (confirmé)" : ""));
+}
+
 async function souvenirsLire(env) {
   if (!env.DB) return "";
   try {
@@ -1564,6 +1620,11 @@ async function contexte(texte, env) {
   const faits = await faitsLire(env, 40);
   if (faits.length) bouts.push("Faits retenus sur Monsieur :\n- " + faits.join("\n- "));
 
+  try {
+    const rel = await relationsPertinentes(env, texte);
+    if (rel.length) bouts.push("Liens connus autour de cette question (utilise-les sans les réciter mécaniquement) :\n- " + rel.join("\n- "));
+  } catch (e) { /* memoire des liens facultative */ }
+
   if (/actualit|\bnews\b|infos? du jour|\btitres\b|quoi de neuf|la une|derniere heure/i.test(String(texte || ""))) {
     try {
       const titres = await actualites("");
@@ -1641,6 +1702,19 @@ async function memoireEcrire(env, role, texte) {
 
 const OUTILS = [{
   functionDeclarations: [...ESPACE_OUTILS, {
+      name: "retenir_relation",
+      description: "Retient un lien durable entre deux choses : une personne, un lieu, un objet, un projet. A utiliser quand Monsieur donne une information qu'il serait bon de ne pas oublier (le dentiste s'appelle Martin, le prof de maths est Mme Dupont, la voiture est une Clio, mon frère habite Lyon). Jamais pour des choses passagères.",
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          sujet: { type: "STRING", description: "Ex. le dentiste, mon prof de maths, la voiture" },
+          lien: { type: "STRING", description: "Ex. s'appelle, habite à, enseigne, appartient à" },
+          objet: { type: "STRING", description: "Ex. Dr Martin, Mme Dupont, Lyon" },
+        },
+        required: ["sujet", "lien", "objet"],
+      },
+    },
+    {
       name: "proposer_modification",
       description: "Enregistre une proposition de modification du propre code de JARVIS, a valider par Monsieur dans le panneau. A utiliser des que Monsieur demande d'ameliorer, corriger ou changer le code de JARVIS. La demande doit se suffire a elle seule : l'agent de code ne voit pas la conversation, donc reprends le texte exact de l'erreur ou le libelle visible, l'ecran concerne et le comportement attendu.",
       parameters: {
@@ -2045,6 +2119,12 @@ async function envoyerTelegram(env, texte) {
 
 async function executerOutil(nom, args, env, attente) {
   const a0 = args || {};
+  if (nom === "retenir_relation") {
+    try {
+      const r = await relationsRetenir(env, a0.sujet, a0.lien, a0.objet, "conversation");
+      return "Relation retenue : " + r.sujet + " " + r.lien + " " + r.objet + ".";
+    } catch (e) { return "Impossible de retenir ce lien : " + String((e && e.message) || e); }
+  }
   if (nom.indexOf("espace_") === 0) {
     return await espaceExecuter({ env, jetonGoogle, jetonGoogle2, envoyerTelegram }, nom, a0);
   }
@@ -2302,7 +2382,9 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
     + (o.archive ? " Les discussions Gemini importées fournies ci-dessous sont réellement accessibles : ne dis jamais que tu n'es pas connecté à Gemini, utilise-les comme ses souvenirs." : "")
     + (mecontent ? " Monsieur vient de rejeter ta reponse precedente : ne la reprends pas, ne la reformule pas."
       + " Change d'angle ou demande-lui une precision en une phrase. Si tu n'as rien de nouveau, dis-le franchement." : "")
-    + CONSIGNE_ESPACE;
+    + CONSIGNE_ESPACE
+    + " Quand il te donne un detail durable sur une personne, un lieu ou un objet, appelle retenir_relation."
+    + " Ne rappelle jamais d'un bloc tout ce que tu sais : sers-t'en seulement si c'est utile a la question.";
   let outilsFaits = 0;
   for (let tour = 0; tour < 4; tour++) {
     const corps = {
@@ -2848,6 +2930,12 @@ export default {
       try {
         if (!env.DB) return json({ erreur: "pas de base" }, 500);
         if (request.method === "DELETE") {
+          const idRel = Number(url.searchParams.get("relation"));
+          if (idRel) {
+            await relationsTable(env);
+            await env.DB.prepare("DELETE FROM relations WHERE id = ?").bind(idRel).run();
+            return json({ ok: true });
+          }
           const idM = Number(url.searchParams.get("id"));
           if (!idM) return json({ erreur: "id manquant" }, 400);
           await faitsLire(env, 1);
@@ -2856,8 +2944,10 @@ export default {
         }
         const f = await env.DB.prepare("SELECT id, texte, cree FROM faits ORDER BY id DESC LIMIT 200").all().catch(() => ({ results: [] }));
         const souv = await env.DB.prepare("SELECT texte, maj FROM souvenirs WHERE id = 1").first().catch(() => null);
+        const rel = await relationsLire(env, 200).catch(() => []);
         return json({
           faits: f.results || [],
+          relations: rel,
           souvenirs: { longueur: (souv && souv.texte ? String(souv.texte).length : 0), maj: (souv && souv.maj) || "" },
         });
       } catch (e) {
