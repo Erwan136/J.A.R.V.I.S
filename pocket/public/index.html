@@ -2324,7 +2324,7 @@ async function envoyerDemande(e) {
       etatDemande.textContent = "transmise à l'agent" + num + ". Il prépare la modification ; tu la valides ci-dessous.";
     } else {
       etatDemande.className = "demande-etat ok";
-      etatDemande.textContent = "demande enregistrée" + num + ". L'agent la prendra à son prochain passage (moins de 10 min).";
+      etatDemande.textContent = "demande enregistrée" + num + ". L'agent la prendra à son prochain passage.";
     }
     dessinerPropositions(await majBadge());
     suivreProps();
