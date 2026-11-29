@@ -13,7 +13,7 @@
     ouvert: false, charge: false, chargement: false,
     vue: "aujourdhui", vuePrecedente: "aujourdhui", derniereVue: "",
     data: { today: "", projets: [], taches: [], dossiers: [], notes: [], fichiers: [] },
-    semaine: lundiDe(new Date()), agenda: [], agendaCle: "", agendaCharge: false, agendaErreurs: [], agendaComptes: {},
+    semaine: lundiDe(new Date()), ecole: null, agenda: [], agendaCle: "", agendaCharge: false, agendaErreurs: [], agendaComptes: {},
     filtre: "jour", projet: null, dossier: null, requete: "", haut: true,
     vus: new Set(), envoi: 0,
   };
@@ -219,6 +219,7 @@
     document.body.classList.add("espace-ouvert");
     rendre();
     if (!S.charge) charger();
+    fetch("/health", { cache: "no-store" }).then((r) => r.json()).then((d) => { S.ecole = d.ecoleSync || null; if (S.ouvert) rendre(); }).catch(() => {});
     if (S.agendaCle !== isoJour(S.semaine)) chargerAgenda(true);
     demarrerRappels();
     verifierRappels();
@@ -323,6 +324,36 @@
     return h + "</div>";
   }
 
+  function prochaineAction() {
+    const today = S.data.today || aujourdhui();
+    const ouvertes = taches().filter((t) => !t.fait);
+    if (!ouvertes.length) return "";
+    const rang = (t) => (t.jour && t.jour < today ? 0 : t.jour === today ? 1 : t.echeance && t.echeance <= today ? 1 : 2);
+    const t = ouvertes.slice().sort((a, b) => rang(a) - rang(b) || (Number(b.priorite) || 0) - (Number(a.priorite) || 0))[0];
+    return '<section class="esp-carte"><div class="esp-carte-tete"><h2>Prochaine action</h2><span class="esp-sous-total">la plus urgente</span></div>'
+      + '<div class="esp-liste">' + tacheHtml(t, { montrerJour: true }) + "</div></section>";
+  }
+
+  function carteEcole() {
+    const e = S.ecole;
+    let texte;
+    let alerte = false;
+    if (!e || !e.maj) {
+      texte = "aucune synchronisation";
+      alerte = true;
+    } else {
+      const age = (Date.now() - new Date(e.maj).getTime()) / 3600000;
+      texte = age < 24 ? "synchronisé il y a " + Math.max(1, Math.round(age)) + " h" : "dernière synchro il y a " + Math.round(age / 24) + " j";
+      alerte = age > 48;
+    }
+    return '<section class="esp-carte"><div class="esp-carte-tete"><h2>École</h2><span class="esp-sous-total">' + e(texte) + "</span></div>"
+      + '<div class="esp-liste">'
+      + '<button class="esp-resultat" type="button" data-action="ecole-ouvrir"><span class="esp-r-ico">' + (alerte ? "!" : "✓") + '</span><span><b>École Directe</b><small>'
+      + (alerte ? "devoirs peut-être périmés — lance Synchroniser-Ecole.cmd sur le PC" : "devoirs à jour")
+      + "</small></span></button>"
+      + "</div></section>";
+  }
+
   function vueAujourdhui() {
     const today = S.data.today || aujourdhui();
     const duJour = taches().filter((t) => t.jour === today);
@@ -333,6 +364,7 @@
     return bandeSemaine()
       + '<div class="esp-grille">'
       + '<div class="esp-colonne">'
+      + prochaineAction()
       + '<section class="esp-carte">'
       + '<div class="esp-carte-tete"><h2>Ma journée</h2><span class="esp-sous-total">' + faites + " / " + duJour.length + "</span></div>"
       + '<div class="esp-ajout-ligne"><input id="esp-nouvelle-tache" maxlength="300" placeholder="Ajouter une tâche pour aujourd\'hui…" autocomplete="off" /><button class="esp-bouton principal" data-action="ajout-tache-jour" type="button">Ajouter</button></div>'
@@ -350,6 +382,7 @@
       + (evs.length ? '<div class="esp-agenda-liste">' + evs.map((ev) => agendaLigne(ev)).join("") + "</div>" : vide("Agenda libre", "Aucun événement aujourd'hui sur les deux agendas."))
       + '<div class="esp-modale-pied"><button class="esp-bouton" type="button" data-action="ouvrir-calendrier">Voir la semaine</button><button class="esp-bouton" type="button" data-action="cal-event">＋ Événement</button></div>'
       + "</section>"
+      + carteEcole()
       + '<section class="esp-carte"><div class="esp-carte-tete"><h2>À venir (7 jours)</h2></div>'
       + (aVenir7().length ? '<div class="esp-liste">' + aVenir7().map((t) => tacheHtml(t, { montrerJour: true })).join("") + "</div>" : vide("Rien de prévu", "Aucune tâche datée dans les sept prochains jours."))
       + "</section>"
@@ -1081,6 +1114,14 @@
   }
 
   racine.addEventListener("click", (ev) => {
+    if (ev.target.closest('[data-action="cal-imprimer"]')) {
+      window.print();
+      return;
+    }
+    if (ev.target.closest('[data-action="ecole-ouvrir"]')) {
+      window.open("https://www.ecoledirecte.com", "_blank");
+      return;
+    }
     const b = ev.target.closest("[data-jour-semaine]");
     if (!b) return;
     S.semaine = dateDepuisJour(b.dataset.jourSemaine);
@@ -1088,6 +1129,15 @@
     S.haut = true;
     chargerAgenda();
     rendre();
+  });
+
+  document.addEventListener("keydown", (ev) => {
+    if ((ev.ctrlKey || ev.metaKey) && String(ev.key).toLowerCase() === "k") {
+      ev.preventDefault();
+      const bouton = document.getElementById("espace-bouton");
+      if (racine.hidden && bouton) bouton.click();
+      setTimeout(() => { const r = $("esp-recherche"); if (r) { r.focus(); r.select(); } }, 220);
+    }
   });
 
   /* ---------- construction ---------- */

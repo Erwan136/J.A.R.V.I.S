@@ -477,7 +477,7 @@
   .gcoller-actions button { flex: 1 1 auto; height: 42px; border-radius: 10px; }
   #genregistrer { background: #14181d; border-color: #14181d; color: #ffffff; }
 </style>
-<link rel="stylesheet" href="espace.css?v=40.0" />
+<link rel="stylesheet" href="espace.css?v=40.1" />
 </head>
 <body>
 <div class="acces" id="acces" hidden>
@@ -503,6 +503,8 @@
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="modifications du code">✓<i id="nb-props" hidden></i></button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <button class="hud-bouton" id="ouvrir-biblio" type="button" title="réponses enregistrées">◫</button>
+    <button class="hud-bouton" id="export-conv" type="button" title="télécharger la conversation en fichier">⤓</button>
+    <button class="hud-bouton" id="relire" type="button" title="relire la dernière réponse">🔊</button>
     <span class="etat-pastille"><i></i>EN LIGNE</span>
     <span id="horloge">--:--</span>
   </div>
@@ -2718,6 +2720,28 @@ async function traiterAudio(blob, but) {
   }
 }
 
+function exporterConversation() {
+  if (!messages.length) { toast("rien à exporter"); return; }
+  const lignes = messages.map((m) => "### " + (m.qui === "moi" ? "Moi" : "J.A.R.V.I.S.") + " — " + heure(m.iso) + "\n\n" + String(m.texte || "").trim());
+  const contenu = "# Conversation avec J.A.R.V.I.S.\n\n" + lignes.join("\n\n") + "\n";
+  const blob = new Blob([contenu], { type: "text/markdown;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "jarvis-" + new Date().toISOString().slice(0, 10) + ".md";
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  toast("conversation téléchargée");
+}
+
+document.getElementById("export-conv")?.addEventListener("click", exporterConversation);
+
+document.getElementById("relire")?.addEventListener("click", () => {
+  const dernier = messages.slice().reverse().find((m) => m.qui !== "moi" && String(m.texte || "").trim());
+  if (!dernier) { toast("rien à relire"); return; }
+  parler(String(dernier.texte));
+});
+
 function parlerMaintenant() {
   if (occupe) interrompre();
   autoCoupe = false;
@@ -3956,7 +3980,7 @@ function demarrer() {
 
 verifierAcces();
 </script>
-<script src="espace.js?v=40.0"></script>
+<script src="espace.js?v=40.1"></script>
 <script>
 async function viderHistorique() {
   if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;
