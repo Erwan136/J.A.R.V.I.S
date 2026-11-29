@@ -127,7 +127,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v93";
+const VERSION = "v94";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -1605,12 +1605,45 @@ function filTexte(msgs) {
     + lignes.join("\n");
 }
 
+let budgetPret = false;
+async function budgetPreparer(env) {
+  if (budgetPret || !env.DB) return;
+  await env.DB.prepare(
+    "CREATE TABLE IF NOT EXISTS budget_jour (jour TEXT PRIMARY KEY, appels INTEGER DEFAULT 0, tokens INTEGER DEFAULT 0)",
+  ).run();
+  budgetPret = true;
+}
+
+async function budgetAjouter(env, entree, sortie) {
+  if (!env.DB) return;
+  try {
+    await budgetPreparer(env);
+    const jour = new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" }).format(new Date());
+    const tokens = Math.ceil((String(entree || "").length + String(sortie || "").length) / 4);
+    await env.DB.prepare(
+      "INSERT INTO budget_jour (jour, appels, tokens) VALUES (?, 1, ?) "
+      + "ON CONFLICT(jour) DO UPDATE SET appels = budget_jour.appels + 1, tokens = budget_jour.tokens + excluded.tokens",
+    ).bind(jour, tokens).run();
+  } catch (e) { /* compteur facultatif */ }
+}
+
+async function budgetLire(env) {
+  if (!env.DB) return null;
+  try {
+    await budgetPreparer(env);
+    const jour = new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" }).format(new Date());
+    const r = await env.DB.prepare("SELECT appels, tokens FROM budget_jour WHERE jour = ?").bind(jour).first();
+    const plafond = Number(env.JARVIS_TOKENS_JOUR) || 250000;
+    return { jour, appels: (r && r.appels) || 0, tokens: (r && r.tokens) || 0, plafond };
+  } catch (e) { return null; }
+}
+
 async function pourquoiReponse(env) {
   let faits = [];
   let memoire = 0;
   try { faits = (await faitsLire(env, 6)).map((t) => String(t).slice(0, 140)); } catch (e) { faits = []; }
   try { memoire = (await souvenirsLire(env)).length; } catch (e) { memoire = 0; }
-  return { modele: modelePrincipal(env), faits, memoire, sources: dernieresSources.slice(0, 6) };
+  return { modele: modelePrincipal(env), faits, memoire, sources: dernieresSources.slice(0, 6), budget: await budgetLire(env) };
 }
 
 async function contexte(texte, env) {
@@ -2115,6 +2148,57 @@ async function envoyerTelegram(env, texte) {
   const d = await r.json();
   if (!d.ok) return "echec telegram : " + (d.description || r.status);
   return "message Telegram envoye.";
+}
+
+async function lireDocument(env, b64, mime) {
+  const jour = new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" }).format(new Date());
+  const consigne = "Tu lis un document photographié : facture, courrier, emploi du temps, convocation, controle. "
+    + "Nous sommes le " + jour + " (Europe/Paris). "
+    + "Reponds UNIQUEMENT par un JSON valide de cette forme : "
+    + '{"resume":"ce que c est, en une ou deux phrases","date":"AAAA-MM-JJ ou chaine vide","echeance":"AAAA-MM-JJ ou chaine vide","montant":"chaine vide si absent","actions":[{"titre":"action concrete et courte","jour":"AAAA-MM-JJ ou chaine vide","heure":"HH:MM ou chaine vide"}]} '
+    + "Resous les dates relatives (demain, jeudi 12) par rapport a aujourd'hui. "
+    + "Actions : uniquement ce que Monsieur doit faire (payer avant le, rendre le, aller a). Deux a six actions maximum. "
+    + "Si le document ne demande rien, actions est vide. N invente aucune date ni aucun montant : chaine vide si tu n es pas sur.";
+  const corps = {
+    contents: [{ role: "user", parts: [{ text: consigne }, { inline_data: { mime_type: mime, data: b64 } }] }],
+    generationConfig: { temperature: 0, maxOutputTokens: 900, responseMimeType: "application/json" },
+  };
+  let dernier = "";
+  for (const cle of clesGemini(env)) {
+    try {
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/"
+        + (env.GEMINI_MODEL || "gemini-3.5-flash") + ":generateContent?key=" + cle, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(corps),
+        signal: AbortSignal.timeout(30000),
+      });
+      if (r.status === 401 || r.status === 403) { clesMuettes.add(cle); continue; }
+      if (!r.ok) { dernier = "lecture " + r.status; continue; }
+      const d = await r.json();
+      const txt = (((((d.candidates || [])[0] || {}).content || {}).parts) || []).map((x) => x.text || "").join("").trim();
+      const m = String(txt || "").match(/\{[\s\S]*\}/);
+      let objet = null;
+      if (m) { try { objet = JSON.parse(m[0]); } catch (e) { objet = null; } }
+      if (!objet) { dernier = "reponse illisible"; continue; }
+      const actions = (Array.isArray(objet.actions) ? objet.actions : []).slice(0, 6).map((a) => ({
+        titre: String((a && a.titre) || "").slice(0, 160).trim(),
+        jour: /^\d{4}-\d{2}-\d{2}$/.test(String((a && a.jour) || "")) ? a.jour : "",
+        heure: /^\d{2}:\d{2}$/.test(String((a && a.heure) || "")) ? a.heure : "",
+      })).filter((a) => a.titre);
+      return {
+        ok: true,
+        resume: String(objet.resume || "").slice(0, 400),
+        date: /^\d{4}-\d{2}-\d{2}$/.test(String(objet.date || "")) ? objet.date : "",
+        echeance: /^\d{4}-\d{2}-\d{2}$/.test(String(objet.echeance || "")) ? objet.echeance : "",
+        montant: String(objet.montant || "").slice(0, 40),
+        actions,
+      };
+    } catch (e) {
+      dernier = String((e && e.message) || e).slice(0, 120);
+    }
+  }
+  throw new Error("lecture impossible" + (dernier ? " : " + dernier : ""));
 }
 
 async function executerOutil(nom, args, env, attente) {
@@ -2807,6 +2891,25 @@ export default {
       }
     }
 
+    if (url.pathname === "/document" && request.method === "POST") {
+      try {
+        if (env.APP_TOKEN) {
+          const donne = url.searchParams.get("t") || request.headers.get("X-Token") || "";
+          if (donne !== env.APP_TOKEN) return json({ erreur: "jeton invalide" }, 401);
+        }
+        const o = await request.json().catch(() => ({}));
+        const data = String(o.image || "").replace(/^data:[^,]+,/, "");
+        const mime = String(o.mime || "image/jpeg").split(";")[0];
+        if (!data) return json({ erreur: "image vide" }, 400);
+        if (data.length > 8 * 1024 * 1024) return json({ erreur: "image trop lourde (8 Mo max)" }, 413);
+        if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(mime)) return json({ erreur: "format d'image non pris en charge" }, 415);
+        const lu = await lireDocument(env, data, mime);
+        return json(lu);
+      } catch (e) {
+        return json({ erreur: erreurDouce(e) }, 502);
+      }
+    }
+
     if (url.pathname === "/pouls") {
       // Reveil periodique de JARVIS : releve l'espace et pousse les alertes.
       // Protege par le jeton d'application (en-tete X-Token ou ?t=).
@@ -3054,6 +3157,7 @@ export default {
         ecole: !!env.GOOGLE2_REFRESH_TOKEN,
         ecoledirecte: !!(env.ECOLODIRECTE_ID && env.ECOLODIRECTE_MDP),
         ecoleSync: ecoleInfo,
+        budget: await budgetLire(env),
         modele: modelePrincipal(env),
         agentGithub: !!env.GH_AGENT_TOKEN,
         protege: !!env.APP_TOKEN,
@@ -3562,6 +3666,7 @@ export default {
                 dernieresSources = [];
                 const ctxFlux = await contexte(texte, env);
                 const reponse = await discuterFlux(texte, env, ctxFlux, canal, { riche, image, revisions, matiere, archive }, attente, (t) => envoie({ t }));
+                await budgetAjouter(env, texte, reponse);
                 envoie({ fin: true, reponse, pourquoi: await pourquoiReponse(env) });
                 const taches = [
                   filEcrire(env, canal, "user", texte),
@@ -3593,6 +3698,7 @@ export default {
         const ctx = await contexte(texte, env);
         const trace = [];
         const reponse = await discuter(texte, env, ctx, trace, canal, { riche, image, revisions, matiere, archive }, attente);
+        await budgetAjouter(env, texte, reponse);
         if (!revisions) {
           await memoireEcrire(env, "user", texte);
           await memoireEcrire(env, "assistant", reponse);

@@ -365,6 +365,18 @@
       + '<div class="esp-liste">' + tacheHtml(t, { montrerJour: true }) + "</div></section>";
   }
 
+  function cartePlan() {
+    if (typeof planifierJour !== "function") return "";
+    const today = S.data.today || aujourdhui();
+    const r = planifierJour({ today, evenements: S.agenda, taches: taches() });
+    if (!r.plan.length && !r.restants.length) return "";
+    return '<section class="esp-carte"><div class="esp-carte-tete"><h2>Plan de la journée</h2><span class="esp-sous-total">'
+      + (r.plan.length ? r.plan.length + " créneau" + (r.plan.length > 1 ? "x" : "") + " de " + r.duree + " min" : "rien ne rentre") + "</span></div>"
+      + '<div class="esp-liste">' + r.plan.map((c) => '<button class="esp-plan-ligne" type="button" data-action="tache-editer" data-id="' + attr(c.id) + '"><b>' + e(c.debut) + "</b><span>" + e(c.titre) + (c.enRetard ? " · en retard" : "") + "</span></button>").join("") + "</div>"
+      + (r.restants.length ? '<div class="esp-sous-total" style="margin-top:10px">' + r.restants.length + " tâche" + (r.restants.length > 1 ? "s" : "") + " ne rentre" + (r.restants.length > 1 ? "nt" : "") + " pas aujourd'hui : à reporter ou à couper.</div>" : "")
+      + "</section>";
+  }
+
   function carteAlertes() {
     if (!S.alertes.length) return "";
     return '<section class="esp-carte" style="border-color:#f0d9b5"><div class="esp-carte-tete"><h2>JARVIS t\'a prévenu</h2><button class="esp-bouton petit" type="button" data-action="alertes-vu">Tout vu</button></div>'
@@ -439,10 +451,12 @@
       + '<div class="esp-colonne">'
       + prochaineAction()
       + '<section class="esp-carte">'
-      + '<div class="esp-carte-tete"><h2>Ma journée</h2><span class="esp-sous-total">' + faites + " / " + duJour.length + '</span><button class="esp-bouton petit" type="button" data-action="bilan" title="résumé de la journée">Bilan</button></div>'
+      + '<div class="esp-carte-tete"><h2>Ma journée</h2><span class="esp-sous-total">' + faites + " / " + duJour.length + '</span><button class="esp-bouton petit" type="button" data-action="bilan" title="résumé de la journée">Bilan</button><button class="esp-bouton petit" type="button" data-action="importer-doc" title="lire une photo de document (facture, courrier, convocation)">▣</button></div>'
       + '<div class="esp-ajout-ligne"><input id="esp-nouvelle-tache" maxlength="300" placeholder="Ex. dentiste jeudi 15h, rendre le dossier vendredi…" autocomplete="off" /><button class="esp-bouton" data-action="dictee" data-cible="esp-nouvelle-tache" type="button" title="dicter">🎤</button><button class="esp-bouton principal" data-action="ajout-tache-jour" type="button">Ajouter</button></div>'
       + '<div class="esp-liste">' + (duJour.length ? duJour.map((t) => tacheHtml(t, { montrerJour: false })).join("") : vide("Rien pour aujourd'hui", "Écris une tâche ci-dessus, ou dis à JARVIS « ajoute une tâche… ».")) + "</div>"
+      + '<input type="file" id="esp-doc-input" accept="image/*" capture="environment" hidden />'
       + "</section>"
+      + cartePlan()
       + (enRetard.length ? '<section class="esp-carte"><div class="esp-carte-tete"><h2>En retard</h2><span class="esp-sous-total">' + enRetard.length + "</span></div><div class=\"esp-liste\">" + enRetard.map((t) => tacheHtml(t, { montrerJour: true })).join("") + "</div></section>" : "")
       + '<section class="esp-carte">'
       + '<div class="esp-carte-tete"><h2>Projets en cours</h2><button class="esp-mini-icone" data-action="nouveau-projet" type="button" title="nouveau projet">＋</button></div>'
@@ -932,6 +946,86 @@
       taches: ["Choisir les dates", "Réserver le transport", "Réserver le logement", "Préparer les documents"] },
   ];
 
+  async function imageReduite(file) {
+    const bitmap = await createImageBitmap(file);
+    const max = 1600;
+    const r = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(bitmap.width * r));
+    c.height = Math.max(1, Math.round(bitmap.height * r));
+    c.getContext("2d").drawImage(bitmap, 0, 0, c.width, c.height);
+    try { bitmap.close(); } catch (e) { /* pas grave */ }
+    return c.toDataURL("image/jpeg", 0.85);
+  }
+
+  async function traiterDocument(file) {
+    if (!file) return;
+    dire("Je lis le document…", 8000);
+    let image;
+    try { image = await imageReduite(file); }
+    catch (e) {
+      image = await new Promise((res, rej) => {
+        const fr = new FileReader();
+        fr.onload = () => res(String(fr.result));
+        fr.onerror = rej;
+        fr.readAsDataURL(file);
+      });
+    }
+    const jeton = new URLSearchParams(location.search).get("t") || "";
+    try {
+      const r = await fetch("/document" + (jeton ? "?t=" + encodeURIComponent(jeton) : ""), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image, mime: "image/jpeg" }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.erreur) { dire(d.erreur || "lecture impossible", 7000); return; }
+      ouvrirDocument(d);
+    } catch (e) { dire("Envoi impossible : " + String((e && e.message) || e)); }
+  }
+
+  function ouvrirDocument(d) {
+    const actions = Array.isArray(d.actions) ? d.actions : [];
+    const today = S.data.today || aujourdhui();
+    const ligne = (a, i) => '<label class="esp-doc-action"><input type="checkbox" id="doc-a-' + i + '" checked />'
+      + "<span><b>" + e(a.titre) + "</b><small>"
+      + e([a.heure ? "rendez-vous à " + a.heure : "", a.jour || d.echeance || ""].filter(Boolean).join(" · ") || "tâche")
+      + "</small></span></label>";
+    ouvrirModale('<div class="esp-modale-tete"><h2>Document lu</h2><button type="button" class="esp-mini-icone" data-fermer>✕</button></div>'
+      + '<div class="esp-champ"><label>Ce que j\'ai compris</label><div class="esp-doc-resume">' + e(d.resume || "document lu") + "</div></div>"
+      + '<div class="esp-sous-total" style="margin:-6px 0 10px">' + e([d.date ? "date " + d.date : "", d.echeance ? "échéance " + d.echeance : "", d.montant ? "montant " + d.montant : ""].filter(Boolean).join(" · ") || "aucune date relevée") + "</div>"
+      + (actions.length ? '<div class="esp-champ"><label>Ce que je propose de créer</label><div class="esp-doc-liste">' + actions.map(ligne).join("") + "</div></div>" : '<div class="esp-sous-total" style="margin-bottom:12px">Rien à créer : ce document ne demande aucune action.</div>')
+      + '<div class="esp-modale-pied"><button class="esp-bouton principal" type="button" id="doc-creer"' + (actions.length ? "" : " disabled") + ">Créer " + actions.length + " élément(s)</button>"
+      + '<button class="esp-bouton" type="button" data-fermer>Fermer</button></div>');
+    const bouton = $("doc-creer");
+    if (!bouton) return;
+    bouton.addEventListener("click", async () => {
+      bouton.disabled = true;
+      let faits = 0;
+      for (let i = 0; i < actions.length; i++) {
+        const case_ = $("doc-a-" + i);
+        if (!case_ || !case_.checked) continue;
+        const a = actions[i];
+        try {
+          if (a.heure) {
+            const debut = new Date((a.jour || d.echeance || today) + "T" + a.heure + ":00");
+            await api("evenement", {
+              op: "creer", titre: a.titre, debut: debut.toISOString(),
+              fin: new Date(debut.getTime() + 3600000).toISOString(),
+            });
+          } else {
+            await api("tache", { op: "creer", titre: a.titre, jour: a.jour || d.echeance || today });
+          }
+          faits++;
+        } catch (err) { dire("Création impossible pour « " + a.titre + " » : " + err.message, 6000); }
+      }
+      fermerModale();
+      dire(faits + " élément(s) créé(s).", 4500);
+      await charger(true);
+      await chargerAgenda(true);
+    });
+  }
+
   function ouvrirObjectif(o) {
     const existe = !!(o && o.id);
     const x = o || { titre: "", cible: "", echeance: "", statut: "actif" };
@@ -1227,7 +1321,15 @@
   function brancher() {
     window.addEventListener("online", () => { viderAttente(); });
     const m = $("esp-modale");
-    racine.addEventListener("click", async (ev) => {
+    racine.addEventListener("change", (ev) => {
+    if (ev.target && ev.target.id === "esp-doc-input") {
+      const f = ev.target.files && ev.target.files[0];
+      ev.target.value = "";
+      if (f) traiterDocument(f);
+    }
+  });
+
+  racine.addEventListener("click", async (ev) => {
       const nav = ev.target.closest("[data-vue]");
       if (nav) {
         S.vue = nav.dataset.vue;
@@ -1255,6 +1357,9 @@
         const inp = $("esp-nouvelle-tache");
         const ok = capturer(inp ? inp.value : "");
         if (ok && inp) inp.value = "";
+      } else if (a === "importer-doc") {
+        const inp = $("esp-doc-input");
+        if (inp) inp.click();
       } else if (a === "bilan") {
         bilanDuSoir(true);
       } else if (a === "dictee") {
