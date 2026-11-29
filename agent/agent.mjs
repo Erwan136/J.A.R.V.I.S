@@ -19,8 +19,10 @@ function listeClesGemini() {
     process.env.GEMINI_API_KEY_2, process.env.GEMINI_API_KEY]
     .filter(Boolean).join(",");
   const vues = new Set();
-  return brut.split(/[\s,;]+/).map(nettoyerCle)
+  const cles = brut.split(/[\s,;]+/).map(nettoyerCle)
     .filter((c) => c && !vues.has(c) && (vues.add(c), true));
+  // Une cle AI Studio commence par AIza : on l'essaie avant un jeton d'un autre type.
+  return cles.sort((a, b) => Number(b.startsWith("AIza")) - Number(a.startsWith("AIza")));
 }
 const CLES_GEMINI = listeClesGemini();
 const clesMortes = new Set();
@@ -34,6 +36,8 @@ function cleSuivante() {
   return -1;
 }
 const GEM_KEY = CLES_GEMINI[0] || "";
+console.log("Gemini : " + CLES_GEMINI.length + " cle(s) disponible(s) pour l'agent");
+if (!CLES_GEMINI.length) console.log("::warning::Aucune cle Gemini dans l'environnement : verifie les secrets GEMINI_API_KEY, _2, _3 ou GEMINI_API_KEYS");
 const MODELE = (process.env.AGENT_MODEL || process.env.GEMINI_MODEL || "gemini-3.5-flash").trim();
 const GROQ_KEY = (process.env.GROQ_API_KEY || "").trim();
 // Fournisseur compatible OpenAI : Freebuff (https://freebuff.com/api/v1/paid),
