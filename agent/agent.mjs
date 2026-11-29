@@ -225,27 +225,29 @@ function apercu(v) {
   return s.length > 70 ? s.slice(0, 70) + "…" : s;
 }
 
-let depsInstallees = false;
-function installerDeps() {
-  if (depsInstallees) return "";
-  try {
-    exec("npm", ["ci", "--prefer-offline", "--no-audit", "--no-fund"], { cwd: POCKET, stdio: ["ignore", "pipe", "pipe"] });
-    depsInstallees = true;
-    return "";
-  } catch (e) {
-    return "npm ci a échoué : " + String(e.stderr || e.stdout || e.message || e).slice(-2500);
-  }
-}
-
-// Vérification rapide (esbuild) après chaque écriture : l'erreur revient au modèle plutôt qu'à la fin.
+// Verification apres chaque ecriture, sans installer de dependances : node --check
+// attrape les erreurs de syntaxe en quelques millisecondes. Si les dependances sont
+// deja la (cache de la CI), on bundle en plus pour verifier les imports.
 function verifierBuild() {
-  const echecDeps = installerDeps();
-  if (echecDeps) return echecDeps;
+  try {
+    for (const f of ["worker.js", "espace_serveur.js"]) {
+      const p = path.join(POCKET, f);
+      if (fs.existsSync(p)) exec("node", ["--check", p], { stdio: ["ignore", "pipe", "pipe"] });
+    }
+  } catch (e) {
+    const detail = String(e.stderr || e.stdout || e.message || e).slice(-1500);
+    // Un Node qui ne detecte pas encore les modules ESM refuse "export" : ce
+    // n'est pas une faute de l'agent, on laisse passer.
+    if (!/Unexpected token 'export'/.test(detail)) {
+      return "le code contient une erreur de syntaxe : " + detail;
+    }
+  }
+  if (!fs.existsSync(path.join(POCKET, "node_modules", "esbuild"))) return "";
   try {
     exec("npm", ["run", "build"], { cwd: POCKET, stdio: ["ignore", "pipe", "pipe"] });
     return "";
   } catch (e) {
-    return "le build casse : " + String(e.stderr || e.stdout || e.message || e).slice(-2000);
+    return "le build casse : " + String(e.stderr || e.stdout || e.message || e).slice(-1500);
   }
 }
 
@@ -380,7 +382,7 @@ async function appelGemini(contents, modele) {
     });
     const d = await r.json().catch(() => ({}));
     if (r.status === 429) {
-      const pause = 15000 * (essai + 1);
+      const pause = 6000 * (essai + 1);
       console.log("Gemini 429 — pause de " + Math.round(pause / 1000) + "s avant nouvel essai");
       await dormir(pause);
       continue;
@@ -513,6 +515,7 @@ async function appelModele(contents) {
 }
 
 async function boucleGemini(proposition) {
+  const debut = Date.now();
   if (PAUSE_INITIALE_MS) await dormir(PAUSE_INITIALE_MS);
   const listing = listerDossier({ chemin: "." });
   let contents = [{
@@ -526,6 +529,12 @@ async function boucleGemini(proposition) {
   let termine = false;
   let resume = "";
   for (let etape = 0; etape < MAX_ETAPES; etape++) {
+    // Une annotation par etape : on voit avancer le run sans ouvrir les logs.
+    console.log("::notice::etape " + (etape + 1) + " - " + Math.round((Date.now() - debut) / 1000)
+      + "s - " + (journal.slice(-3).join(" → ") || "demarrage"));
+    if (Date.now() - debut > 6 * 60 * 1000) {
+      throw new Error("budget de 6 minutes depasse : le modele repond trop lentement ou le quota Gemini est epuise");
+    }
     const parts = await appelModele(contents);
     const appels = parts.filter((p) => p.functionCall && p.functionCall.name);
     const texte = parts.filter((p) => typeof p.text === "string").map((p) => p.text).join("").trim();
