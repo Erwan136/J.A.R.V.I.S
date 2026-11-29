@@ -1,5 +1,5 @@
 import { griffin } from "@winding-labs/griffin";
-import { espaceAction, espaceExecuter, ESPACE_OUTILS, CONSIGNE_ESPACE } from "./espace_serveur.js";
+import { espaceAction, espaceExecuter, espacePreparer, poulsEspace, ESPACE_OUTILS, CONSIGNE_ESPACE } from "./espace_serveur.js";
 import { CATALOGUE } from "./catalogue.js";
 
 // Ligne dure, partagee par tous les modes : pas de flagornerie, un verdict
@@ -127,12 +127,12 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v91";
+const VERSION = "v92";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
   "/fil", "/faits", "/souvenirs", "/diag", "/ecole", "/ecole-sync",
-  "/tg-envoi", "/tg-chats", "/gemini-lien", "/espace",
+  "/tg-envoi", "/tg-chats", "/gemini-lien", "/espace", "/pouls",
 ];
 
 function lireCookie(request, nom) {
@@ -2722,6 +2722,19 @@ export default {
         return json(await espaceAction({ env, jetonGoogle, jetonGoogle2, envoyerTelegram }, o));
       } catch (e) {
         return json({ erreur: erreurDouce(e) }, 502);
+      }
+    }
+
+    if (url.pathname === "/pouls") {
+      // Reveil periodique de JARVIS : releve l'espace et pousse les alertes.
+      // Protege par le jeton d'application (en-tete X-Token ou ?t=).
+      try {
+        const donne = url.searchParams.get("t") || request.headers.get("X-Token") || "";
+        if (!env.APP_TOKEN || donne !== env.APP_TOKEN) return json({ erreur: "jeton invalide" }, 401);
+        await espacePreparer({ env });
+        return json(await poulsEspace({ env, jetonGoogle, jetonGoogle2, envoyerTelegram }));
+      } catch (e) {
+        return json({ erreur: String((e && e.message) || e) }, 502);
       }
     }
 

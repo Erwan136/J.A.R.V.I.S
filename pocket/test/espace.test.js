@@ -1,0 +1,132 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { espaceAction, poulsEspace } from "../espace_serveur.js";
+
+/* Petit D1 de bureau : SQLite en memoire, meme surface que Cloudflare D1. */
+class Stmt {
+  constructor(db, sql) { this.db = db; this.sql = sql; this.args = []; }
+  bind(...a) { this.args = a; return this; }
+  async all() { return { results: this.db.prepare(this.sql).all(...this.args) }; }
+  async first() { return this.db.prepare(this.sql).get(...this.args); }
+  async run() {
+    const r = this.db.prepare(this.sql).run(...this.args);
+    return { meta: { last_row_id: Number(r.lastInsertRowid), changes: Number(r.changes) } };
+  }
+}
+class D1 {
+  constructor() { this.db = new DatabaseSync(":memory:"); }
+  prepare(sql) { return new Stmt(this.db, sql); }
+  async batch(liste) {
+    const out = [];
+    for (const s of liste) out.push(await s.run());
+    return out;
+  }
+}
+
+const PARTAGE = { env: { DB: new D1() }, jetonGoogle: async () => null, jetonGoogle2: async () => null };
+const TABLES = ["espace_taches", "espace_projets", "espace_dossiers", "espace_notes",
+  "espace_fichiers", "espace_objectifs", "espace_jalons", "espace_journal", "espace_alertes"];
+
+/* espacePreparer ne cree les tables qu'une fois par isolation : on partage donc
+   une seule base et on la vide entre les tests. */
+async function propre() {
+  await espaceAction(PARTAGE, { action: "etat" });
+  for (const t of TABLES) PARTAGE.env.DB.db.exec("DELETE FROM " + t);
+  await espaceAction(PARTAGE, { action: "etat" });
+  return PARTAGE;
+}
+
+function jourDans(n) {
+  const d = new Date(Date.now() + n * 86400000);
+  return new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" }).format(d);
+}
+
+test("une tache creee peut etre annulee depuis le journal", async () => {
+  const c = await propre();
+  const t = await espaceAction(c, { action: "tache", op: "creer", titre: "ranger le bureau", jour: "" });
+  assert.ok(t.id, "la tache recoit un identifiant");
+
+  const j = await espaceAction(c, { action: "journal" });
+  const ligne = j.journal[0];
+  assert.match(ligne.resume, /ranger le bureau/);
+  assert.equal(ligne.annulable, true);
+
+  await espaceAction(c, { action: "annuler", id: ligne.id });
+  const apres = await espaceAction(c, { action: "etat" });
+  assert.equal(apres.taches.filter((x) => x.titre === "ranger le bureau").length, 0);
+});
+
+test("une suppression annulee remet la tache exactement comme avant", async () => {
+  const c = await propre();
+  const t = await espaceAction(c, { action: "tache", op: "creer", titre: "appeler le dentiste", jour: "2026-12-03", priorite: 1 });
+  await espaceAction(c, { action: "tache", op: "suppr", id: t.id });
+  let etat = await espaceAction(c, { action: "etat" });
+  assert.equal(etat.taches.length, 0);
+
+  const j = await espaceAction(c, { action: "journal" });
+  const suppr = j.journal.find((x) => /supprim/.test(x.resume));
+  assert.ok(suppr, "la suppression est journalisee");
+  await espaceAction(c, { action: "annuler", id: suppr.id });
+
+  etat = await espaceAction(c, { action: "etat" });
+  const retrouvee = etat.taches.find((x) => x.id === t.id);
+  assert.ok(retrouvee, "la tache est revenue");
+  assert.equal(retrouvee.titre, "appeler le dentiste");
+  assert.equal(retrouvee.jour, "2026-12-03");
+  assert.equal(Number(retrouvee.priorite), 1);
+});
+
+test("objectif, jalons et progression", async () => {
+  const c = await propre();
+  const o = await espaceAction(c, {
+    action: "objectif", op: "creer", titre: "Payer le velo", cible: "500 EUR",
+    echeance: "2026-12-31", jalons: ["Ouvrir le livret", "Vendre le vieux"],
+  });
+  assert.ok(o.id);
+  let l = await espaceAction(c, { action: "objectifs" });
+  assert.equal(l.objectifs.length, 1);
+  assert.equal(l.jalons.length, 2);
+
+  const jalon = l.jalons[0];
+  await espaceAction(c, { action: "jalon", op: "fait", id: jalon.id, fait: 1 });
+  l = await espaceAction(c, { action: "objectifs" });
+  assert.equal(l.jalons.filter((j) => Number(j.fait)).length, 1);
+
+  await espaceAction(c, { action: "jalon", op: "creer", objectif_id: o.id, titre: "Economiser 20 EUR par mois" });
+  l = await espaceAction(c, { action: "objectifs" });
+  assert.equal(l.jalons.length, 3);
+
+  await espaceAction(c, { action: "objectif", op: "suppr", id: o.id });
+  l = await espaceAction(c, { action: "objectifs" });
+  assert.equal(l.objectifs.length, 0);
+  assert.equal(l.jalons.length, 0, "les jalons partent avec l'objectif");
+});
+
+test("le pouls signale le retard une seule fois par jour", async () => {
+  const c = await propre();
+  const t = await espaceAction(c, { action: "tache", op: "creer", titre: "rendre le dossier", jour: "2026-01-05" });
+  assert.ok(t.id);
+
+  const premier = await poulsEspace(c);
+  assert.ok(premier.nouvelles.length >= 1, "au moins une alerte");
+  assert.match(premier.nouvelles.join(" "), /retard/);
+
+  const second = await poulsEspace(c);
+  assert.equal(second.nouvelles.length, 0, "pas de doublon le meme jour");
+
+  const vues = await espaceAction(c, { action: "alertes", op: "vu" });
+  assert.equal(vues.ok, true);
+  const reste = await espaceAction(c, { action: "alertes" });
+  assert.equal(reste.alertes.length, 0);
+});
+
+test("un projet dort et le pouls le dit", async () => {
+  const c = await propre();
+  const p = await espaceAction(c, { action: "projet", op: "creer", titre: "Demenagement" });
+  await c.env.DB.prepare("UPDATE espace_projets SET maj = ? WHERE id = ?").bind(jourDans(-30), p.id).run();
+
+  const r = await poulsEspace(c);
+  assert.match(r.nouvelles.join(" "), /Demenagement/);
+  assert.match(r.nouvelles.join(" "), /n'a pas bougé/);
+});

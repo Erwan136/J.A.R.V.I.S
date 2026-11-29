@@ -13,6 +13,7 @@
     ouvert: false, charge: false, chargement: false,
     vue: "aujourdhui", vuePrecedente: "aujourdhui", derniereVue: "",
     data: { today: "", projets: [], taches: [], dossiers: [], notes: [], fichiers: [] },
+    objectifs: [], jalons: [], alertes: [], journal: [],
     semaine: lundiDe(new Date()), ecole: null, agenda: [], agendaCle: "", agendaCharge: false, agendaErreurs: [], agendaComptes: {},
     filtre: "jour", projet: null, dossier: null, requete: "", haut: true,
     vus: new Set(), envoi: 0,
@@ -144,6 +145,9 @@
   function projetDe(id) { return projets().find((p) => Number(p.id) === Number(id)) || null; }
   function dossierDe(id) { return dossiers().find((d) => Number(d.id) === Number(id)) || null; }
   function noteDe(id) { return notes().find((n) => Number(n.id) === Number(id)) || null; }
+  function objectifDe(id) { return S.objectifs.find((o) => Number(o.id) === Number(id)) || null; }
+  function jalonDe(id) { return S.jalons.find((j) => Number(j.id) === Number(id)) || null; }
+  function jalonsDe(id) { return S.jalons.filter((j) => Number(j.objectif_id) === Number(id)); }
   function progression(p) {
     const etapes = taches().filter((t) => Number(t.projet_id) === Number(p.id));
     const faites = etapes.filter((t) => t.fait).length;
@@ -179,8 +183,17 @@
   async function charger(silencieux) {
     if (!silencieux) { S.chargement = true; rendre(); }
     try {
-      const d = await api("etat");
+      const [d, ob, al, jo] = await Promise.all([
+        api("etat"),
+        api("objectifs").catch(() => ({ objectifs: [], jalons: [] })),
+        api("alertes").catch(() => ({ alertes: [] })),
+        api("journal").catch(() => ({ journal: [] })),
+      ]);
       S.data = Object.assign({ today: "", projets: [], taches: [], dossiers: [], notes: [], fichiers: [] }, d);
+      S.objectifs = ob.objectifs || [];
+      S.jalons = ob.jalons || [];
+      S.alertes = al.alertes || [];
+      S.journal = jo.journal || [];
       S.charge = true;
     } catch (err) {
       dire("Espace indisponible : " + err.message, 5000);
@@ -264,6 +277,7 @@
     cpt("esp-cpt-taches", enCours.length);
     cpt("esp-cpt-projets", projetsActifs.length);
     cpt("esp-cpt-dossiers", dossiers().filter((d) => d.parent_id == null).length);
+    cpt("esp-cpt-objectifs", S.objectifs.filter((o) => o.statut !== "termine").length);
 
     const titre = titreVue();
     const sous = sousTitreVue();
@@ -287,6 +301,7 @@
     else if (S.vue === "taches") vue.innerHTML = vueTaches();
     else if (S.vue === "projets") vue.innerHTML = S.projet ? vueProjetDetail() : vueProjets();
     else if (S.vue === "dossiers") vue.innerHTML = vueDossiers();
+    else if (S.vue === "objectifs") vue.innerHTML = vueObjectifs();
     else if (S.vue === "reglages") vue.innerHTML = vueReglages();
     else if (S.vue === "recherche") vue.innerHTML = vueRecherche();
     else vue.innerHTML = vueAujourdhui();
@@ -299,6 +314,7 @@
     if (S.vue === "taches") return "Tâches";
     if (S.vue === "projets") return S.projet && projetDe(S.projet) ? projetDe(S.projet).titre : "Projets";
     if (S.vue === "dossiers") return S.dossier && dossierDe(S.dossier) ? dossierDe(S.dossier).nom : "Dossiers";
+    if (S.vue === "objectifs") return "Objectifs";
     if (S.vue === "reglages") return "Réglages";
     if (S.vue === "recherche") return "Recherche";
     return "Espace";
@@ -313,6 +329,7 @@
     if (S.vue === "taches") return taches().filter((t) => !t.fait).length + " tâche(s) ouverte(s)";
     if (S.vue === "projets") return projets().filter((p) => p.statut !== "termine").length + " projet(s) en cours";
     if (S.vue === "dossiers") return "notes, fichiers et sous-dossiers";
+    if (S.vue === "objectifs") return S.objectifs.filter((o) => o.statut !== "termine").length + " objectif(s) en cours — les tâches sont des moyens";
     if (S.vue === "reglages") return "sauvegarde, rappels et connexions";
     if (S.vue === "recherche") return S.requete ? "pour « " + S.requete + " »" : "tape au moins deux lettres";
     return "";
@@ -346,6 +363,39 @@
     const t = ouvertes.slice().sort((a, b) => rang(a) - rang(b) || (Number(b.priorite) || 0) - (Number(a.priorite) || 0))[0];
     return '<section class="esp-carte"><div class="esp-carte-tete"><h2>Prochaine action</h2><span class="esp-sous-total">la plus urgente</span></div>'
       + '<div class="esp-liste">' + tacheHtml(t, { montrerJour: true }) + "</div></section>";
+  }
+
+  function carteAlertes() {
+    if (!S.alertes.length) return "";
+    return '<section class="esp-carte" style="border-color:#f0d9b5"><div class="esp-carte-tete"><h2>JARVIS t\'a prévenu</h2><button class="esp-bouton petit" type="button" data-action="alertes-vu">Tout vu</button></div>'
+      + '<div class="esp-liste">' + S.alertes.map((a) => '<div class="esp-alerte"><span>•</span><div>' + e(a.texte) + "</div></div>").join("") + "</div></section>";
+  }
+
+  function objectifLigne(o) {
+    const js = jalonsDe(o.id);
+    const faites = js.filter((j) => Number(j.fait)).length;
+    const pct = js.length ? Math.round((faites / js.length) * 100) : 0;
+    return '<section class="esp-carte"><div class="esp-carte-tete"><h2>' + e(o.titre) + "</h2>"
+      + '<span class="esp-sous-total">' + (o.echeance ? "échéance " + e(o.echeance) : "sans date") + "</span>"
+      + '<button class="esp-mini-icone" type="button" data-action="objectif-editer" data-id="' + attr(o.id) + '" title="modifier">✎</button>'
+      + '<button class="esp-mini-icone" type="button" data-action="objectif-suppr" data-id="' + attr(o.id) + '" title="supprimer">✕</button></div>'
+      + (o.cible ? '<div class="esp-sous-total" style="margin:-6px 0 10px">' + e(o.cible) + "</div>" : "")
+      + '<div class="esp-jauge" style="height:6px"><i style="width:' + pct + '%"></i></div>'
+      + '<div class="esp-sous-total" style="margin:6px 0 10px">' + faites + " / " + js.length + " jalons · " + pct + " %</div>"
+      + '<div class="esp-liste">' + (js.length ? js.map((j) => '<button class="esp-jalon' + (Number(j.fait) ? " fait" : "") + '" type="button" data-action="jalon-fait" data-id="' + attr(j.id) + '"><span>' + (Number(j.fait) ? "✓" : "○") + "</span>" + e(j.titre) + "</button>").join("") : vide("Aucun jalon", "Découpe l'objectif en étapes vérifiables.")) + "</div>"
+      + '<div class="esp-ajout-ligne"><input id="esp-nouveau-jalon" maxlength="200" placeholder="Ajouter une étape…" autocomplete="off" /><button class="esp-bouton" type="button" data-action="jalon-ajout" data-id="' + attr(o.id) + '">Ajouter</button></div>'
+      + "</section>";
+  }
+
+  function vueObjectifs() {
+    const actifs = S.objectifs.filter((o) => o.statut !== "termine");
+    const finis = S.objectifs.filter((o) => o.statut === "termine");
+    return '<div class="esp-filtres"><span class="esp-sous-total">' + actifs.length + " objectif(s) en cours</span></div>"
+      + '<div class="esp-colonne">'
+      + (actifs.length ? actifs.map(objectifLigne).join("") : vide("Aucun objectif", "Un objectif n'est pas une tâche : c'est un résultat que tu veux atteindre. « Prêt pour le bac », « 500 € pour le vélo », « courir 10 km ». Les tâches deviennent les moyens."))
+      + '<div class="esp-carte"><button class="esp-bouton principal" type="button" data-action="nouvel-objectif">＋ Nouvel objectif</button></div>'
+      + (finis.length ? '<section class="esp-carte"><div class="esp-carte-tete"><h2>Atteints</h2><span class="esp-sous-total">' + finis.length + '</span></div><div class="esp-liste">' + finis.map(objectifLigne).join("") + "</div></section>" : "")
+      + "</div>";
   }
 
   function carteEcole() {
@@ -400,6 +450,7 @@
       + "</section>"
       + "</div>"
       + '<div class="esp-colonne">'
+      + carteAlertes()
       + '<section class="esp-carte">'
       + '<div class="esp-carte-tete"><h2>Agenda</h2><span class="esp-sous-total">' + (S.agendaCharge ? "…" : evs.length + " événement(s)") + "</span></div>"
       + (evs.length ? '<div class="esp-agenda-liste">' + evs.map((ev) => agendaLigne(ev)).join("") + "</div>" : vide("Agenda libre", "Aucun événement aujourd'hui sur les deux agendas."))
@@ -611,6 +662,8 @@
       + '<div class="esp-reglage-ligne"><div class="esp-r-txt"><b>Importer une sauvegarde</b><small>Remplace le contenu actuel. Les fichiers restent dans Drive.</small></div><button class="esp-bouton" type="button" data-action="import">Importer</button></div>'
       + '<input type="file" id="esp-import-input" accept="application/json,.json" hidden />'
       + "</section>"
+      + '<section class="esp-carte"><div class="esp-carte-tete"><h2>Ce que JARVIS a fait</h2><span class="esp-sous-total">annulable</span></div>'
+      + '<div class="esp-liste">' + (S.journal.length ? S.journal.slice(0, 12).map((j) => '<div class="esp-resultat"><span class="esp-r-ico">' + (Number(j.annule) ? "↺" : "•") + "</span><span><b>" + e(j.resume) + "</b><small>" + e(String(j.quand || "").slice(0, 16).replace("T", " ")) + '</small></span>' + (j.annulable ? '<button class="esp-bouton petit" type="button" data-action="annuler-action" data-id="' + attr(j.id) + '">Annuler</button>' : "") + "</div>").join("") : vide("Rien encore", "Chaque création, modification ou suppression apparaîtra ici, avec la possibilité de l'annuler.")) + "</div></section>"
       + '<section class="esp-carte"><div class="esp-carte-tete"><h2>Rappels</h2></div>'
       + '<div class="esp-reglage-ligne"><div class="esp-r-txt"><b>Notifications du navigateur</b><small>' + e(notifTexte) + ". Telegram reçoit aussi les rappels quand il est configuré.</small></div><button class=\"esp-bouton\" type=\"button\" data-action=\"notif\">Activer</button></div>"
       + '<div class="esp-reglage-ligne"><div class="esp-r-txt"><b>Fonctionnement</b><small>Un rappel est envoyé à l\'heure prévue quand JARVIS est ouvert, et sur Telegram dès qu\'il est configuré.</small></div></div>'
@@ -878,6 +931,38 @@
     { id: "voyage", nom: "Voyage", titre: "Voyage : ", description: "",
       taches: ["Choisir les dates", "Réserver le transport", "Réserver le logement", "Préparer les documents"] },
   ];
+
+  function ouvrirObjectif(o) {
+    const existe = !!(o && o.id);
+    const x = o || { titre: "", cible: "", echeance: "", statut: "actif" };
+    ouvrirModale('<form id="esp-form-objectif">'
+      + '<div class="esp-modale-tete"><h2>' + (existe ? "Modifier l\'objectif" : "Nouvel objectif") + '</h2><button type="button" class="esp-mini-icone" data-fermer>✕</button></div>'
+      + '<div class="esp-champ"><label>Objectif</label><input id="eo-titre" maxlength="160" value="' + attr(x.titre) + '" required placeholder="Ex. être prêt pour le bac" /></div>'
+      + '<div class="esp-champ"><label>Pourquoi / cible</label><input id="eo-cible" maxlength="300" value="' + attr(x.cible) + '" placeholder="Ex. 14 de moyenne, 500 €, 10 km" /></div>'
+      + '<div class="esp-rangee"><div class="esp-champ"><label>Échéance</label><input type="date" id="eo-echeance" value="' + attr(x.echeance) + '" /></div>'
+      + '<div class="esp-champ"><label>Statut</label><select id="eo-statut"><option value="actif"' + (x.statut !== "termine" ? " selected" : "") + '>En cours</option><option value="termine"' + (x.statut === "termine" ? " selected" : "") + '>Atteint</option></select></div></div>'
+      + (existe ? "" : '<div class="esp-champ"><label>Premières étapes</label><textarea id="eo-jalons" placeholder="Une étape par ligne"></textarea></div>')
+      + '<div class="esp-modale-pied"><button class="esp-bouton principal" type="submit">Enregistrer</button><button class="esp-bouton" type="button" data-fermer>Annuler</button></div></form>');
+    const f = $("esp-form-objectif");
+    if (!f) return;
+    f.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const titre = ($("eo-titre").value || "").trim();
+      if (!titre) { dire("Il manque l'objectif."); return; }
+      const jalons = existe ? [] : String($("eo-jalons").value || "").split("\n").map((t) => t.trim()).filter(Boolean);
+      try {
+        await api("objectif", {
+          op: existe ? "maj" : "creer", id: existe ? x.id : undefined,
+          titre, cible: $("eo-cible").value, echeance: $("eo-echeance").value,
+          statut: $("eo-statut").value, jalons,
+        });
+        fermerModale();
+        dire(existe ? "Objectif modifié." : "Objectif créé.");
+        S.haut = true;
+        await charger(true);
+      } catch (err) { dire("Enregistrement impossible : " + err.message); }
+    });
+  }
 
   function ouvrirProjet(p) {
     const existe = !!(p && p.id);
@@ -1186,6 +1271,32 @@
         ouvrirTache(null, S.data.today || aujourdhui());
       } else if (a === "filtre-taches") {
         S.filtre = b.dataset.filtre || "jour"; S.haut = true; rendre();
+      } else if (a === "nouvel-objectif") {
+        ouvrirObjectif(null);
+      } else if (a === "objectif-editer") {
+        const o = objectifDe(id); if (o) ouvrirObjectif(o);
+      } else if (a === "objectif-suppr") {
+        if (!window.confirm("Supprimer cet objectif et ses jalons ? Les tâches liées restent.")) return;
+        try { await api("objectif", { op: "suppr", id }); dire("Objectif supprimé."); await charger(true); }
+        catch (err) { dire("Suppression impossible : " + err.message); }
+      } else if (a === "jalon-fait") {
+        const j = jalonDe(id);
+        if (!j) return;
+        try { await api("jalon", { op: "fait", id, fait: Number(j.fait) ? 0 : 1 }); await charger(true); }
+        catch (err) { dire("Impossible : " + err.message); }
+      } else if (a === "jalon-ajout") {
+        const inp = $("esp-nouveau-jalon");
+        const titre = inp ? String(inp.value || "").trim() : "";
+        if (!titre) return;
+        try { await api("jalon", { op: "creer", objectif_id: id, titre }); if (inp) inp.value = ""; await charger(true); }
+        catch (err) { dire("Ajout impossible : " + err.message); }
+      } else if (a === "alertes-vu") {
+        try { await api("alertes", { op: "vu" }); S.alertes = []; rendre(); }
+        catch (err) { dire("Impossible : " + err.message); }
+      } else if (a === "annuler-action") {
+        if (!window.confirm("Annuler cette action ?")) return;
+        try { await api("annuler", { id }); dire("Action annulée."); await charger(true); }
+        catch (err) { dire("Annulation impossible : " + err.message); }
       } else if (a === "nouveau-projet") {
         ouvrirProjet(null);
       } else if (a === "projet-ouvrir") {
@@ -1375,6 +1486,7 @@
     + '<button type="button" data-vue="taches"><span class="esp-ico">✓</span>Tâches<span class="esp-compte" id="esp-cpt-taches"></span></button>'
     + '<button type="button" data-vue="projets"><span class="esp-ico">◇</span>Projets<span class="esp-compte" id="esp-cpt-projets"></span></button>'
     + '<button type="button" data-vue="dossiers"><span class="esp-ico">▤</span>Dossiers<span class="esp-compte" id="esp-cpt-dossiers"></span></button>'
+    + '<button type="button" data-vue="objectifs"><span class="esp-ico">◎</span>Objectifs<span class="esp-compte" id="esp-cpt-objectifs"></span></button>'
     + '<button type="button" data-vue="reglages"><span class="esp-ico">⚙</span>Réglages</button>'
     + "</nav>"
     + '<div class="esp-side-pied"><div class="esp-aide"><b>Dis-le à JARVIS.</b><br />« ajoute une tâche demain »<br />« range ça dans le dossier achat »<br />« crée un projet déménagement »</div></div>'

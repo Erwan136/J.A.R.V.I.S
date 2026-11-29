@@ -75,6 +75,20 @@ export const ESPACE_OUTILS = [
     },
   },
   {
+    name: "espace_objectif",
+    description: "Cree un objectif de fond dans l'ESPACE (un resultat a atteindre, pas une tache) avec ses jalons. A utiliser quand Monsieur parle d'un but : reussir le bac, economiser une somme, courir une distance.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        titre: { type: "STRING", description: "Le resultat vise, ex. etre pret pour le bac" },
+        cible: { type: "STRING", description: "Le niveau ou la mesure, ex. 14 de moyenne" },
+        echeance: { type: "STRING", description: "Date YYYY-MM-DD, optionnelle" },
+        jalons: { type: "ARRAY", items: { type: "STRING" }, description: "Etapes verifiables" },
+      },
+      required: ["titre"],
+    },
+  },
+  {
     name: "espace_lister",
     description: "Liste le contenu de l'ESPACE personnel : taches du jour, projets et dossiers.",
     parameters: {
@@ -156,6 +170,12 @@ export async function espacePreparer(ctx) {
     ctx.env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_esp_dossiers_parent ON espace_dossiers(parent_id)"),
     ctx.env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_esp_notes_dossier ON espace_notes(dossier_id)"),
     ctx.env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_esp_fichiers_dossier ON espace_fichiers(dossier_id)"),
+    ctx.env.DB.prepare("CREATE TABLE IF NOT EXISTS espace_objectifs (id INTEGER PRIMARY KEY AUTOINCREMENT, titre TEXT NOT NULL, cible TEXT DEFAULT '', echeance TEXT DEFAULT '', statut TEXT DEFAULT 'actif', cree TEXT, maj TEXT)"),
+    ctx.env.DB.prepare("CREATE TABLE IF NOT EXISTS espace_jalons (id INTEGER PRIMARY KEY AUTOINCREMENT, objectif_id INTEGER, titre TEXT NOT NULL, fait INTEGER DEFAULT 0, cree TEXT)"),
+    ctx.env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_esp_jalons_obj ON espace_jalons(objectif_id)"),
+    ctx.env.DB.prepare("CREATE TABLE IF NOT EXISTS espace_journal (id INTEGER PRIMARY KEY AUTOINCREMENT, quand TEXT, type TEXT, resume TEXT, inverse TEXT, annule INTEGER DEFAULT 0)"),
+    ctx.env.DB.prepare("CREATE TABLE IF NOT EXISTS espace_alertes (id INTEGER PRIMARY KEY AUTOINCREMENT, jour TEXT, cle TEXT, texte TEXT, fait INTEGER DEFAULT 0, cree TEXT)"),
+    ctx.env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_esp_alertes_jour ON espace_alertes(jour, cle)"),
   ]);
   pret = true;
 }
@@ -688,6 +708,13 @@ async function outilProjet(ctx, a) {
   return "Projet cree : " + texte(a.titre, 160) + " (dossier et suivi ouverts dans l'espace).";
 }
 
+async function outilObjectif(ctx, a) {
+  const r = await objectifAction(ctx, {
+    op: "creer", titre: a.titre, cible: a.cible, echeance: a.echeance, jalons: a.jalons,
+  });
+  return "Objectif cree : " + texte(a.titre, 160) + " (suivi et jalons dans l'espace).";
+}
+
 async function outilLister(ctx, a) {
   const quoi = texte(a.quoi, 20) || "tout";
   const today = jourParis();
@@ -729,6 +756,7 @@ export async function espaceExecuter(ctx, nom, args) {
     if (nom === "espace_projet") return await outilProjet(ctx, a);
     if (nom === "espace_lister") return await outilLister(ctx, a);
     if (nom === "espace_dossier") return await outilDossier(ctx, a);
+    if (nom === "espace_objectif") return await outilObjectif(ctx, a);
     return "outil espace inconnu : " + nom;
   } catch (e) {
     return "erreur espace : " + String((e && e.message) || e);
@@ -751,8 +779,230 @@ async function sauvegardeAction(ctx) {
   };
 }
 
-export async function espaceAction(ctx, o) {
+
+/* ---------- objectifs ---------- */
+async function objectifAction(ctx, o) {
+  const op = texte(o.op, 20) || "creer";
+  const id = Number(o.id) || 0;
+  if (op === "creer") {
+    const titre = texte(o.titre, 160);
+    if (!titre) throw new Error("titre vide");
+    const now = maintenant();
+    const r = await dbExec(ctx,
+      "INSERT INTO espace_objectifs (titre, cible, echeance, statut, cree, maj) VALUES (?,?,?,?,?,?)",
+      [titre, texte(o.cible, 300), texte(o.echeance, 40), texte(o.statut, 20) || "actif", now, now]);
+    if (Array.isArray(o.jalons)) {
+      for (const j of o.jalons.slice(0, 20)) {
+        const t = texte(j, 200);
+        if (t) await dbExec(ctx, "INSERT INTO espace_jalons (objectif_id, titre, fait, cree) VALUES (?,?,0,?)", [r.meta.last_row_id, t, now]);
+      }
+    }
+    return { ok: true, id: r.meta.last_row_id };
+  }
+  if (!id) throw new Error("objectif inconnu");
+  if (op === "maj") {
+    const champs = []; const vals = [];
+    for (const k of ["titre", "cible", "echeance", "statut"]) {
+      if (k in o) { champs.push(k + " = ?"); vals.push(texte(o[k], 300)); }
+    }
+    if (champs.length) {
+      vals.push(maintenant(), id);
+      await dbExec(ctx, "UPDATE espace_objectifs SET " + champs.join(", ") + ", maj = ? WHERE id = ?", vals);
+    }
+    return { ok: true, id };
+  }
+  if (op === "suppr") {
+    await dbExec(ctx, "DELETE FROM espace_jalons WHERE objectif_id = ?", [id]);
+    await dbExec(ctx, "DELETE FROM espace_objectifs WHERE id = ?", [id]);
+    return { ok: true, id };
+  }
+  throw new Error("operation objectif inconnue");
+}
+
+async function jalonAction(ctx, o) {
+  const op = texte(o.op, 20) || "creer";
+  const id = Number(o.id) || 0;
+  if (op === "creer") {
+    const titre = texte(o.titre, 200);
+    const obj = Number(o.objectif_id) || 0;
+    if (!titre || !obj) throw new Error("jalon incomplet");
+    const r = await dbExec(ctx, "INSERT INTO espace_jalons (objectif_id, titre, fait, cree) VALUES (?,?,0,?)", [obj, titre, maintenant()]);
+    return { ok: true, id: r.meta.last_row_id };
+  }
+  if (!id) throw new Error("jalon inconnu");
+  if (op === "fait") {
+    await dbExec(ctx, "UPDATE espace_jalons SET fait = ? WHERE id = ?", [o.fait ? 1 : 0, id]);
+    return { ok: true, id };
+  }
+  if (op === "suppr") {
+    await dbExec(ctx, "DELETE FROM espace_jalons WHERE id = ?", [id]);
+    return { ok: true, id };
+  }
+  throw new Error("operation jalon inconnue");
+}
+
+async function objectifsLire(ctx) {
+  const [objectifs, jalons] = await Promise.all([
+    dbTous(ctx, "SELECT * FROM espace_objectifs ORDER BY statut = 'termine' ASC, echeance = '' ASC, echeance ASC, id DESC LIMIT 200"),
+    dbTous(ctx, "SELECT * FROM espace_jalons ORDER BY id ASC LIMIT 2000"),
+  ]);
+  return { ok: true, objectifs, jalons };
+}
+
+/* ---------- journal des actions ---------- */
+const JOURNAL_COLONNES = {
+  espace_taches: ["id", "titre", "notes", "jour", "projet_id", "echeance", "priorite", "fait", "reporte", "rappel", "rappel_envoye", "cree", "maj"],
+  espace_projets: ["id", "titre", "description", "statut", "echeance", "cree", "maj"],
+  espace_notes: ["id", "dossier_id", "titre", "contenu", "cree", "maj"],
+  espace_dossiers: ["id", "nom", "parent_id", "projet_id", "drive_id", "cree", "maj"],
+  espace_objectifs: ["id", "titre", "cible", "echeance", "statut", "cree", "maj"],
+  espace_jalons: ["id", "objectif_id", "titre", "fait", "cree"],
+};
+const JOURNAL_NOMS = { tache: "une tâche", projet: "un projet", note: "une note", dossier: "un dossier", objectif: "un objectif", jalon: "un jalon" };
+
+function tableJournal(action) {
+  return {
+    tache: "espace_taches", projet: "espace_projets", note: "espace_notes",
+    dossier: "espace_dossiers", objectif: "espace_objectifs", jalon: "espace_jalons",
+  }[action] || "";
+}
+
+async function instantane(ctx, action, o) {
+  const table = tableJournal(action);
+  const op = texte(o.op, 20) || "";
+  if (!table || !(op === "maj" || op === "suppr" || op === "fait")) return null;
+  const id = Number(o.id) || 0;
+  if (!id) return null;
+  return await dbUn(ctx, "SELECT * FROM " + table + " WHERE id = ?", [id]);
+}
+
+async function journaliser(ctx, action, o, res, avant) {
+  if (!ctx.env.DB) return;
+  const table = tableJournal(action);
+  const op = texte(o.op, 20) || "";
+  if (!table || !(op === "creer" || op === "maj" || op === "suppr" || op === "fait")) return;
+  let inverse = null;
+  let resume = "";
+  const nom = JOURNAL_NOMS[action] || "un élément";
+  if (op === "creer") {
+    const id = Number(res && res.id) || 0;
+    if (!id) return;
+    inverse = { faire: "effacer", table, id };
+    resume = "a créé " + nom + " « " + texte(o.titre || o.nom, 90) + " »";
+  } else if (avant && avant.id) {
+    inverse = { faire: "restaurer", table, ligne: avant };
+    resume = (op === "suppr" ? "a supprimé " : op === "fait" ? "a coché " : "a modifié ") + nom
+      + " « " + texte(avant.titre || avant.nom, 90) + " »";
+  }
+  if (!resume) return;
+  await dbExec(ctx, "INSERT INTO espace_journal (quand, type, resume, inverse, annule) VALUES (?,?,?,?,0)",
+    [maintenant(), action, resume, inverse ? JSON.stringify(inverse) : ""]);
+}
+
+async function journalLire(ctx) {
+  const lignes = await dbTous(ctx, "SELECT * FROM espace_journal ORDER BY id DESC LIMIT 40");
+  return { ok: true, journal: lignes.map((j) => ({ id: j.id, quand: j.quand, resume: j.resume, annule: j.annule, annulable: Boolean(j.inverse) && !j.annule })) };
+}
+
+async function annulerAction(ctx, o) {
+  const id = Number(o.id) || 0;
+  if (!id) throw new Error("action inconnue");
+  const j = await dbUn(ctx, "SELECT * FROM espace_journal WHERE id = ?", [id]);
+  if (!j) throw new Error("action introuvable");
+  if (j.annule) throw new Error("déjà annulée");
+  let inv = null;
+  try { inv = JSON.parse(j.inverse || "null"); } catch (e) { inv = null; }
+  if (!inv || !inv.faire) throw new Error("cette action ne peut pas être annulée");
+  if (inv.faire === "effacer") {
+    await dbExec(ctx, "DELETE FROM " + inv.table + " WHERE id = ?", [Number(inv.id) || 0]);
+  } else if (inv.faire === "restaurer") {
+    const colonnes = JOURNAL_COLONNES[inv.table];
+    if (!colonnes) throw new Error("table inconnue");
+    const vals = colonnes.map((c) => (inv.ligne[c] === undefined ? null : inv.ligne[c]));
+    await dbExec(ctx, "INSERT OR REPLACE INTO " + inv.table + " (" + colonnes.join(",") + ") VALUES ("
+      + colonnes.map(() => "?").join(",") + ")", vals);
+  } else {
+    throw new Error("annulation non gérée");
+  }
+  await dbExec(ctx, "UPDATE espace_journal SET annule = 1 WHERE id = ?", [id]);
+  await dbExec(ctx, "INSERT INTO espace_journal (quand, type, resume, inverse, annule) VALUES (?,?,?,?,1)",
+    [maintenant(), "annulation", "a annulé : " + texte(j.resume, 110), ""]);
+  return { ok: true, id };
+}
+
+/* ---------- alertes et pouls ---------- */
+async function alertesAction(ctx, o) {
+  if (texte(o.op, 20) === "vu") {
+    await dbExec(ctx, "UPDATE espace_alertes SET fait = 1 WHERE fait = 0", []);
+    return { ok: true };
+  }
+  const lignes = await dbTous(ctx, "SELECT id, jour, texte, cree FROM espace_alertes WHERE fait = 0 ORDER BY id DESC LIMIT 12");
+  return { ok: true, alertes: lignes };
+}
+
+async function ajouterAlerte(ctx, jour, cle, message) {
+  const deja = await dbUn(ctx, "SELECT id FROM espace_alertes WHERE jour = ? AND cle = ?", [jour, cle]);
+  if (deja) return null;
+  await dbExec(ctx, "INSERT INTO espace_alertes (jour, cle, texte, fait, cree) VALUES (?,?,?,0,?)",
+    [jour, cle, message, maintenant()]);
+  return message;
+}
+
+export async function poulsEspace(ctx) {
   await espacePreparer(ctx);
+  const today = jourParis();
+  const dans = (n) => jourParis(new Date(Date.now() + n * 86400000));
+  const taches = await dbTous(ctx, "SELECT * FROM espace_taches WHERE fait = 0 ORDER BY jour ASC LIMIT 3000");
+  const projets = await dbTous(ctx, "SELECT * FROM espace_projets LIMIT 500");
+  const objectifs = await dbTous(ctx, "SELECT * FROM espace_objectifs WHERE statut <> 'termine' LIMIT 200");
+  const jalons = await dbTous(ctx, "SELECT objectif_id, COUNT(*) AS n, SUM(fait) AS f FROM espace_jalons GROUP BY objectif_id");
+  const progres = {};
+  for (const j of jalons) progres[j.objectif_id] = { n: Number(j.n) || 0, f: Number(j.f) || 0 };
+
+  const messages = [];
+  const retard = taches.filter((t) => t.jour && t.jour < today);
+  if (retard.length) {
+    messages.push(["retard", retard.length + " tâche" + (retard.length > 1 ? "s" : "") + " en retard"
+      + (taches[0] ? " — la plus ancienne : « " + texte(taches[0].titre, 60) + " »" : "")]);
+  }
+  for (const p of projets) {
+    if (p.statut === "termine") continue;
+    const maj = String(p.maj || p.cree || "").slice(0, 10);
+    if (maj && maj <= dans(-10)) {
+      const n = taches.filter((t) => Number(t.projet_id) === Number(p.id)).length;
+      messages.push(["projet-" + p.id, "« " + texte(p.titre, 50) + " » n'a pas bougé depuis "
+        + Math.max(10, Math.round((Date.parse(today) - Date.parse(maj)) / 86400000)) + " jours"
+        + (n ? " (" + n + " étape" + (n > 1 ? "s" : "") + " ouverte" + (n > 1 ? "s" : "") + ")" : "")]);
+    }
+    if (p.echeance && p.echeance >= today && p.echeance <= dans(7)) {
+      messages.push(["projet-fin-" + p.id, "« " + texte(p.titre, 50) + " » arrive à échéance le " + p.echeance]);
+    }
+  }
+  for (const o of objectifs) {
+    const pr = progres[o.id] || { n: 0, f: 0 };
+    const part = pr.n ? Math.round((pr.f / pr.n) * 100) : 0;
+    if (o.echeance && o.echeance >= today && o.echeance <= dans(30) && part < 70) {
+      messages.push(["objectif-" + o.id, "objectif « " + texte(o.titre, 50) + " » : échéance le " + o.echeance
+        + ", " + part + " % réalisé"]);
+    }
+  }
+  if (retard.length === 0 && messages.length === 0) {
+    return { ok: true, nouvelles: [], message: "rien à signaler" };
+  }
+  const nouvelles = [];
+  for (const [cle, msg] of messages.slice(0, 6)) {
+    const m = await ajouterAlerte(ctx, today, cle, msg);
+    if (m) nouvelles.push(m);
+  }
+  if (nouvelles.length && ctx.envoyerTelegram) {
+    try {
+      await ctx.envoyerTelegram(ctx.env, "JARVIS — " + today + "\n\n" + nouvelles.map((m) => "• " + m).join("\n"));
+    } catch (e) { /* Telegram facultatif */ }
+  }
+  return { ok: true, nouvelles };
+}
+
+async function executerAction(ctx, o) {
   const action = texte(o.action, 40) || "etat";
   if (action === "etat") return await etat(ctx);
   if (action === "tache") return await tacheAction(ctx, o);
@@ -767,5 +1017,26 @@ export async function espaceAction(ctx, o) {
   if (action === "import") return await importer(ctx, o);
   if (action === "rappels") return await rappels(ctx);
   if (action === "google_taches") return await googleTaches(ctx);
+  if (action === "objectif") return await objectifAction(ctx, o);
+  if (action === "jalon") return await jalonAction(ctx, o);
+  if (action === "objectifs") return await objectifsLire(ctx);
+  if (action === "journal") return await journalLire(ctx);
+  if (action === "annuler") return await annulerAction(ctx, o);
+  if (action === "alertes") return await alertesAction(ctx, o);
   throw new Error("action espace inconnue : " + action);
+}
+
+export async function espaceAction(ctx, o) {
+  await espacePreparer(ctx);
+  const action = texte(o.action, 40) || "etat";
+  if (action === "etat" || action === "objectifs" || action === "journal"
+      || action === "alertes" || action === "export" || action === "import"
+      || action === "agenda" || action === "rappels" || action === "google_taches"
+      || action === "fichier" || action === "sauvegarde" || action === "annuler") {
+    return await executerAction(ctx, o);
+  }
+  const avant = await instantane(ctx, action, o);
+  const res = await executerAction(ctx, o);
+  try { await journaliser(ctx, action, o, res, avant); } catch (e) { /* le journal ne bloque jamais */ }
+  return res;
 }
