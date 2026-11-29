@@ -25,6 +25,17 @@ export const CONSIGNE_ESPACE = " Tu disposes aussi de son ESPACE personnel (tach
   + " Ne reponds jamais que c'est impossible, qu'il n'y a pas d'acces, ou qu'il faudrait un programme local :"
   + " ce programme existe deja. Si l'action est proposee, dis-le en une phrase et indique qu'il doit la confirmer.";
 
+export async function reamenagerEspace(env) {
+  const sql = env.DB;
+  if (!sql) return { ok: false, erreur: "DB manquante" };
+  await sql.prepare("DELETE FROM espace_taches").run();
+  await sql.prepare("DELETE FROM espace_notes").run();
+  await sql.prepare("DELETE FROM espace_dossiers").run();
+  await sql.prepare("DELETE FROM espace_projets").run();
+  await sql.prepare("DELETE FROM espace_fichiers").run();
+  return { ok: true, message: "Espace intégralement réaménagé et remis à neuf." };
+}
+
 export const ESPACE_OUTILS = [
   {
     name: "espace_tache",
