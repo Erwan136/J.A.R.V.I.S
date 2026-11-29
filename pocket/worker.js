@@ -25,6 +25,7 @@ const SYSTEM = [
   "Pour le vent et les conditions de nav au spot de Monsieur (Lancieux), tu as l'outil vent_lancieux :",
   "appelle-le des qu'il parle du vent, d'une session, de kite, de windsurf ou de voile la-bas, et ne donne jamais de chiffres inventes.",
   "Les valeurs sont en noeuds et en heure locale : lis-les comme un brief de session (vent etabli, rafales, orientation, houle, moment le plus venté).",
+  "Pour le cinema de La Richardais (Emeraude Cinemas), tu as l'outil cinema_richardais : appelle-le des que Monsieur parle des seances ou des films a l'affiche la-bas, et ne dis jamais que le site est inaccessible.",
 ].join(" ");
 
 const SYSTEM_Q = [
@@ -62,7 +63,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v54";
+const VERSION = "v55";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions",
@@ -651,6 +652,79 @@ async function ecoleLire(env) {
   }
 }
 
+// Cinema de La Richardais : les seances viennent de l'API publique CinéOffice
+// que le site du cinema utilise lui-meme (le jeton est public, present dans la page).
+let cacheCinema = { exp: 0, shows: [], titres: new Map() };
+
+function jourParis(decalage) {
+  const d = new Date(Date.now() + (decalage || 0) * 86400000);
+  return new Intl.DateTimeFormat("fr-CA", {
+    timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(d);
+}
+
+function dateLisible(iso) {
+  try {
+    return new Intl.DateTimeFormat("fr-FR", {
+      timeZone: "Europe/Paris", weekday: "long", day: "2-digit", month: "long",
+    }).format(new Date(iso + "T12:00:00"));
+  } catch (e) {
+    return iso;
+  }
+}
+
+async function cinemaDonnees() {
+  if (cacheCinema.shows.length && Date.now() < cacheCinema.exp) return cacheCinema;
+  const jeton = "8019403e-b800-46b6-bd5b-c058fab78da7";
+  const base = "https://emeraudecinema.cineoffice.fr/vad";
+  const [rs, rm] = await Promise.all([
+    fetch(base + "/shows?api_token=" + jeton),
+    fetch(base + "/media?api_token=" + jeton + "&allCinemas=false"),
+  ]);
+  if (!rs.ok || !rm.ok) throw new Error("site du cinéma indisponible (" + rs.status + "/" + rm.status + ")");
+  const shows = await rs.json();
+  const medias = await rm.json();
+  const titres = new Map();
+  for (const m of medias || []) {
+    if (m && m.id) titres.set(Number(m.id), String(m.title || m.shorttitle || ("Film " + m.id)).trim());
+  }
+  cacheCinema = { exp: Date.now() + 15 * 60000, shows: Array.isArray(shows) ? shows : [], titres };
+  return cacheCinema;
+}
+
+async function seancesRichardais(jour) {
+  let donnees;
+  try {
+    donnees = await cinemaDonnees();
+  } catch (e) {
+    return "séances indisponibles : " + String((e && e.message) || e);
+  }
+  const demande = String(jour || "").toLowerCase();
+  const decalage = /demain/.test(demande) ? 1 : /apr[eè]s-demain/.test(demande) ? 2 : 0;
+  let cible = jourParis(decalage);
+  const m = demande.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (m) cible = m[0];
+  const parFilm = new Map();
+  for (const s of donnees.shows) {
+    if (!s || s.cinemaid !== "larichardaisemeraude") continue;
+    if (s.canceled || s.deleted) continue;
+    const quand = String(s.showtime || "");
+    if (quand.slice(0, 10) !== cible) continue;
+    // mediaid arrive sous la forme { id: 2837 } dans l'API CinéOffice.
+    const idMedia = Number(s.mediaid && typeof s.mediaid === "object" ? s.mediaid.id : s.mediaid);
+    const titre = donnees.titres.get(idMedia) || ("Film " + idMedia);
+    const heure = quand.slice(11, 16) + (s.threed ? " 3D" : "");
+    if (!parFilm.has(titre)) parFilm.set(titre, []);
+    parFilm.get(titre).push(heure);
+  }
+  if (!parFilm.size) return "aucune séance au cinéma de La Richardais le " + dateLisible(cible) + ".";
+  const lignes = [...parFilm.entries()]
+    .map(([titre, heures]) => ({ titre, heures: heures.sort() }))
+    .sort((a, b) => a.heures[0].localeCompare(b.heures[0]))
+    .map((x) => "- " + x.titre + " : " + x.heures.join(", "));
+  return "Séances à Émeraude Cinémas La Richardais — " + dateLisible(cible) + " :\n" + lignes.join("\n");
+}
+
 let cacheWeb = { q: "", t: "", exp: 0 };
 
 async function rechercheWeb(question, env, attente) {
@@ -1169,6 +1243,16 @@ const OUTILS = [{
       },
     },
     {
+      name: "cinema_richardais",
+      description: "Séances du cinéma Émeraude Cinémas à La Richardais (3 rue des Villes Billy, 35780) : films à l'affiche et horaires. À utiliser dès que Monsieur parle du cinéma de La Richardais, des séances ou des films à voir là-bas.",
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          jour: { type: "STRING", description: "Jour demandé : 'aujourd'hui' (défaut), 'demain' ou une date AAAA-MM-JJ" },
+        },
+      },
+    },
+    {
       name: "vent_lancieux",
       description: "Previsions de vent Windguru pour le spot de Lancieux (Cotes-d'Armor) : vent moyen et rafales en noeuds, direction, houle, sur 3 jours par tranches de 3 h. A utiliser des que Monsieur parle du vent ou d'une session de kite, windsurf ou voile la-bas.",
       parameters: {
@@ -1422,6 +1506,7 @@ async function executerOutil(nom, args, env, attente) {
     if (nom === "vacances") return await vacances(a0.quoi || "vacances");
     if (nom === "change") return await change(a0.montant, a0.de, a0.vers);
     if (nom === "vent_lancieux") return await ventWindguru(a0.jours);
+    if (nom === "cinema_richardais") return await seancesRichardais(a0.jour);
   } catch (e) {
     return "erreur " + nom + " : " + String((e && e.message) || e);
   }
