@@ -619,6 +619,8 @@
       <button class="outil" id="sante-btn" type="button"><b>♥ État du système</b><span>clés, dernière dictée, mémoire et faits retenus</span></button>
       <button class="outil" id="brancher-site" type="button"><b>🌐 Brancher un site</b><span>ajouter une page à surveiller</span></button>
       <button class="outil" id="cle-appareil" type="button"><b>🔑 Clé de l'appareil</b><span>code pour relier ton PC</span></button>
+      <button class="outil" id="outil-export" type="button"><b>⤓ Conversation</b><span>télécharger l'échange en fichier Markdown</span></button>
+      <button class="outil" id="outil-ecole" type="button"><b>🏫 Synchroniser l'école</b><span>lancer le relevé depuis ton PC</span></button>
     </div>
   </div>
 </div>
@@ -2735,6 +2737,13 @@ function exporterConversation() {
 }
 
 document.getElementById("export-conv")?.addEventListener("click", exporterConversation);
+
+document.getElementById("outil-export")?.addEventListener("click", () => { exporterConversation(); });
+document.getElementById("outil-ecole")?.addEventListener("click", () => {
+  const commande = "Synchroniser-Ecole.cmd";
+  if (navigator.clipboard) navigator.clipboard.writeText(commande).catch(() => {});
+  toast("double-clique " + commande + " dans le dossier jarvis (copié)");
+});
 
 document.getElementById("relire")?.addEventListener("click", () => {
   const dernier = messages.slice().reverse().find((m) => m.qui !== "moi" && String(m.texte || "").trim());
