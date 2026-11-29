@@ -913,7 +913,12 @@ function siteConnu(cible) {
 
 export function commandeDirecte(entree) {
   const t = String(entree || "").trim().replace(/\s+/g, " ");
-  const sans = t.replace(/^(?:jarvis|buffy)[,:\s]+/i, "");
+  let sans = t;
+  for (let i = 0; i < 4; i++) {
+    const avant = sans;
+    sans = sans.replace(/^(?:ok(?:ay)?|d'accord|bon|alors|eh bien|hey|h[ée]|salut|bonjour|jarvis|buffy|c'est bon|s'?il te pla[iî]t|stp)[,.!:\s]+/i, "");
+    if (sans === avant) break;
+  }
 
   // « ouvre X » : c'est la page qui s'en charge, sans agent ni fichier.
   const m = /^(?:ouvre|ouvrir|lance|va sur|acc[eè]de [aà]|go to)\s+(.+)$/i.exec(sans);

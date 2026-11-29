@@ -183,6 +183,8 @@ test("« ouvre ecoledirecte.com » devient un ordre direct, pas un refus", () =>
   assert.equal(commandeDirecte("ouvre le site de l'école directe").args.url, "https://www.ecoledirecte.com");
   // ce que la dictee entend souvent : sans le e final, sans accent, en majuscules
   assert.equal(commandeDirecte("ouvre école direct").args.url, "https://www.ecoledirecte.com");
+  assert.equal(commandeDirecte("OK, ouvre école direct").args.url, "https://www.ecoledirecte.com");
+  assert.equal(commandeDirecte("hey jarvis, ouvre youtube").args.url, "https://www.youtube.com");
   assert.equal(commandeDirecte("OUVRE ECOLE DIRECT").args.url, "https://www.ecoledirecte.com");
   assert.equal(commandeDirecte("Ouvre École Directe.").args.url, "https://www.ecoledirecte.com");
 

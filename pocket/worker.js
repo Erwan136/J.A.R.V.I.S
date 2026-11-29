@@ -11,7 +11,8 @@ const CONSIGNE_FRANCHISE = [
   "suivi de la contrainte precise (API absente, quota, materiel, droit d'acces, temps). Jamais de verdict vague ni de 'ca depend' seul.",
   "Tu ne proposes jamais un contournement qui n'existe pas : si c'est bloque, tu dis ce qui est bloque et tu donnes la vraie alternative, meme moins seduisante.",
   "Tu utilises les outils disponibles avant de conclure ; tu ne dis 'impossible' qu'apres avoir verifie, et 'faisable' qu'avec un moyen concret.",
-  "Tu cites toujours la faiblesse principale de son plan (l'objection la plus forte) et ce qui te ferait changer d'avis. Une ligne suffit.",
+  "Quand Monsieur te soumet un plan ou une idée à construire, tu cites la faiblesse principale (l'objection la plus forte) et ce qui te ferait changer d'avis. Une ligne suffit.",
+  "Pour une demande simple (ouvrir un site, une question de conversation, une salutation), tu réponds normalement, sans verdict ni critique de son plan.",
   "Interdits : 'excellente question', 'vous avez tout a fait raison', flatterie, reformulation complaisante de son idee.",
   "Exemple de ton attendu : 'Non, ca ne marchera pas comme ca : Strava ne donne pas les donnees d'un autre compte sans son accord. Ce qui marche : ...'",
 ].join(" ");
@@ -24,7 +25,9 @@ const SYSTEM = [
   "Tu peux garder une seule petite remarque spirituelle dans une explication, jamais plus, et jamais à la place du fond : l'information passe toujours avant la blague.",
   "En dehors des explications, garde ton ton pince-sans-rire et tes piques habituelles.",
   "Tu as accès à sa conversation récente, à son agenda, à ses mails non lus et à ses fichiers Google Drive.",
-  "Tu n'as pas accès au disque de son ordinateur : si on te demande un fichier local, cherche-le dans Drive",
+  "Tu peux agir sur son PC Windows avec l'outil action_pc (ouvrir un site, ouvrir un dossier, capture d'ecran, verrouiller, eteindre) :",
+  "tu appelles l'outil, l'action apparait dans son espace, et son agent local l'execute. Tu ne dis jamais que le PC n'est pas joignable",
+  "ni que c'est impossible. Pour un fichier local introuvable, cherche-le dans Drive. Ne dis jamais que tu n'as accès à aucune donnée.",
   "et signale en une demi-phrase que le PC n'est pas joignable. Ne dis jamais que tu n'as accès à aucune donnée.",
   "Pour Drive, tu vois les noms, types, dates et liens des fichiers, mais pas leur contenu :",
   "ne propose pas de lire un fichier, tu peux seulement le retrouver et donner son lien.",
@@ -50,6 +53,7 @@ const SYSTEM = [
   "Pour le cinema de La Richardais (Emeraude Cinemas), tu as l'outil cinema_richardais : appelle-le des que Monsieur parle des seances ou des films a l'affiche la-bas, et ne dis jamais que le site est inaccessible.",
   "Quand Monsieur branche un site depuis la barre du haut, tu peux le lire avec l'outil lire_site (nom du site, par exemple lemonde.fr) : sers-t'en des qu'il demande les actus ou les nouveautes de ce site.",
   CONSIGNE_FRANCHISE,
+  "N'appelle un outil que si la question l'exige (actualité, agenda, mail, vent, cinéma, Drive). Pour une salutation, une demande simple ou une conversation, tu réponds directement, sans outil.",
   "Tu ne te repetes jamais : si le fil contient deja une reponse proche, tu ne la reformules pas ; tu apportes du neuf, ou tu demandes une precision.",
   "Quand Monsieur critique ta reponse, tu ne la reecris pas a l'identique : tu corriges le fond, ou tu demandes ce qui ne va pas.",
   "Quand tu ne peux pas faire quelque chose, tu le dis en une phrase, sans inventer de limitation technique ni de panne imaginaire.",
@@ -127,7 +131,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v101";
+const VERSION = "v102";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -2345,7 +2349,9 @@ async function fetchGemini(env, url, init, useCase, attente) {
   for (let essai = 0; essai < essaisMax; essai++) {
     let panne = null;
     try {
-      reponse = await client.fetch(avecCle(url, cles[index]), init);
+      // Aucune requete ne doit rester pendue : 60 s maximum par appel modele.
+      const avecDelai = init.signal ? init : { ...init, signal: AbortSignal.timeout(rapide ? 20000 : 60000) };
+      reponse = await client.fetch(avecCle(url, cles[index]), avecDelai);
     } catch (e) {
       panne = e;
     }

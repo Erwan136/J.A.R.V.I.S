@@ -1706,7 +1706,12 @@ function siteConnu(cible) {
    que le navigateur autorise l'ouverture : aucune fenetre, aucun fichier. */
 function lienDemande(texte) {
   const t = String(texte || "").trim().replace(/\s+/g, " ");
-  const sans = t.replace(/^(?:jarvis|buffy)[,:\s]+/i, "");
+  let sans = t;
+  for (let i = 0; i < 4; i++) {
+    const avant = sans;
+    sans = sans.replace(/^(?:ok(?:ay)?|d'accord|bon|alors|eh bien|hey|h[ée]|salut|bonjour|jarvis|buffy|c'est bon|s'?il te pla[iî]t|stp)[,.!:\s]+/i, "");
+    if (sans === avant) break;
+  }
   const m = /^(?:ouvre|ouvrir|lance|va sur|acc[eè]de [aà])\s+(.+)$/i.exec(sans);
   if (!m) return "";
   const cible = m[1].trim()
@@ -1750,12 +1755,17 @@ async function reponseFlux(texte, image, t0, dejaOuvert) {
   };
   modeAffichage("parle", "transmission vocale");
   let chien = null;
+  let notePatience = false;
   let dernierSigne = performance.now();
   const surveiller = () => {
     if (chien) clearTimeout(chien);
     chien = setTimeout(() => {
       // 45 s sans le moindre morceau de reponse, ou 150 s en tout.
-      if (performance.now() - dernierSigne > 45000 || performance.now() - t0 > 150000) {
+      if (performance.now() - t0 > 25000 && !notePatience) {
+        notePatience = true;
+        note("ça prend du temps, je continue…");
+      }
+      if (performance.now() - dernierSigne > 75000 || performance.now() - t0 > 180000) {
         chien = null;
         note("trop long, j'ai arrêté. Réessaie.", true);
         interrompre();
