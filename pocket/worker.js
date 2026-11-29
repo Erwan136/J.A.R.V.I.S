@@ -34,7 +34,46 @@ const SYSTEM = [
   "Les valeurs sont en noeuds et en heure locale : lis-les comme un brief de session (vent etabli, rafales, orientation, houle, moment le plus venté).",
   "Pour le cinema de La Richardais (Emeraude Cinemas), tu as l'outil cinema_richardais : appelle-le des que Monsieur parle des seances ou des films a l'affiche la-bas, et ne dis jamais que le site est inaccessible.",
   "Quand Monsieur branche un site depuis la barre du haut, tu peux le lire avec l'outil lire_site (nom du site, par exemple lemonde.fr) : sers-t'en des qu'il demande les actus ou les nouveautes de ce site.",
+  "Tu ne te repetes jamais : si le fil contient deja une reponse proche, tu ne la reformules pas ; tu apportes du neuf, ou tu demandes une precision.",
+  "Quand Monsieur critique ta reponse, tu ne la reecris pas a l'identique : tu corriges le fond, ou tu demandes ce qui ne va pas.",
+  "Quand tu ne peux pas faire quelque chose, tu le dis en une phrase, sans inventer de limitation technique ni de panne imaginaire.",
+  "Tu n'inventes jamais un fait, un chiffre, une date ni une source : si tu n'es pas sur, tu dis que tu ne sais pas.",
+  "Reponse directe d'abord, puis trois a cinq points courts. Pas de tableau sauf si une comparaison l'exige vraiment.",
 ].join(" ");
+
+// Deux textes proches mot a mot : sert a empecher JARVIS de recracher la meme
+// reponse quand Monsieur insiste (le modele recopiait sa propre reponse precedente).
+function motsDe(texte) {
+  return new Set(String(texte || "").toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .split(/\s+/).filter((m) => m.length > 3));
+}
+
+function ressemblance(a, b) {
+  const A = motsDe(a);
+  const B = motsDe(b);
+  if (!A.size || !B.size) return 0;
+  let communs = 0;
+  for (const m of A) if (B.has(m)) communs++;
+  // Rapport au plus petit ensemble : on veut reperer « meme sujet, memes items »
+  // meme quand la seconde reponse est plus courte ou reformulee.
+  return communs / Math.min(A.size, B.size);
+}
+
+// Monsieur signale que la reponse precedente ne va pas : on baisse le seuil
+// de radotage et on le dit au modele avant meme qu'il reponde.
+function modelePrincipal(env) {
+  const choisi = String(env.GEMINI_MODEL || "");
+  // "lite" radote et coupe ses reponses : on ne l'accepte qu'en secours.
+  if (!choisi || /lite/i.test(choisi)) return "gemini-3.5-flash";
+  return choisi;
+}
+
+function mecontentement(texte) {
+  return /(repete|répète|encore|pareil|pas ça|pas ca|pas des|déjà dit|deja dit|n'importe quoi|débile|debile|règle ce problème|regle ce probleme|ça va pas|ca va pas|\bnon\b|\bnan\b)/i
+    .test(String(texte || ""));
+}
 
 const SYSTEM_Q = [
   "Tu es JARVIS, l'assistant personnel d'Antoine, et tu réponds en français en l'appelant \"Monsieur\".",
@@ -71,7 +110,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v61";
+const VERSION = "v62";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -956,7 +995,7 @@ async function amorcerCatalogue(env) {
   }
 }
 
-export { amorcerCatalogue, gmailVider };
+export { amorcerCatalogue, gmailVider, ressemblance, mecontentement };
 
 async function lireSite(env, nom) {
   const cherche = String(nom || "").trim();
@@ -1081,7 +1120,7 @@ let cacheWeb = { q: "", t: "", exp: 0 };
 async function rechercheWeb(question, env, attente) {
   const cle = String(question || "").trim().toLowerCase();
   if (cacheWeb.t && cacheWeb.q === cle && Date.now() < cacheWeb.exp) return cacheWeb.t;
-  const modeles = [env.GEMINI_MODEL || "gemini-3.5-flash-lite", "gemini-3.5-flash"];
+  const modeles = [modelePrincipal(env), "gemini-3.5-flash-lite"];
   let derniere = "";
   for (const modele of modeles) {
     try {
@@ -2045,11 +2084,11 @@ async function appelGeminiModele(env, corps, modele, useCase, attente) {
 }
 
 async function appelGemini(env, corps, useCase, attente) {
-  const principal = env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+  const principal = modelePrincipal(env);
   try {
     return await appelGeminiModele(env, corps, principal, useCase, attente);
   } catch (e) {
-    const secours = env.GEMINI_MODEL_SECOURS || "gemini-3.5-flash";
+    const secours = env.GEMINI_MODEL_SECOURS || "gemini-3.5-flash-lite";
     if (!e || e.statut !== 503 || secours === principal) throw e;
     return appelGeminiModele(env, corps, secours, useCase, attente);
   }
@@ -2097,8 +2136,11 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
   }
   contents.push({ role: "user", parts: partsDemande });
 
+  const mecontent = mecontentement(texte);
   const consigne = (o.riche ? SYSTEM_Q : (o.revisions ? SYSTEM_R + (o.matiere ? " Matiere en cours : " + o.matiere + "." : "") : SYSTEM))
     + (o.archive ? " Les discussions Gemini importées fournies ci-dessous sont réellement accessibles : ne dis jamais que tu n'es pas connecté à Gemini, utilise-les comme ses souvenirs." : "")
+    + (mecontent ? " Monsieur vient de rejeter ta reponse precedente : ne la reprends pas, ne la reformule pas."
+      + " Change d'angle ou demande-lui une precision en une phrase. Si tu n'as rien de nouveau, dis-le franchement." : "")
     + CONSIGNE_ESPACE;
   let outilsFaits = 0;
   for (let tour = 0; tour < 4; tour++) {
@@ -2110,7 +2152,7 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
       tools: OUTILS,
       generationConfig: o.riche
         ? { temperature: 0.55, maxOutputTokens: 2600 }
-        : { temperature: 0.7, maxOutputTokens: 400 },
+        : { temperature: 0.65, maxOutputTokens: 1200 },
     };
     const parts = await appelGemini(env, corps, "chat", attente);
     const appels = parts.filter((p) => p.functionCall && p.functionCall.name);
@@ -2132,7 +2174,35 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
       continue;
     }
     const rep = parts.map((p) => p.text || "").join("").trim();
-    if (rep) return rep;
+    if (rep) {
+      // Anti-radotage : si la reponse recopie une des precedentes, on relance
+      // une fois avec une consigne ferme avant de la rendre.
+      const precedentes = memes.filter((m) => m.role === "assistant").slice(-4).map((m) => m.texte || "");
+      const seuil = mecontent ? 0.20 : 0.45;
+      if (precedentes.some((t) => ressemblance(rep, t) >= seuil)) {
+        contents.push({ role: "model", parts: [{ text: rep }] });
+        contents.push({
+          role: "user",
+          parts: [{
+            text: "Tu viens de repeter une reponse deja donnee. Interdiction de la reformuler :"
+              + " soit tu apportes des elements reellement nouveaux et concrets, soit tu dis en une phrase"
+              + " que tu n'as rien de plus et tu demandes ce qu'il veut changer.",
+          }],
+        });
+        const corps2 = {
+          systemInstruction: {
+            parts: [{ text: consigne + " " + quand() + " Il vous parle en ce moment via " + (CANAL_NOM[ici] || "son telephone") + "." }],
+          },
+          contents,
+          tools: OUTILS,
+          generationConfig: { temperature: 1.0, maxOutputTokens: o.riche ? 2600 : 1200 },
+        };
+        const parts2 = await appelGemini(env, corps2, "chat", attente);
+        const rep2 = parts2.map((p) => p.text || "").join("").trim();
+        if (rep2 && !parts2.some((p) => p.functionCall)) return rep2;
+      }
+      return rep;
+    }
     throw new Error("Gemini n'a rien renvoye");
   }
   return "Je n'ai pas pu terminer cette action, Monsieur.";
@@ -2140,7 +2210,7 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
 
 // Lecture d'un flux SSE Gemini : on rend le texte au fur et a mesure.
 async function geminiFlux(env, corps, useCase, attente, onTexte) {
-  const modele = env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+  const modele = modelePrincipal(env);
   const url = "https://generativelanguage.googleapis.com/v1beta/models/"
     + modele + ":streamGenerateContent?alt=sse&key=" + env.GEMINI_API_KEY;
   const r = await fetchGemini(env, url, {
@@ -2227,8 +2297,11 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
   }
   contents.push({ role: "user", parts: partsDemande });
 
+  const mecontent = mecontentement(texte);
   const consigne = (o.riche ? SYSTEM_Q : (o.revisions ? SYSTEM_R + (o.matiere ? " Matiere en cours : " + o.matiere + "." : "") : SYSTEM))
     + (o.archive ? " Les discussions Gemini importées fournies ci-dessous sont réellement accessibles : ne dis jamais que tu n'es pas connecté à Gemini, utilise-les comme ses souvenirs." : "")
+    + (mecontent ? " Monsieur vient de rejeter ta reponse precedente : ne la reprends pas, ne la reformule pas."
+      + " Change d'angle ou demande-lui une precision en une phrase. Si tu n'as rien de nouveau, dis-le franchement." : "")
     + CONSIGNE_ESPACE;
   let complet = "";
   let outilsFaits = 0;
@@ -2241,7 +2314,7 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
       tools: OUTILS,
       generationConfig: o.riche
         ? { temperature: 0.55, maxOutputTokens: 2600 }
-        : { temperature: 0.7, maxOutputTokens: 400 },
+        : { temperature: 0.65, maxOutputTokens: 1200 },
     };
     const avant = complet.length;
     const r = await geminiFlux(env, corps, "chat", attente, (t) => {
@@ -2271,7 +2344,7 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
 }
 
 async function transcrireGemini(base64, mime, env, attente) {
-  const modele = env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+  const modele = modelePrincipal(env);
   const url = "https://generativelanguage.googleapis.com/v1beta/models/"
     + modele + ":generateContent?key=" + env.GEMINI_API_KEY;
   const corps = {
@@ -2483,7 +2556,7 @@ export default {
         google,
         ecole: !!env.GOOGLE2_REFRESH_TOKEN,
         ecoledirecte: !!(env.ECOLODIRECTE_ID && env.ECOLODIRECTE_MDP),
-        modele: env.GEMINI_MODEL || "gemini-3.5-flash-lite",
+        modele: modelePrincipal(env),
         agentGithub: !!env.GH_AGENT_TOKEN,
         protege: !!env.APP_TOKEN,
       });
@@ -2496,7 +2569,7 @@ export default {
       const t = url.searchParams.get("t") || "web";
       if (t === "news") return json({ outil: String(await actualites(url.searchParams.get("q") || "")).slice(0, 400) });
       const essais = [];
-      for (const m of [env.GEMINI_MODEL || "gemini-3.5-flash-lite", "gemini-3.8-flash"]) {
+      for (const m of [modelePrincipal(env), "gemini-3.5-flash-lite"]) {
         try {
           const parts = await appelGeminiModele(env, {
             contents: [{ role: "user", parts: [{ text: "En une phrase, le temps qu'il fait a Paris aujourd'hui." }] }],
