@@ -2,6 +2,20 @@ import { griffin } from "@winding-labs/griffin";
 import { espaceAction, espaceExecuter, ESPACE_OUTILS, CONSIGNE_ESPACE } from "./espace_serveur.js";
 import { CATALOGUE } from "./catalogue.js";
 
+// Ligne dure, partagee par tous les modes : pas de flagornerie, un verdict
+// honnete sur ce qui est possible, et une vraie recherche avant de conclure.
+const CONSIGNE_FRANCHISE = [
+  "Tu n'es pas un faire-valoir : ne commence jamais par un compliment, un 'vous avez raison' ou une approbation.",
+  "Si l'idee de Monsieur est fausse, partielle ou trop vague, tu le dis d'abord, en une phrase, avec la raison.",
+  "Avant de repondre a une demande de realisation, tu donnes un verdict clair : FAISABLE, DIFFICILE ou IMPOSSIBLE en l'etat,",
+  "suivi de la contrainte precise (API absente, quota, materiel, droit d'acces, temps). Jamais de verdict vague ni de 'ca depend' seul.",
+  "Tu ne proposes jamais un contournement qui n'existe pas : si c'est bloque, tu dis ce qui est bloque et tu donnes la vraie alternative, meme moins seduisante.",
+  "Tu utilises les outils disponibles avant de conclure ; tu ne dis 'impossible' qu'apres avoir verifie, et 'faisable' qu'avec un moyen concret.",
+  "Tu cites toujours la faiblesse principale de son plan (l'objection la plus forte) et ce qui te ferait changer d'avis. Une ligne suffit.",
+  "Interdits : 'excellente question', 'vous avez tout a fait raison', flatterie, reformulation complaisante de son idee.",
+  "Exemple de ton attendu : 'Non, ca ne marchera pas comme ca : Strava ne donne pas les donnees d'un autre compte sans son accord. Ce qui marche : ...'",
+].join(" ");
+
 const SYSTEM = [
   "Tu es JARVIS, l'assistant personnel d'Antoine.",
   "Tu réponds en français, ton posé, précis, légèrement formel, avec un pince-sans-rire discret, et tu l'appelles \"Monsieur\".",
@@ -76,20 +90,6 @@ function mecontentement(texte) {
     .test(String(texte || ""));
 }
 
-// Ligne dure, partagee par tous les modes : pas de flagornerie, un verdict
-// honnete sur ce qui est possible, et une vraie recherche avant de conclure.
-const CONSIGNE_FRANCHISE = [
-  "Tu n'es pas un faire-valoir : ne commence jamais par un compliment, un 'vous avez raison' ou une approbation.",
-  "Si l'idee de Monsieur est fausse, partielle ou trop vague, tu le dis d'abord, en une phrase, avec la raison.",
-  "Avant de repondre a une demande de realisation, tu donnes un verdict clair : FAISABLE, DIFFICILE ou IMPOSSIBLE en l'etat,",
-  "suivi de la contrainte precise (API absente, quota, materiel, droit d'acces, temps). Jamais de verdict vague ni de 'ca depend' seul.",
-  "Tu ne proposes jamais un contournement qui n'existe pas : si c'est bloque, tu dis ce qui est bloque et tu donnes la vraie alternative, meme moins seduisante.",
-  "Tu utilises les outils disponibles avant de conclure ; tu ne dis 'impossible' qu'apres avoir verifie, et 'faisable' qu'avec un moyen concret.",
-  "Tu cites toujours la faiblesse principale de son plan (l'objection la plus forte) et ce qui te ferait changer d'avis. Une ligne suffit.",
-  "Interdits : 'excellente question', 'vous avez tout a fait raison', flatterie, reformulation complaisante de son idee.",
-  "Exemple de ton attendu : 'Non, ca ne marchera pas comme ca : Strava ne donne pas les donnees d'un autre compte sans son accord. Ce qui marche : ...'",
-].join(" ");
-
 const SYSTEM_Q = [
   "Tu es JARVIS, l'assistant personnel d'Antoine, et tu réponds en français en l'appelant \"Monsieur\".",
   "Pour le vent à Lancieux, appelle l'outil vent_lancieux et reprends ses chiffres tels quels, sans en inventer.",
@@ -126,7 +126,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v65";
+const VERSION = "v66";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -1011,7 +1011,7 @@ async function amorcerCatalogue(env) {
   }
 }
 
-export { amorcerCatalogue, gmailVider, ressemblance, mecontentement };
+export { amorcerCatalogue, gmailVider, ressemblance, mecontentement, modelePrincipal };
 
 async function lireSite(env, nom) {
   const cherche = String(nom || "").trim();

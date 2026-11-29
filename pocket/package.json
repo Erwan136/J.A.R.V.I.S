@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild worker.js --bundle --format=esm --outfile=dist/worker.js"
+    "build": "esbuild worker.js --bundle --format=esm --outfile=dist/worker.js",
+    "test": "node --test"
   },
   "dependencies": {
     "@winding-labs/griffin": "0.6.2"

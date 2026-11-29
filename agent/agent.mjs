@@ -264,10 +264,29 @@ function verifierBuild() {
 }
 
 let dejaConstruit = false;
+
+// Les tests du projet, s'il y en a un script : c'est la verification la plus
+// utile, elle attrape ce que le build ne voit pas (logique, ids du HTML).
+function verifierTests() {
+  let scripts = {};
+  try { scripts = JSON.parse(fs.readFileSync(path.join(POCKET, "package.json"), "utf8")).scripts || {}; } catch (e) { return ""; }
+  if (!scripts.test) return "";
+  try {
+    exec("npm", ["test"], { cwd: POCKET, timeout: 180000, maxBuffer: 8 * 1024 * 1024 });
+    return "";
+  } catch (e) {
+    const sortie = String(e.stdout || "") + String(e.stderr || "");
+    const echecs = sortie.split("\n").filter((l) => /^\s*(✖|not ok|FAIL)/.test(l)).slice(0, 8).join("\n");
+    return "les tests echouent :\n" + (echecs || sortie.slice(-1500)) + "\nCorrige le code puis rappelle terminer.";
+  }
+}
+
 function construire() {
   if (dejaConstruit) return "build déjà fait";
   const echec = verifierBuild();
   if (echec) return echec + "\nCorrige le code puis rappelle terminer.";
+  const tests = verifierTests();
+  if (tests) return tests;
   dejaConstruit = true;
   return "build ok";
 }
@@ -437,7 +456,7 @@ const CONSIGNE = [
   "- Après trois recherches sans avoir écrit, arrête-toi de chercher : choisis l'extrait le plus plausible et modifie-le.",
   "- Si la demande est vague, prends l'interprétation la plus probable et fais la plus petite modification concrète : une proposition vide est pire qu'une modification imparfaite.",
   "- Quand c'est fini, appelle terminer avec un résumé en une phrase. Le build est lancé automatiquement ; s'il échoue, corrige.",
-  "- Tu peux te tester toi-meme : executer avec node --check <fichier> pour la syntaxe, npm run build pour le bundle. Ne termine jamais sans un build vert.",
+  "- Tu peux te tester toi-meme : executer avec node --check <fichier> pour la syntaxe, npm run build pour le bundle, npm test pour la suite de tests (elle verifie aussi que les identifiants du HTML utilises par le script existent). Ne termine jamais sans un build vert et les tests verts.",
   "- Après une modification délicate, appelle verifier pour savoir tôt si le build casse ; avant terminer, appelle lire_diff et relis ton diff.",
   "- Les noms d'outils sont exactement ceux de la liste (lister_dossier, lire_fichier, chercher_dans_code, remplacer_texte, ecrire_fichier, terminer) : ne les traduis jamais et n'en invente aucun autre.",
 ].join("\n");
