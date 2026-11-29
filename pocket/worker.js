@@ -64,7 +64,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v56";
+const VERSION = "v57";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -675,6 +675,43 @@ function texteDeHtml(html) {
     .trim();
 }
 
+const ENTETES_SITE = [
+  { "User-Agent": "Mozilla/5.0 (compatible; JARVIS)", Accept: "*/*", "Accept-Language": "fr-FR,fr;q=0.9" },
+  {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "fr-FR,fr;q=0.9,en;q=0.8",
+  },
+];
+
+// Ouvre une page en essayant deux profils de requete et avec/sans www :
+// certains sites refusent l'un des deux, d'autres l'inverse.
+async function ouvrirPage(url) {
+  let u;
+  try { u = new URL(url); } catch (e) { return { erreur: "adresse invalide" }; }
+  const variantes = [u.toString()];
+  if (/^www\./.test(u.hostname)) {
+    variantes.push(u.toString().replace("://www.", "://"));
+  } else {
+    variantes.push(u.protocol + "//www." + u.toString().slice(u.protocol.length + 2));
+  }
+  let dernier = 0;
+  for (const cible of variantes) {
+    for (const entetes of ENTETES_SITE) {
+      try {
+        const r = await fetch(cible, { headers: entetes, redirect: "follow" });
+        if (r.ok) return { reponse: r, url: r.url || cible };
+        dernier = r.status;
+      } catch (e) { /* on garde le dernier statut connu */ }
+    }
+  }
+  if (!dernier) return { erreur: "site injoignable" };
+  if (dernier === 401 || dernier === 403 || dernier === 429) {
+    return { erreur: "ce site bloque la lecture automatique (" + dernier + ")" };
+  }
+  return { erreur: "le site répond " + dernier };
+}
+
 // Tente de brancher un site : flux RSS annonce, WordPress, API JSON, sinon page HTML.
 async function brancherSite(env, brut) {
   if (!env.DB) return { ok: false, erreur: "pas de base" };
@@ -683,16 +720,14 @@ async function brancherSite(env, brut) {
   if (!/^https?:\/\//i.test(url)) url = "https://" + url;
   let u;
   try { u = new URL(url); } catch (e) { return { ok: false, erreur: "adresse invalide" }; }
-  const origine = u.origin;
   const nom = u.hostname.replace(/^www\./, "");
-  const entetes = { "User-Agent": "Mozilla/5.0 (compatible; JARVIS)", Accept: "*/*" };
-  let r;
-  try {
-    r = await fetch(u.toString(), { headers: entetes, redirect: "follow" });
-  } catch (e) {
-    return { ok: false, erreur: "site injoignable : " + String((e && e.message) || e) };
-  }
-  if (!r.ok) return { ok: false, erreur: "le site répond " + r.status };
+  const ouvert = await ouvrirPage(u.toString());
+  if (ouvert.erreur) return { ok: false, erreur: ouvert.erreur };
+  const r = ouvert.reponse;
+  url = ouvert.url;
+  try { u = new URL(url); } catch (e) { /* on garde l'ancienne */ }
+  const origine = u.origin;
+  const entetes = ENTETES_SITE[0];
   const typeReponse = String(r.headers.get("content-type") || "");
   const site = { nom, url: u.toString(), type: "html", endpoint: u.toString(), titre: nom, extrait: "" };
   if (/json/.test(typeReponse)) {
@@ -744,13 +779,9 @@ async function lireSite(env, nom) {
     const noms = (tous.results || []).map((x) => x.nom).slice(0, 12);
     return "aucun site branché sous ce nom." + (noms.length ? " Sites disponibles : " + noms.join(", ") : " Aucun site branché pour l'instant.");
   }
-  let rep;
-  try {
-    rep = await fetch(r.endpoint, { headers: { "User-Agent": "Mozilla/5.0 (compatible; JARVIS)", Accept: "*/*" } });
-  } catch (e) {
-    return "site " + r.nom + " injoignable : " + String((e && e.message) || e);
-  }
-  if (!rep.ok) return "le site " + r.nom + " répond " + rep.status;
+  const ouvert = await ouvrirPage(r.endpoint);
+  if (ouvert.erreur) return "site " + r.nom + " : " + ouvert.erreur;
+  const rep = ouvert.reponse;
   const typeRep = String(rep.headers.get("content-type") || "");
   if (r.type === "rss" || /xml/.test(typeRep)) {
     const txt = (await rep.text()).slice(0, 300000);
