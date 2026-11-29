@@ -272,6 +272,7 @@
     else if (S.vue === "taches") vue.innerHTML = vueTaches();
     else if (S.vue === "projets") vue.innerHTML = S.projet ? vueProjetDetail() : vueProjets();
     else if (S.vue === "dossiers") vue.innerHTML = vueDossiers();
+    else if (S.vue === "bacblanc") vue.innerHTML = vueBacBlanc();
     else if (S.vue === "reglages") vue.innerHTML = vueReglages();
     else if (S.vue === "recherche") vue.innerHTML = vueRecherche();
     else vue.innerHTML = vueAujourdhui();
@@ -284,12 +285,14 @@
     if (S.vue === "taches") return "Tâches";
     if (S.vue === "projets") return S.projet && projetDe(S.projet) ? projetDe(S.projet).titre : "Projets";
     if (S.vue === "dossiers") return S.dossier && dossierDe(S.dossier) ? dossierDe(S.dossier).nom : "Dossiers";
+    if (S.vue === "bacblanc") return "Bac Blanc de Français";
     if (S.vue === "reglages") return "Réglages";
     if (S.vue === "recherche") return "Recherche";
     return "Espace";
   }
   function sousTitreVue() {
     if (S.chargement && !S.charge) return "chargement…";
+    if (S.vue === "bacblanc") return "Échéance : 10 décembre 2026 — Suivi de progression et mémos rapides";
     if (S.vue === "aujourdhui") return dateLongue(S.data.today || aujourdhui());
     if (S.vue === "calendrier") {
       const fin = ajoutJours(S.semaine, 6);
@@ -1063,7 +1066,8 @@
     + '<button type="button" data-vue="taches"><span class="esp-ico">✓</span>Tâches<span class="esp-compte" id="esp-cpt-taches"></span></button>'
     + '<button type="button" data-vue="projets"><span class="esp-ico">◇</span>Projets<span class="esp-compte" id="esp-cpt-projets"></span></button>'
     + '<button type="button" data-vue="dossiers"><span class="esp-ico">▤</span>Dossiers<span class="esp-compte" id="esp-cpt-dossiers"></span></button>'
-    + '<button type="button" data-vue="reglages"><span class="esp-ico">⚙</span>Réglages</button>'
+    + '<button type="button" data-vue="bacblanc"><span class="esp-ico">🎓</span>Bac Blanc Français<span class="esp-compte">10 déc.</span></button>'
+    + '<button type="button" data-vue="reglages"><span class="esp-ico">⚙</span>Réglages</button>
     + "</nav>"
     + '<div class="esp-side-pied"><div class="esp-aide"><b>Dis-le à JARVIS.</b><br />« ajoute une tâche demain »<br />« range ça dans le dossier achat »<br />« crée un projet déménagement »</div></div>'
     + "</aside>"
