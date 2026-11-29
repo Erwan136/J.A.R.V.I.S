@@ -13,4 +13,4 @@ binding = "ASSETS"
 [[d1_databases]]
 binding = "DB"
 database_name = "jarvis-de-poche"
-database_id = "REMPLACER_PAR_L_ID_D1"
+database_id = "19a960e4-9815-4214-b225-fc4fa9146047"
