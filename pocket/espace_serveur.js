@@ -75,6 +75,18 @@ export const ESPACE_OUTILS = [
     },
   },
   {
+    name: "action_pc",
+    description: "Propose une action a executer sur l'ordinateur de Monsieur (ouvrir un site, ouvrir un dossier, capture d'ecran, verrouiller, eteindre). Elle n'est PAS executee tout de suite : elle apparait dans son espace et il confirme. A utiliser quand il demande d'ouvrir, d'eteindre ou d'agir sur le PC.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        action: { type: "STRING", enum: ["ouvrir_url", "ouvrir_dossier", "capture_ecran", "verrouiller", "eteindre", "annuler_extinction"] },
+        cible: { type: "STRING", description: "URL complete pour ouvrir_url, chemin pour ouvrir_dossier, sinon vide" },
+      },
+      required: ["action"],
+    },
+  },
+  {
     name: "espace_objectif",
     description: "Cree un objectif de fond dans l'ESPACE (un resultat a atteindre, pas une tache) avec ses jalons. A utiliser quand Monsieur parle d'un but : reussir le bac, economiser une somme, courir une distance.",
     parameters: {
@@ -176,6 +188,8 @@ export async function espacePreparer(ctx) {
     ctx.env.DB.prepare("CREATE TABLE IF NOT EXISTS espace_journal (id INTEGER PRIMARY KEY AUTOINCREMENT, quand TEXT, type TEXT, resume TEXT, inverse TEXT, annule INTEGER DEFAULT 0)"),
     ctx.env.DB.prepare("CREATE TABLE IF NOT EXISTS espace_alertes (id INTEGER PRIMARY KEY AUTOINCREMENT, jour TEXT, cle TEXT, texte TEXT, fait INTEGER DEFAULT 0, cree TEXT)"),
     ctx.env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_esp_alertes_jour ON espace_alertes(jour, cle)"),
+    ctx.env.DB.prepare("CREATE TABLE IF NOT EXISTS espace_actions_pc (id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT, args TEXT DEFAULT '', statut TEXT DEFAULT 'attente', resultat TEXT DEFAULT '', cree TEXT, maj TEXT)"),
+    ctx.env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_esp_pc_statut ON espace_actions_pc(statut)"),
   ]);
   pret = true;
 }
@@ -757,6 +771,11 @@ export async function espaceExecuter(ctx, nom, args) {
     if (nom === "espace_lister") return await outilLister(ctx, a);
     if (nom === "espace_dossier") return await outilDossier(ctx, a);
     if (nom === "espace_objectif") return await outilObjectif(ctx, a);
+    if (nom === "action_pc") {
+      const r = await pcCreer(ctx, { action: a.action, cible: a.cible });
+      return "Action proposée sur ton PC : " + a.action + (a.cible ? " (" + texte(a.cible, 120) + ")" : "")
+        + ". Elle attend ta confirmation dans l'espace" + (r.confirmation ? " (action sensible)." : ".");
+    }
     return "outil espace inconnu : " + nom;
   } catch (e) {
     return "erreur espace : " + String((e && e.message) || e);
@@ -847,6 +866,80 @@ async function objectifsLire(ctx) {
     dbTous(ctx, "SELECT * FROM espace_jalons ORDER BY id ASC LIMIT 2000"),
   ]);
   return { ok: true, objectifs, jalons };
+}
+
+/* ---------- actions sur le PC ---------- */
+const PC_ACTIONS = {
+  ouvrir_url: { danger: false },
+  ouvrir_dossier: { danger: false },
+  capture_ecran: { danger: false },
+  verrouiller: { danger: true },
+  eteindre: { danger: true },
+  annuler_extinction: { danger: false },
+};
+
+function pcValider(action, cible) {
+  const a = texte(action, 40);
+  if (!PC_ACTIONS[a]) throw new Error("action PC inconnue : " + a);
+  const c = texte(cible, 500);
+  if (a === "ouvrir_url") {
+    if (!/^https?:\/\/[^\s]+$/i.test(c)) throw new Error("URL http(s) attendue");
+  }
+  if (a === "ouvrir_dossier") {
+    if (!c) throw new Error("chemin attendu");
+    if (/[\u0000]/.test(c)) throw new Error("chemin invalide");
+  }
+  return { action: a, cible: c, danger: PC_ACTIONS[a].danger };
+}
+
+async function pcCreer(ctx, o) {
+  const v = pcValider(o.action, o.cible);
+  const now = maintenant();
+  const r = await dbExec(ctx,
+    "INSERT INTO espace_actions_pc (action, args, statut, resultat, cree, maj) VALUES (?,?,?,?,?,?)",
+    [v.action, v.cible, v.danger ? "attente_confirmation" : "attente", "", now, now]);
+  return { ok: true, id: r.meta.last_row_id, action: v.action, confirmation: v.danger };
+}
+
+async function pcAction(ctx, o) {
+  const op = texte(o.op, 20) || "lister";
+  const id = Number(o.id) || 0;
+  if (op === "creer") return await pcCreer(ctx, { action: o.action_pc, cible: o.cible });
+  if (op === "lister") {
+    const lignes = await dbTous(ctx, "SELECT id, action, args, statut, resultat, cree FROM espace_actions_pc ORDER BY id DESC LIMIT 12");
+    return { ok: true, actions: lignes };
+  }
+  if (!id) throw new Error("action inconnue");
+  if (op === "confirmer") {
+    const a = await dbUn(ctx, "SELECT statut FROM espace_actions_pc WHERE id = ?", [id]);
+    if (!a) throw new Error("action introuvable");
+    if (a.statut !== "attente_confirmation") throw new Error("rien à confirmer");
+    await dbExec(ctx, "UPDATE espace_actions_pc SET statut = 'attente', maj = ? WHERE id = ?", [maintenant(), id]);
+    return { ok: true, id };
+  }
+  if (op === "annuler") {
+    await dbExec(ctx, "UPDATE espace_actions_pc SET statut = 'annulee', maj = ? WHERE id = ? AND statut IN ('attente','attente_confirmation','en_cours')", [maintenant(), id]);
+    return { ok: true, id };
+  }
+  throw new Error("operation PC inconnue");
+}
+
+export async function pcPrendre(ctx) {
+  await espacePreparer(ctx);
+  const a = await dbUn(ctx, "SELECT id, action, args FROM espace_actions_pc WHERE statut = 'attente' ORDER BY id ASC LIMIT 1");
+  if (!a) return { vide: true };
+  await dbExec(ctx, "UPDATE espace_actions_pc SET statut = 'en_cours', maj = ? WHERE id = ?", [maintenant(), a.id]);
+  return { action: a.action, cible: a.args || "", id: a.id };
+}
+
+export async function pcResultat(ctx, o) {
+  await espacePreparer(ctx);
+  const id = Number(o.id) || 0;
+  if (!id) throw new Error("action inconnue");
+  const ok = o.ok ? 1 : 0;
+  await dbExec(ctx, "UPDATE espace_actions_pc SET statut = ?, resultat = ?, maj = ? WHERE id = ?",
+    [ok ? "faite" : "erreur", texte(o.resultat, 400), maintenant(), id]);
+  return { ok: true, id };
 }
 
 /* ---------- journal des actions ---------- */
@@ -1023,6 +1116,7 @@ async function executerAction(ctx, o) {
   if (action === "journal") return await journalLire(ctx);
   if (action === "annuler") return await annulerAction(ctx, o);
   if (action === "alertes") return await alertesAction(ctx, o);
+  if (action === "pc") return await pcAction(ctx, o);
   throw new Error("action espace inconnue : " + action);
 }
 
@@ -1032,7 +1126,8 @@ export async function espaceAction(ctx, o) {
   if (action === "etat" || action === "objectifs" || action === "journal"
       || action === "alertes" || action === "export" || action === "import"
       || action === "agenda" || action === "rappels" || action === "google_taches"
-      || action === "fichier" || action === "sauvegarde" || action === "annuler") {
+      || action === "fichier" || action === "sauvegarde" || action === "annuler"
+      || action === "pc") {
     return await executerAction(ctx, o);
   }
   const avant = await instantane(ctx, action, o);

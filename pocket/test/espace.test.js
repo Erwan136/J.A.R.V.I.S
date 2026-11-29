@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { espaceAction, poulsEspace } from "../espace_serveur.js";
+import { espaceAction, poulsEspace, pcPrendre, pcResultat } from "../espace_serveur.js";
 
 /* Petit D1 de bureau : SQLite en memoire, meme surface que Cloudflare D1. */
 class Stmt {
@@ -26,7 +26,7 @@ class D1 {
 
 const PARTAGE = { env: { DB: new D1() }, jetonGoogle: async () => null, jetonGoogle2: async () => null };
 const TABLES = ["espace_taches", "espace_projets", "espace_dossiers", "espace_notes",
-  "espace_fichiers", "espace_objectifs", "espace_jalons", "espace_journal", "espace_alertes"];
+  "espace_fichiers", "espace_objectifs", "espace_jalons", "espace_journal", "espace_alertes", "espace_actions_pc"];
 
 /* espacePreparer ne cree les tables qu'une fois par isolation : on partage donc
    une seule base et on la vide entre les tests. */
@@ -129,4 +129,34 @@ test("un projet dort et le pouls le dit", async () => {
   const r = await poulsEspace(c);
   assert.match(r.nouvelles.join(" "), /Demenagement/);
   assert.match(r.nouvelles.join(" "), /n'a pas bougé/);
+});
+
+test("une action PC sure part seule, une action sensible attend un accord", async () => {
+  const c = await propre();
+  const url = await espaceAction(c, { action: "pc", op: "creer", action_pc: "ouvrir_url", cible: "https://example.com" });
+  assert.equal(url.confirmation, false);
+
+  const premiere = await pcPrendre(c);
+  assert.equal(premiere.action, "ouvrir_url");
+  assert.equal(premiere.cible, "https://example.com");
+  assert.equal((await pcPrendre(c)).vide, true, "une seule action a la fois");
+
+  await pcResultat(c, { id: premiere.id, ok: true, resultat: "ouvert" });
+  const liste = await espaceAction(c, { action: "pc" });
+  assert.equal(liste.actions[0].statut, "faite");
+  assert.equal(liste.actions[0].resultat, "ouvert");
+
+  const stop = await espaceAction(c, { action: "pc", op: "creer", action_pc: "eteindre" });
+  assert.equal(stop.confirmation, true);
+  assert.equal((await pcPrendre(c)).vide, true, "rien ne part sans confirmation");
+
+  await espaceAction(c, { action: "pc", op: "confirmer", id: stop.id });
+  const apres = await pcPrendre(c);
+  assert.equal(apres.action, "eteindre");
+});
+
+test("le serveur refuse une URL douteuse et une action inconnue", async () => {
+  const c = await propre();
+  await assert.rejects(() => espaceAction(c, { action: "pc", op: "creer", action_pc: "ouvrir_url", cible: "fichier:///etc/passwd" }), /URL/);
+  await assert.rejects(() => espaceAction(c, { action: "pc", op: "creer", action_pc: "formater_disque" }), /inconnue/);
 });

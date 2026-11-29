@@ -1,5 +1,5 @@
 import { griffin } from "@winding-labs/griffin";
-import { espaceAction, espaceExecuter, espacePreparer, poulsEspace, ESPACE_OUTILS, CONSIGNE_ESPACE } from "./espace_serveur.js";
+import { espaceAction, espaceExecuter, espacePreparer, poulsEspace, pcPrendre, pcResultat, ESPACE_OUTILS, CONSIGNE_ESPACE } from "./espace_serveur.js";
 import { CATALOGUE } from "./catalogue.js";
 
 // Ligne dure, partagee par tous les modes : pas de flagornerie, un verdict
@@ -127,12 +127,12 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v94";
+const VERSION = "v95";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
   "/fil", "/faits", "/souvenirs", "/diag", "/ecole", "/ecole-sync",
-  "/tg-envoi", "/tg-chats", "/gemini-lien", "/espace", "/pouls",
+  "/tg-envoi", "/tg-chats", "/gemini-lien", "/espace", "/pouls", "/actions-pc",
 ];
 
 function lireCookie(request, nom) {
@@ -2907,6 +2907,26 @@ export default {
         return json(lu);
       } catch (e) {
         return json({ erreur: erreurDouce(e) }, 502);
+      }
+    }
+
+    if (url.pathname === "/actions-pc") {
+      // File d'actions que le PC de Monsieur vient chercher, une par une.
+      try {
+        const cle = request.headers.get("X-Token") || url.searchParams.get("t") || "";
+        const attendu = env.SYNC_KEY || env.ECOLODIRECTE_MDP || env.APP_TOKEN;
+        if (!attendu || cle !== attendu) return json({ erreur: "cle invalide" }, 401);
+        if (request.method === "GET") {
+          const r = await pcPrendre({ env });
+          return json(r);
+        }
+        if (request.method === "POST" && url.pathname === "/actions-pc") {
+          const o = await request.json().catch(() => ({}));
+          return json(await pcResultat({ env }, o));
+        }
+        return json({ erreur: "methode inconnue" }, 405);
+      } catch (e) {
+        return json({ erreur: String((e && e.message) || e) }, 502);
       }
     }
 

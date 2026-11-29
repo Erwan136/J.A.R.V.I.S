@@ -13,7 +13,7 @@
     ouvert: false, charge: false, chargement: false,
     vue: "aujourdhui", vuePrecedente: "aujourdhui", derniereVue: "",
     data: { today: "", projets: [], taches: [], dossiers: [], notes: [], fichiers: [] },
-    objectifs: [], jalons: [], alertes: [], journal: [],
+    objectifs: [], jalons: [], alertes: [], journal: [], pc: [],
     semaine: lundiDe(new Date()), ecole: null, agenda: [], agendaCle: "", agendaCharge: false, agendaErreurs: [], agendaComptes: {},
     filtre: "jour", projet: null, dossier: null, requete: "", haut: true,
     vus: new Set(), envoi: 0,
@@ -183,17 +183,19 @@
   async function charger(silencieux) {
     if (!silencieux) { S.chargement = true; rendre(); }
     try {
-      const [d, ob, al, jo] = await Promise.all([
+      const [d, ob, al, jo, pc] = await Promise.all([
         api("etat"),
         api("objectifs").catch(() => ({ objectifs: [], jalons: [] })),
         api("alertes").catch(() => ({ alertes: [] })),
         api("journal").catch(() => ({ journal: [] })),
+        api("pc").catch(() => ({ actions: [] })),
       ]);
       S.data = Object.assign({ today: "", projets: [], taches: [], dossiers: [], notes: [], fichiers: [] }, d);
       S.objectifs = ob.objectifs || [];
       S.jalons = ob.jalons || [];
       S.alertes = al.alertes || [];
       S.journal = jo.journal || [];
+      S.pc = pc.actions || [];
       S.charge = true;
     } catch (err) {
       dire("Espace indisponible : " + err.message, 5000);
@@ -365,6 +367,28 @@
       + '<div class="esp-liste">' + tacheHtml(t, { montrerJour: true }) + "</div></section>";
   }
 
+  const PC_NOMS = {
+    ouvrir_url: "Ouvrir un site", ouvrir_dossier: "Ouvrir un dossier", capture_ecran: "Capture d'écran",
+    verrouiller: "Verrouiller le PC", eteindre: "Éteindre le PC", annuler_extinction: "Annuler l'extinction",
+  };
+
+  function cartePC() {
+    if (!S.pc || !S.pc.length) return "";
+    const ouvertes = S.pc.filter((a) => a.statut !== "faite" && a.statut !== "annulee" && a.statut !== "erreur");
+    return '<section class="esp-carte"><div class="esp-carte-tete"><h2>Sur ton PC</h2><span class="esp-sous-total">'
+      + (ouvertes.length ? ouvertes.length + " en attente" : "rien en attente") + '</span><button class="esp-bouton petit" type="button" data-action="pc-rafraichir">Actualiser</button></div>'
+      + '<div class="esp-liste">' + S.pc.slice(0, 6).map((a) => '<div class="esp-pc-ligne"><span class="esp-pc-etat">'
+        + (a.statut === "faite" ? "✓" : a.statut === "erreur" ? "!" : a.statut === "en_cours" ? "…" : a.statut === "annulee" ? "×" : "○")
+        + "</span><span><b>" + e(PC_NOMS[a.action] || a.action) + "</b><small>"
+        + e(a.args || "") + (a.resultat ? " · " + e(String(a.resultat).slice(0, 120)) : "")
+        + "</small></span>"
+        + (a.statut === "attente_confirmation" ? '<button class="esp-bouton petit" type="button" data-action="pc-confirmer" data-id="' + attr(a.id) + '">Confirmer</button>' : "")
+        + (a.statut === "attente" || a.statut === "attente_confirmation" ? '<button class="esp-mini-icone" type="button" data-action="pc-annuler" data-id="' + attr(a.id) + '" title="annuler">✕</button>' : "")
+        + "</div>").join("") + "</div>"
+      + '<div class="esp-sous-total" style="margin-top:8px">Les actions partent quand le PC tourne avec <b>agent_pc.py</b>.</div>'
+      + "</section>";
+  }
+
   function cartePlan() {
     if (typeof planifierJour !== "function") return "";
     const today = S.data.today || aujourdhui();
@@ -465,6 +489,7 @@
       + "</div>"
       + '<div class="esp-colonne">'
       + carteAlertes()
+      + cartePC()
       + '<section class="esp-carte">'
       + '<div class="esp-carte-tete"><h2>Agenda</h2><span class="esp-sous-total">' + (S.agendaCharge ? "…" : evs.length + " événement(s)") + "</span></div>"
       + (evs.length ? '<div class="esp-agenda-liste">' + evs.map((ev) => agendaLigne(ev)).join("") + "</div>" : vide("Agenda libre", "Aucun événement aujourd'hui sur les deux agendas."))
@@ -1357,6 +1382,14 @@
         const inp = $("esp-nouvelle-tache");
         const ok = capturer(inp ? inp.value : "");
         if (ok && inp) inp.value = "";
+      } else if (a === "pc-confirmer") {
+        try { await api("pc", { op: "confirmer", id }); dire("Action confirmée : elle part au prochain passage du PC."); await charger(true); }
+        catch (err) { dire("Impossible : " + err.message); }
+      } else if (a === "pc-annuler") {
+        try { await api("pc", { op: "annuler", id }); await charger(true); }
+        catch (err) { dire("Impossible : " + err.message); }
+      } else if (a === "pc-rafraichir") {
+        await charger(true);
       } else if (a === "importer-doc") {
         const inp = $("esp-doc-input");
         if (inp) inp.click();
