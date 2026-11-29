@@ -881,18 +881,35 @@ async function objectifsLire(ctx) {
    Certains ordres ne doivent jamais dependre de l'humeur du modele : « ouvre
    ecoledirecte.com » doit produire une action, pas un refus. On les reconnait
    ici, une fois, avec des regles etroites. */
+const SITES_CONNUS = {
+  "ecole directe": "https://www.ecoledirecte.com",
+  "ecoledirecte": "https://www.ecoledirecte.com",
+  "ecole-directe": "https://www.ecoledirecte.com",
+  "google": "https://www.google.com",
+  "youtube": "https://www.youtube.com",
+  "gmail": "https://mail.google.com",
+  "pronote": "https://www.index-education.com/fr/logiciel-gestion-vie-scolaire.php",
+  "whatsapp": "https://web.whatsapp.com",
+};
+
 export function commandeDirecte(entree) {
   const t = String(entree || "").trim().replace(/\s+/g, " ");
   const sans = t.replace(/^(?:jarvis|buffy)[,:\s]+/i, "");
-  const m = /^(?:ouvre|ouvrir|lance|va sur|acc[eè]de [aà]|go to)\s+(?:le site\s+(?:de\s+)?|la page\s+(?:de\s+)?|le site web\s+(?:de\s+)?)?(\S+)\s*$/i.exec(sans);
+
+  // « ouvre X » : c'est la page qui s'en charge, sans agent ni fichier.
+  const m = /^(?:ouvre|ouvrir|lance|va sur|acc[eè]de [aà]|go to)\s+(.+)$/i.exec(sans);
   if (m) {
-    let cible = m[1].replace(/[.,;!?»"']+$/, "");
-    const web = /^https?:\/\/[^\s]+$/i.test(cible) || /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/[^\s]*)?$/i.test(cible);
-    if (web) {
-      if (!/^https?:\/\//i.test(cible)) cible = "https://" + cible;
-      return { outil: "action_pc", args: { action: "ouvrir_url", cible } };
-    }
+    let cible = m[1].trim()
+      .replace(/\s+(?:s'?il te pla[iî]t|stp|svp)$/i, "")
+      .replace(/[.,;!?»"']+$/, "")
+      .replace(/^(?:le site\s+(?:de\s+|d')?|la page\s+(?:de\s+|d')?|le site web\s+(?:de\s+|d')?)/i, "")
+      .trim();
+    const cle = cible.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/^l['’]/i, "");
+    if (SITES_CONNUS[cle]) return { outil: "ouvrir", args: { url: SITES_CONNUS[cle] } };
+    if (/^https?:\/\/[^\s]+$/i.test(cible)) return { outil: "ouvrir", args: { url: cible } };
+    if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(\/[^\s]*)?$/i.test(cible)) return { outil: "ouvrir", args: { url: "https://" + cible } };
   }
+
   if (/^(?:[eé]teins|[eé]teindre)\s+(?:le\s+|mon\s+|ton\s+)?(?:pc|ordinateur|ordi)\b/i.test(sans)) {
     return { outil: "action_pc", args: { action: "eteindre" } };
   }

@@ -127,7 +127,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v98";
+const VERSION = "v99";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -3685,7 +3685,10 @@ export default {
         const ordre = commandeDirecte(texte);
         if (ordre && !image && !revisions) {
           try {
-            const rep = await espaceExecuter({ env }, ordre.outil, ordre.args);
+            const ouvrir = ordre.outil === "ouvrir" ? String(ordre.args.url || "") : "";
+            const rep = ordre.outil === "ouvrir"
+              ? (ouvrir ? "J'ouvre " + ouvrir + "." : "Dis-moi quel site ouvrir.")
+              : await espaceExecuter({ env }, ordre.outil, ordre.args);
             if (rep) {
               await budgetAjouter(env, texte, rep);
               await Promise.all([
@@ -3699,19 +3702,19 @@ export default {
               if (sortie === "flux") {
                 const corps = JSON.stringify({ debut: true }) + "\n"
                   + JSON.stringify({ t: rep }) + "\n"
-                  + JSON.stringify({ fin: true, reponse: rep, pourquoi }) + "\n";
+                  + JSON.stringify({ fin: true, reponse: rep, pourquoi, ouvrir }) + "\n";
                 return new Response(corps, {
                   headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", ...CORS },
                 });
               }
               if (sortie === "text") {
-                return json({ question: texte, reponse: rep, outils: [{ outil: ordre.outil, args: ordre.args }], pourquoi });
+                return json({ question: texte, reponse: rep, ouvrir, outils: [{ outil: ordre.outil, args: ordre.args }], pourquoi });
               }
               const audio = await demanderAFish(rep, env);
               return new Response(audio, {
                 headers: {
                   "Content-Type": "audio/mpeg", "Content-Length": String(audio.byteLength),
-                  "X-Reponse": encodeURIComponent(rep).slice(0, 900), "Cache-Control": "no-store", ...CORS,
+                  "X-Reponse": encodeURIComponent(rep).slice(0, 900), "X-Ouvrir": ouvrir, "Cache-Control": "no-store", ...CORS,
                 },
               });
             }

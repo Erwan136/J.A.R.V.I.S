@@ -1676,7 +1676,36 @@ async function resumerSiBesoin() {
   } catch (e) { /* silencieux : ne doit jamais gener */ }
 }
 
-async function reponseFlux(texte, image, t0) {
+const SITES_CONNUS = {
+  "ecole directe": "https://www.ecoledirecte.com",
+  "ecoledirecte": "https://www.ecoledirecte.com",
+  "ecole-directe": "https://www.ecoledirecte.com",
+  "google": "https://www.google.com",
+  "youtube": "https://www.youtube.com",
+  "gmail": "https://mail.google.com",
+  "whatsapp": "https://web.whatsapp.com",
+};
+
+/* Reconnait « ouvre X » et rend le lien. Fait ici, dans le geste du clic, pour
+   que le navigateur autorise l'ouverture : aucune fenetre, aucun fichier. */
+function lienDemande(texte) {
+  const t = String(texte || "").trim().replace(/\s+/g, " ");
+  const sans = t.replace(/^(?:jarvis|buffy)[,:\s]+/i, "");
+  const m = /^(?:ouvre|ouvrir|lance|va sur|acc[eè]de [aà])\s+(.+)$/i.exec(sans);
+  if (!m) return "";
+  const cible = m[1].trim()
+    .replace(/\s+(?:s'?il te pla[iî]t|stp|svp)$/i, "")
+    .replace(/[.,;!?»"']+$/, "")
+    .replace(/^(?:le site\s+(?:de\s+|d')?|la page\s+(?:de\s+|d')?|le site web\s+(?:de\s+|d')?)/i, "")
+    .trim();
+  const cle = cible.toLowerCase();
+  if (SITES_CONNUS[cle]) return SITES_CONNUS[cle];
+  if (/^https?:\/\/[^\s]+$/i.test(cible)) return cible;
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(\/[^\s]*)?$/i.test(cible)) return "https://" + cible;
+  return "";
+}
+
+async function reponseFlux(texte, image, t0, dejaOuvert) {
   const corps = { text: texte, mode };
   if (mode === "revisions") corps.matiere = matiereRev;
   corps.archive = await gArchiveContexte(texte, mode === "revisions" ? matiereRev : null);
@@ -1713,6 +1742,10 @@ async function reponseFlux(texte, image, t0) {
     try { o = JSON.parse(ligne); } catch (e) { return; }
     if (o.erreur) { erreur = String(o.erreur); return; }
     if (o.fin && o.pourquoi) pourquoiEnCours = o.pourquoi;
+    if (o.ouvrir && !dejaOuvert) {
+      dejaOuvert = true;
+      try { window.open(String(o.ouvrir), "_blank"); } catch (e) { /* bloque par le navigateur */ }
+    }
     if (typeof o.t === "string" && o.t) {
       complet += o.t;
       messages[place].texte = complet;
@@ -1741,6 +1774,10 @@ async function reponseFlux(texte, image, t0) {
 
 async function parler(texte) {
   if (occupe) return;
+  const lien = mode === "revisions" ? "" : lienDemande(texte);
+  if (lien) {
+    try { window.open(lien, "_blank"); } catch (e) { /* le serveur le renverra */ }
+  }
   occupe = true;
   autoCoupe = false;
   if (capture && capture.but === "veille") {
@@ -1762,7 +1799,7 @@ async function parler(texte) {
   if (sonActif && !enQuestion()) demarrerEcouteStop();
   try {
     if (!enQuestion()) {
-      await reponseFlux(texte, image, t0);
+      await reponseFlux(texte, image, t0, !!lien);
     } else {
       const corps = { text: texte, mode };
       if (mode === "revisions") corps.matiere = matiereRev;

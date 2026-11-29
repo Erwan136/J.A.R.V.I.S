@@ -174,10 +174,13 @@ test("l'outil action_pc propose bien une action au lieu de refuser", async () =>
 
 test("« ouvre ecoledirecte.com » devient un ordre direct, pas un refus", () => {
   const r = commandeDirecte("ouvre ecoledirecte.com");
-  assert.deepEqual(r, { outil: "action_pc", args: { action: "ouvrir_url", cible: "https://ecoledirecte.com" } });
+  assert.deepEqual(r, { outil: "ouvrir", args: { url: "https://ecoledirecte.com" } });
 
   const avecJarvis = commandeDirecte("Jarvis, ouvre https://example.com/a?b=1");
-  assert.equal(avecJarvis.args.cible, "https://example.com/a?b=1");
+  assert.equal(avecJarvis.args.url, "https://example.com/a?b=1");
+
+  assert.equal(commandeDirecte("ouvre École Directe").args.url, "https://www.ecoledirecte.com");
+  assert.equal(commandeDirecte("ouvre le site de l'école directe").args.url, "https://www.ecoledirecte.com");
 
   assert.equal(commandeDirecte("éteins le pc").args.action, "eteindre");
   assert.equal(commandeDirecte("verrouille la session").args.action, "verrouiller");
