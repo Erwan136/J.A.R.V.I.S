@@ -476,6 +476,7 @@
   .gcoller-actions { display: flex; gap: 8px; }
   .gcoller-actions button { flex: 1 1 auto; height: 42px; border-radius: 10px; }
   #genregistrer { background: #14181d; border-color: #14181d; color: #ffffff; }
+.pied-copie{border:0;background:transparent;color:inherit;opacity:.6;font:inherit;font-size:11px;cursor:pointer;padding:0 8px 0 0;text-decoration:underline}
 </style>
 <link rel="stylesheet" href="espace.css?v=40.1" />
 </head>
@@ -1229,9 +1230,20 @@ function afficherPropositionsChat() {
 }
 
 let notesVives = [];
-function piedReponse(p) {
+function piedReponse(p, texte) {
   const d = document.createElement("div");
   d.className = "pied-reponse";
+  if (texte) {
+    const copie = document.createElement("button");
+    copie.type = "button";
+    copie.className = "pied-copie";
+    copie.textContent = "⧉ copier";
+    copie.addEventListener("click", () => {
+      if (!navigator.clipboard) { toast("copie impossible ici"); return; }
+      navigator.clipboard.writeText(String(texte)).then(() => toast("copié")).catch(() => toast("copie impossible"));
+    });
+    d.appendChild(copie);
+  }
   const sources = (p.sources || []).filter((x) => x && x.url);
   if (sources.length) {
     const row = document.createElement("div");
@@ -1284,7 +1296,7 @@ function rendre() {
   messages.forEach((m, i) => {
     const el = elementMessage(m, i);
     fil.appendChild(el);
-    if (m.qui !== "moi" && m.pourquoi) el.appendChild(piedReponse(m.pourquoi));
+    if (m.qui !== "moi" && m.pourquoi) el.appendChild(piedReponse(m.pourquoi, m.texte));
   });
   afficherPropositionsChat();
   enBas();
