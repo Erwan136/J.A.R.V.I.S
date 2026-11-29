@@ -1745,12 +1745,21 @@ async function reponseFlux(texte, image, t0, dejaOuvert) {
   corps.archive = await archiveBridee(texte, mode === "revisions" ? matiereRev : null);
   if (image) corps.image = { mime: image.mime, data: image.base64 };
   tracer("envoi", (mode || "") + " " + String(texte || "").slice(0, 60));
-  const r = await fetch("ask?fmt=flux&t=" + encodeURIComponent(jeton), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(corps),
-    signal: controleur.signal,
-  });
+  // Si le serveur ne repond rien en 20 s, on le dit : plus jamais de silence.
+  let delaiDepasse = false;
+  const garde = setTimeout(() => { delaiDepasse = true; try { controleur.abort(); } catch (e) {} }, 20000);
+  let r;
+  try {
+    r = await fetch("ask?fmt=flux&t=" + encodeURIComponent(jeton), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(corps),
+      signal: controleur.signal,
+    });
+  } finally {
+    clearTimeout(garde);
+  }
+  if (delaiDepasse) throw new Error("pas de réponse du serveur en 20 s");
   if (!r.ok) {
     const d = await r.json().catch(() => ({}));
     throw new Error(d.erreur || ("erreur " + r.status));
