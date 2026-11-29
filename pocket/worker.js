@@ -131,8 +131,10 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v103";
+const VERSION = "v106";
 const journalDelais = { contexte: null, modele: null, quand: null };
+// Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
+const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -1658,7 +1660,7 @@ async function contexteBride(texte, env) {
   try {
     const r = await Promise.race([
       contexte(texte, env),
-      new Promise((res) => setTimeout(() => res(""), 12000)),
+      new Promise((res) => setTimeout(() => res(""), 8000)),
     ]);
     journalDelais.contexte = Date.now() - debut;
     return r || "";
@@ -2368,7 +2370,7 @@ async function fetchGemini(env, url, init, useCase, attente) {
     let panne = null;
     try {
       // Aucune requete ne doit rester pendue : 60 s maximum par appel modele.
-      const avecDelai = init.signal ? init : { ...init, signal: AbortSignal.timeout(rapide ? 20000 : 60000) };
+      const avecDelai = init.signal ? init : { ...init, signal: AbortSignal.timeout(rapide ? 20000 : 45000) };
       reponse = await client.fetch(avecCle(url, cles[index]), avecDelai);
     } catch (e) {
       panne = e;
@@ -2937,6 +2939,24 @@ export default {
       }
     }
 
+    if (url.pathname === "/trace" && request.method === "POST") {
+      // Fil de diagnostic envoye par la page : ou en est l'envoi d'un message ?
+      try {
+        const o = await request.json().catch(() => ({}));
+        const etape = String(o.etape || "").slice(0, 40);
+        const detail = String(o.detail || "").slice(0, 200);
+        if (etape) {
+          await env.DB.prepare("CREATE TABLE IF NOT EXISTS traces (id INTEGER PRIMARY KEY AUTOINCREMENT, quand TEXT, etape TEXT, detail TEXT)").run();
+          await env.DB.prepare("INSERT INTO traces (quand, etape, detail) VALUES (?,?,?)")
+            .bind(new Date().toISOString(), etape, detail).run();
+          await env.DB.prepare("DELETE FROM traces WHERE id <= (SELECT MAX(id) - 30 FROM traces)").run().catch(() => {});
+        }
+        return json({ ok: true });
+      } catch (e) {
+        return json({ ok: false }, 200);
+      }
+    }
+
     if (url.pathname === "/actions-pc") {
       // File d'actions que le PC de Monsieur vient chercher, une par une.
       try {
@@ -3213,6 +3233,13 @@ export default {
         })(),
         modele: modelePrincipal(env),
         delais: {...journalDelais},
+        chat: {...etatChat, duree: etatChat.debut ? Date.now() - etatChat.debut : null},
+        traces: await (async () => {
+          try {
+            const r = await env.DB.prepare("SELECT quand, etape, detail FROM traces ORDER BY id DESC LIMIT 8").all();
+            return (r.results || []).reverse();
+          } catch (e) { return null; }
+        })(),
         agentPC: !!(env.SYNC_KEY || env.ECOLODIRECTE_MDP || env.APP_TOKEN),
         agentPCLe: ["SYNC_KEY", "ECOLODIRECTE_MDP", "APP_TOKEN"].filter((n) => !!env[n]),
         agentGithub: !!env.GH_AGENT_TOKEN,
@@ -3760,14 +3787,21 @@ export default {
                 if (!vivant) return;
                 try { controleur.enqueue(encodeur.encode(JSON.stringify(o) + "\n")); } catch (e) { vivant = false; }
               };
+              etatChat.debut = Date.now();
+              etatChat.etape = "recu";
+              etatChat.canal = canal;
+              etatChat.erreur = null;
               envoie({ debut: true });
               // Un signe de vie regulier : la page ne doit jamais croire que
               // c'est fini pendant que le modele travaille.
               const pouls = setInterval(() => envoie({ attente: true }), 8000);
               try {
                 dernieresSources = [];
+                etatChat.etape = "contexte";
                 const ctxFlux = await contexteBride(texte, env);
+                etatChat.etape = "modele";
                 const reponse = await discuterFlux(texte, env, ctxFlux, canal, { riche, image, revisions, matiere, archive }, attente, (t) => envoie({ t }));
+                etatChat.etape = "ecriture";
                 await budgetAjouter(env, texte, reponse);
                 envoie({ fin: true, reponse, pourquoi: await pourquoiReponse(env) });
                 const taches = [
@@ -3779,8 +3813,10 @@ export default {
                 }
                 await Promise.all(taches.map((p) => p.catch(() => {})));
               } catch (e) {
+                etatChat.erreur = String((e && e.message) || e).slice(0, 160);
                 envoie({ erreur: erreurDouce(e) });
               } finally {
+                etatChat.etape = etatChat.etape === "ecriture" ? "fini" : "arrete";
                 vivant = false;
                 try { clearInterval(pouls); } catch (e) {}
                 try { controleur.close(); } catch (e) {}

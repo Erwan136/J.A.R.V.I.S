@@ -1684,6 +1684,19 @@ const SITES_CONNUS = {
   whatsapp: "https://web.whatsapp.com",
 };
 
+/* Trace de diagnostic : la page raconte ses etapes au serveur, pour qu'on
+   puisse voir ou un envoi se bloque sans ouvrir la console. */
+function tracer(etape, detail) {
+  try {
+    fetch("trace", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ etape, detail: String(detail || "").slice(0, 180), v: "106" }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch (e) { /* jamais bloquant */ }
+}
+
 function compacter(t) {
   return String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
 }
@@ -1731,6 +1744,7 @@ async function reponseFlux(texte, image, t0, dejaOuvert) {
   if (mode === "revisions") corps.matiere = matiereRev;
   corps.archive = await archiveBridee(texte, mode === "revisions" ? matiereRev : null);
   if (image) corps.image = { mime: image.mime, data: image.base64 };
+  tracer("envoi", (mode || "") + " " + String(texte || "").slice(0, 60));
   const r = await fetch("ask?fmt=flux&t=" + encodeURIComponent(jeton), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -1741,6 +1755,7 @@ async function reponseFlux(texte, image, t0, dejaOuvert) {
     const d = await r.json().catch(() => ({}));
     throw new Error(d.erreur || ("erreur " + r.status));
   }
+  tracer("repondu", r.status);
   const voix = sonActif ? voixContinue() : null;
   const place = messages.push({ qui: "lui", texte: "", iso: new Date().toISOString() }) - 1;
   let complet = "";
@@ -1756,6 +1771,7 @@ async function reponseFlux(texte, image, t0, dejaOuvert) {
   modeAffichage("parle", "transmission vocale");
   let chien = null;
   let notePatience = false;
+  let dernierSigneTrace = false;
   let dernierSigne = performance.now();
   const surveiller = () => {
     if (chien) clearTimeout(chien);
@@ -1765,7 +1781,7 @@ async function reponseFlux(texte, image, t0, dejaOuvert) {
         notePatience = true;
         note("ça prend du temps, je continue…");
       }
-      if (performance.now() - dernierSigne > 75000 || performance.now() - t0 > 180000) {
+      if (performance.now() - dernierSigne > 75000 || performance.now() - t0 > 120000) {
         chien = null;
         note("trop long, j'ai arrêté. Réessaie.", true);
         interrompre();
@@ -1783,6 +1799,10 @@ async function reponseFlux(texte, image, t0, dejaOuvert) {
     let o = null;
     try { o = JSON.parse(ligne); } catch (e) { return; }
     if (o.erreur) { erreur = String(o.erreur); return; }
+    if (o.attente) {
+      const s = Math.round((performance.now() - t0) / 1000);
+      modeAffichage("pense", "encore un instant… " + s + " s");
+    }
     if (o.fin && o.pourquoi) pourquoiEnCours = o.pourquoi;
     if (o.ouvrir && !dejaOuvert) {
       dejaOuvert = true;
@@ -1798,6 +1818,7 @@ async function reponseFlux(texte, image, t0, dejaOuvert) {
   for (;;) {
     const { done, value } = await lecteur.read();
     if (done) break;
+    if (!dernierSigneTrace) { dernierSigneTrace = true; tracer("premier-octet", value ? value.length : 0); }
     dernierSigne = performance.now();
     tampon += dec.decode(value, { stream: true });
     const lignes = tampon.split("\n");
@@ -1825,6 +1846,10 @@ async function parler(texte) {
     try { window.open(lien, "_blank"); } catch (e) { /* le serveur le renverra */ }
   }
   occupe = true;
+  let minuterie = null;
+  // Tout ce qui suit est protege : la moindre erreur d'affichage ne doit pas
+  // laisser la page verrouillee avec un champ desactive.
+  try {
   autoCoupe = false;
   if (capture && capture.but === "veille") {
     veilleBloquee = true;
@@ -1843,12 +1868,11 @@ async function parler(texte) {
 
   controleur = new AbortController();
   // Meme en mode question, aucune attente muette de plus de 90 secondes.
-  const minuterie = setTimeout(() => {
+  minuterie = setTimeout(() => {
     note("pas de réponse en 90 s, j'ai arrêté. Réessaie.", true);
     interrompre();
   }, 90000);
   if (sonActif && !enQuestion()) demarrerEcouteStop();
-  try {
     if (!enQuestion()) {
       await reponseFlux(texte, image, t0, !!lien);
     } else {
@@ -1884,7 +1908,8 @@ async function parler(texte) {
       }
     }
   } catch (e) {
-    if (String(e && e.name) !== "AbortError") note(String(e.message || e), true);
+    tracer("erreur", String((e && e.name) || "") + " " + String((e && e.message) || e || ""));
+    if (String(e && e.name) !== "AbortError") note(String((e && e.message) || e || "incident"), true);
   } finally {
     clearTimeout(minuterie);
     controleur = null;
