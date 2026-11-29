@@ -126,7 +126,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v81";
+const VERSION = "v82";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -2846,7 +2846,16 @@ export default {
         const jour = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Paris" });
         let texte = "Bonjour Monsieur. Nous sommes le " + jour + ".\n";
         const e = await ecoleLire(env);
-        if (e && e.texte) texte += "\nÀ faire :\n" + String(e.texte).replace(/\s+/g, " ").slice(0, 600) + "\n";
+        if (e && e.texte) {
+          const age = (Date.now() - new Date(e.maj).getTime()) / 3600000;
+          const quand = age < 24 ? "synchronisé il y a " + Math.max(1, Math.round(age)) + " h"
+            : "dernière synchro il y a " + Math.round(age / 24) + " jour(s)";
+          const perime = age > 72;
+          texte += "\nÀ faire (" + quand + (perime ? ", probablement périmé" : "") + ") :\n"
+            + String(e.texte).replace(/\s+/g, " ").slice(0, 600) + "\n";
+        } else {
+          texte += "\nDevoirs : aucune synchronisation École Directe pour l'instant.\n";
+        }
         let titres = "";
         try { titres = await actualites(""); } catch (err) { titres = ""; }
         if (titres && String(titres).indexOf("indisponible") < 0) texte += "\nÀ la une :\n" + String(titres).slice(0, 500) + "\n";
@@ -2871,6 +2880,11 @@ export default {
     }
 
     if (url.pathname === "/health") {
+      let ecoleInfo = null;
+      try {
+        const e = await ecoleLire(env);
+        ecoleInfo = e && e.texte ? { maj: e.maj || "", taille: String(e.texte).length } : null;
+      } catch (err) { ecoleInfo = null; }
       let google = false;
       try {
         google = !!(await jetonGoogle(env));
@@ -2889,6 +2903,7 @@ export default {
         google,
         ecole: !!env.GOOGLE2_REFRESH_TOKEN,
         ecoledirecte: !!(env.ECOLODIRECTE_ID && env.ECOLODIRECTE_MDP),
+        ecoleSync: ecoleInfo,
         modele: modelePrincipal(env),
         agentGithub: !!env.GH_AGENT_TOKEN,
         protege: !!env.APP_TOKEN,

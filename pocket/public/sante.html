@@ -81,6 +81,10 @@ async function chargerEtat() {
   etat.appendChild(carte("Gemini", h.gemini ? "prêt" : "absent", h.protege ? "accès protégé" : "accès libre"));
   const t = h.derniereTranscription;
   etat.appendChild(carte("dernière dictée", t ? t.ms + " ms" : "—", t ? t.caracteres + " caractères · " + quand(t.quand) : "aucune depuis le démarrage"));
+  const e = h.ecoleSync;
+  const ageH = e && e.maj ? (Date.now() - new Date(e.maj).getTime()) / 3600000 : null;
+  etat.appendChild(carte("devoirs", e ? (ageH < 24 ? Math.max(1, Math.round(ageH)) + " h" : Math.round(ageH / 24) + " j") : "jamais",
+    e ? "dernière synchro École Directe" : "aucune synchro : le PC n'a pas envoyé les devoirs"));
   const a = h.agentEtape;
   etat.appendChild(carte("agent", a ? a.progres + " %" : "au repos", a ? a.etape : "aucune préparation en cours"));
   pied.textContent = "mis à jour " + new Date().toLocaleTimeString("fr-FR");
