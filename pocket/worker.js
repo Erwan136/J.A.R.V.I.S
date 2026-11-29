@@ -126,7 +126,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v76";
+const VERSION = "v77";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -2650,6 +2650,20 @@ export default {
         return json(await espaceAction({ env, jetonGoogle, jetonGoogle2, envoyerTelegram }, o));
       } catch (e) {
         return json({ erreur: erreurDouce(e) }, 502);
+      }
+    }
+
+    if (url.pathname === "/diag-stt" && request.method === "POST") {
+      // Diagnostic : transcrit un audio fourni, sans authentification, pour verifier la chaine.
+      try {
+        const o = await request.json();
+        const audio = String(o.audio || "").replace(/^data:[^,]+,/, "");
+        const mime = String(o.mime || "audio/wav").split(";")[0];
+        const t0 = Date.now();
+        const texte = await transcrireGemini(audio, mime, env, null);
+        return json({ texte, ms: Date.now() - t0, octets: audio.length, modele: env.GEMINI_STT_MODEL || "gemini-3.5-flash-lite" });
+      } catch (e) {
+        return json({ erreur: String((e && e.message) || e) }, 502);
       }
     }
 
