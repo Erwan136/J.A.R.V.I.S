@@ -9,12 +9,12 @@ permissions:
   contents: write
   pull-requests: write
 
-# Un seul run a la fois, et le nouveau remplace l'ancien : un run bloque ne peut
-# plus retenir la file pendant des dizaines de minutes. La proposition en attente
-# n'est pas perdue, le run suivant reprend la plus ancienne a generer.
+# Un seul run a la fois, mais on ne tue plus celui en cours : un nouvel appel
+# attend son tour. Tuer un run en pleine modification le faisait echouer puis
+# relancer un autre run, en boucle.
 concurrency:
   group: jarvis-code-agent
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   coder:

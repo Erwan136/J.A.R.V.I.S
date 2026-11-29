@@ -126,7 +126,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v63";
+const VERSION = "v64";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -1356,6 +1356,18 @@ let demandeOriginelle = "";
 async function declencherAgent(env, execution) {
   const jeton = String((env && env.GH_AGENT_TOKEN) || "").trim();
   if (!jeton) return false;
+  // Un run dure plusieurs minutes : sans ce garde-fou, chaque evenement
+  // (validation, refus, nouvel essai) relancait un run qui annulait le
+  // precedent en pleine action, et les propositions echouaient en cascade.
+  try {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT)").run();
+    const vu = await env.DB.prepare("SELECT valeur FROM reglages WHERE cle = 'agent_dernier_lancement'").first();
+    const dernier = Number((vu && vu.valeur) || 0);
+    if (Date.now() - dernier < 60000) return false;
+    await env.DB.prepare("INSERT INTO reglages (cle, valeur) VALUES ('agent_dernier_lancement', ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur").bind(String(Date.now())).run();
+  } catch (e) {
+    // Sans base : on prefere quand meme lancer, sinon l'agent ne partirait jamais.
+  }
   const tache = (async () => {
     try {
       const r = await fetch(
@@ -2869,7 +2881,7 @@ export default {
             await env.DB.prepare(
               "UPDATE propositions SET statut = ?, resume = COALESCE(?, resume), maj = ? WHERE id = ?",
             ).bind(statut, resume, maintenant, id).run();
-            if (statut === "validee_web" || statut === "refusee") await declencherAgent(env, execution);
+            if (statut === "validee_web") await declencherAgent(env, execution);
             return json({ ok: true, id, statut });
           }
           const demande = String(b.demande || "").trim();
