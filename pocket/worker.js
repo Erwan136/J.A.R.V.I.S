@@ -3179,6 +3179,7 @@ export default {
         ecoleSync: ecoleInfo,
         budget: await budgetLire(env),
         modele: modelePrincipal(env),
+        agentPC: !!(env.SYNC_KEY || env.ECOLODIRECTE_MDP || env.APP_TOKEN),
         agentGithub: !!env.GH_AGENT_TOKEN,
         protege: !!env.APP_TOKEN,
         clesMuettes: clesMuettes.size,
