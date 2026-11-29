@@ -62,7 +62,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v49";
+const VERSION = "v50";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions",
@@ -178,8 +178,15 @@ function json(obj, status) {
 
 function erreurDouce(e) {
   const m = String((e && e.message) || e || "");
+  const statut = Number((e && e.statut) || 0);
   if (/too many subrequests|subrequest/i.test(m)) {
     return "Trop de recherches en une seule fois, Monsieur. Demandez-moi une seule chose à la fois : je répondrai sans dépasser la limite.";
+  }
+  if (statut === 503 || statut === 500 || /"code":\s*50[03]|UNAVAILABLE|high demand|overloaded/i.test(m)) {
+    return "Gemini est surchargé chez Google à cet instant (erreur 503), pas de votre faute. Réessayez dans quelques secondes, Monsieur.";
+  }
+  if (statut === 429 || /RESOURCE_EXHAUSTED|quota/i.test(m)) {
+    return "Trop de demandes envoyées à Gemini en peu de temps. Attendez une quinzaine de secondes puis redemandez, Monsieur.";
   }
   return m;
 }
@@ -1492,23 +1499,50 @@ function clientGemini(env, useCase, attente) {
   };
 }
 
+// Gemini renvoie parfois 503 (surcharge) ou 429 (quota) sur un pic : on reessaie
+// deux fois avant d'abandonner, sinon un simple pic casse la conversation.
+async function fetchGemini(env, url, init, useCase, attente) {
+  const client = clientGemini(env, useCase || "chat", attente);
+  const reessayable = (s) => s === 429 || s === 500 || s === 503 || s === 504;
+  let reponse = null;
+  for (let essai = 0; essai < 3; essai++) {
+    reponse = await client.fetch(url, init);
+    if (reponse.ok || !reessayable(reponse.status) || essai === 2) return reponse;
+    try { await reponse.body.cancel(); } catch (e) {}
+    await new Promise((r) => setTimeout(r, essai === 0 ? 700 : 1800));
+  }
+  return reponse;
+}
+
+function erreurGemini(statut, corps) {
+  const e = new Error("Gemini " + statut + " " + String(corps || "").slice(0, 200));
+  e.statut = statut;
+  return e;
+}
+
 async function appelGeminiModele(env, corps, modele, useCase, attente) {
   const url = "https://generativelanguage.googleapis.com/v1beta/models/"
     + modele + ":generateContent?key=" + env.GEMINI_API_KEY;
-  const client = clientGemini(env, useCase || "chat", attente);
-  const r = await client.fetch(url, {
+  const r = await fetchGemini(env, url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(corps),
-  });
+  }, useCase || "chat", attente);
   const data = await r.json();
-  if (!r.ok) throw new Error("Gemini " + r.status + " " + JSON.stringify(data).slice(0, 200));
+  if (!r.ok) throw erreurGemini(r.status, JSON.stringify(data));
   const cand = (data.candidates || [])[0] || {};
   return ((cand.content || {}).parts) || [];
 }
 
 async function appelGemini(env, corps, useCase, attente) {
-  return appelGeminiModele(env, corps, env.GEMINI_MODEL || "gemini-3.5-flash-lite", useCase, attente);
+  const principal = env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+  try {
+    return await appelGeminiModele(env, corps, principal, useCase, attente);
+  } catch (e) {
+    const secours = env.GEMINI_MODEL_SECOURS || "gemini-3.5-flash";
+    if (!e || e.statut !== 503 || secours === principal) throw e;
+    return appelGeminiModele(env, corps, secours, useCase, attente);
+  }
 }
 
 async function discuter(texte, env, ctx, trace, canal, options, attente) {
@@ -1598,15 +1632,14 @@ async function geminiFlux(env, corps, useCase, attente, onTexte) {
   const modele = env.GEMINI_MODEL || "gemini-3.5-flash-lite";
   const url = "https://generativelanguage.googleapis.com/v1beta/models/"
     + modele + ":streamGenerateContent?alt=sse&key=" + env.GEMINI_API_KEY;
-  const client = clientGemini(env, useCase || "chat", attente);
-  const r = await client.fetch(url, {
+  const r = await fetchGemini(env, url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(corps),
-  });
+  }, useCase || "chat", attente);
   if (!r.ok) {
     const t = await r.text().catch(() => "");
-    throw new Error("Gemini flux " + r.status + " " + t.slice(0, 200));
+    throw erreurGemini(r.status, t);
   }
   const lecteur = r.body.getReader();
   const dec = new TextDecoder();
