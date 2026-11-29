@@ -14,9 +14,9 @@ const GEM_BASE = (process.env.GEMINI_BASE_URL || "https://generativelanguage.goo
 let fournisseur = GEM_KEY ? "gemini" : "groq";
 const GH_TOKEN = (process.env.GH_TOKEN || process.env.GITHUB_TOKEN || "").trim();
 const REPO_SLUG = (process.env.GITHUB_REPOSITORY || "").trim();
-const MAX_ETAPES = Math.min(Math.max(Number(process.env.AGENT_MAX_STEPS) || 24, 4), 60);
-const ESPACEMENT_MS = Math.max(Number(process.env.GEMINI_ESPACEMENT_MS) || 4000, 1000);
-const PAUSE_INITIALE_MS = Math.max(Number(process.env.GEMINI_PAUSE_INITIALE_MS) || 2000, 0);
+const MAX_ETAPES = Math.min(Math.max(Number(process.env.AGENT_MAX_STEPS) || 12, 4), 60);
+const ESPACEMENT_MS = Math.max(Number(process.env.GEMINI_ESPACEMENT_MS) || 2000, 1000);
+const PAUSE_INITIALE_MS = Math.max(Number(process.env.GEMINI_PAUSE_INITIALE_MS) || 1000, 0);
 let dernierAppel = 0;
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -355,6 +355,7 @@ const CONSIGNE = [
   "- Si la demande est dangereuse ou impossible, n'écris rien et explique-le dans terminer.",
   "- Tu dois modifier au moins un fichier : terminer sans aucune écriture est refusé et te renvoie une erreur.",
   "- Méthode pour une modification d'interface : 1) chercher_dans_code avec un mot visible à l'écran (ex. « HISTORIQUE ») ; 2) lire_fichier avec debut = ligne trouvée - 40 et nombre = 100 ; 3) remplacer_texte avec un extrait exact de 2 à 10 lignes copié depuis cette lecture ; 4) terminer.",
+  "- Va vite : 8 appels d'outils suffisent. Une recherche, une lecture ciblée, une modification, terminer. Ne relis jamais un fichier déjà lu et n'explore pas les dossiers un par un.",
   "- Quand c'est fini, appelle terminer avec un résumé en une phrase. Le build est lancé automatiquement ; s'il échoue, corrige.",
 ].join("\n");
 
@@ -550,8 +551,13 @@ async function boucleGemini(proposition) {
 }
 
 async function generer(proposition) {
+  const debut = Date.now();
   const branche = preparer(proposition.id);
   const resume = await boucleGemini(proposition);
+  const secondes = Math.round((Date.now() - debut) / 1000);
+  // Une annotation publique avec le chrono : on peut mesurer un vrai run sans
+  // ouvrir les logs (qui demandent une connexion GitHub).
+  console.log("::notice::agent " + secondes + "s, " + journal.length + " outils : " + journal.slice(-8).join(" → "));
 
   // "add -N" fait apparaître aussi les nouveaux fichiers dans le diff.
   git(["add", "-N", "--", "pocket"]);
