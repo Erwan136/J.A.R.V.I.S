@@ -1,5 +1,5 @@
 import { griffin } from "@winding-labs/griffin";
-import { espaceAction, espaceExecuter, espacePreparer, poulsEspace, pcPrendre, pcResultat, ESPACE_OUTILS, CONSIGNE_ESPACE } from "./espace_serveur.js";
+import { espaceAction, espaceExecuter, espacePreparer, poulsEspace, pcPrendre, pcResultat, commandeDirecte, ESPACE_OUTILS, CONSIGNE_ESPACE } from "./espace_serveur.js";
 import { CATALOGUE } from "./catalogue.js";
 
 // Ligne dure, partagee par tous les modes : pas de flagornerie, un verdict
@@ -3673,6 +3673,44 @@ export default {
 
         if (!matiere || MATIERES_REV.indexOf(matiere) < 0) matiere = "";
         const canal = revisions ? ("revisions" + (matiere ? ":" + matiere : "")) : "telephone";
+
+        // Ordres nets (« ouvre ecoledirecte.com », « eteins le pc ») : on agit
+        // directement, sans laisser le modele repondre qu'il ne peut pas.
+        const ordre = commandeDirecte(texte);
+        if (ordre && !image && !revisions) {
+          try {
+            const rep = await espaceExecuter({ env }, ordre.outil, ordre.args);
+            if (rep) {
+              await budgetAjouter(env, texte, rep);
+              await Promise.all([
+                filEcrire(env, canal, "user", texte),
+                filEcrire(env, canal, "assistant", rep),
+                memoireEcrire(env, "user", texte),
+                memoireEcrire(env, "assistant", rep),
+              ].map((p) => p.catch(() => {})));
+              const pourquoi = await pourquoiReponse(env);
+              const sortie = url.searchParams.get("fmt");
+              if (sortie === "flux") {
+                const corps = JSON.stringify({ debut: true }) + "\n"
+                  + JSON.stringify({ t: rep }) + "\n"
+                  + JSON.stringify({ fin: true, reponse: rep, pourquoi }) + "\n";
+                return new Response(corps, {
+                  headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", ...CORS },
+                });
+              }
+              if (sortie === "text") {
+                return json({ question: texte, reponse: rep, outils: [{ outil: ordre.outil, args: ordre.args }], pourquoi });
+              }
+              const audio = await demanderAFish(rep, env);
+              return new Response(audio, {
+                headers: {
+                  "Content-Type": "audio/mpeg", "Content-Length": String(audio.byteLength),
+                  "X-Reponse": encodeURIComponent(rep).slice(0, 900), "Cache-Control": "no-store", ...CORS,
+                },
+              });
+            }
+          } catch (e) { /* si l'action echoue, le modele repond normalement */ }
+        }
 
         if (url.searchParams.get("fmt") === "flux") {
           const encodeur = new TextEncoder();

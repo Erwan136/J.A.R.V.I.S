@@ -16,7 +16,13 @@ let pret = false;
 
 export const CONSIGNE_ESPACE = " Tu disposes aussi de son ESPACE personnel (taches du jour, projets, dossiers, notes) :"
   + " quand il demande de noter, ranger, planifier ou retenir une chose a faire, utilise les outils espace_*"
-  + " et execute directement, sans demander confirmation.";
+  + " et execute directement, sans demander confirmation."
+  + " Tu peux aussi AGIR SUR SON PC WINDOWS avec l'outil action_pc : ouvrir un site, ouvrir un dossier,"
+  + " faire une capture d'ecran, verrouiller, eteindre. Tu ne l'executes pas toi-meme : tu appelles action_pc,"
+  + " l'action apparait dans son espace, il la confirme, et le petit agent local (agent_pc.py) l'execute."
+  + " Pour « ouvre ecoledirecte.com », appelle action_pc avec action ouvrir_url et cible https://www.ecoledirecte.com."
+  + " Ne reponds jamais que c'est impossible, qu'il n'y a pas d'acces, ou qu'il faudrait un programme local :"
+  + " ce programme existe deja. Si l'action est proposee, dis-le en une phrase et indique qu'il doit la confirmer.";
 
 export const ESPACE_OUTILS = [
   {
@@ -866,6 +872,33 @@ async function objectifsLire(ctx) {
     dbTous(ctx, "SELECT * FROM espace_jalons ORDER BY id ASC LIMIT 2000"),
   ]);
   return { ok: true, objectifs, jalons };
+}
+
+/* ---------- ordres directs ----------
+   Certains ordres ne doivent jamais dependre de l'humeur du modele : « ouvre
+   ecoledirecte.com » doit produire une action, pas un refus. On les reconnait
+   ici, une fois, avec des regles etroites. */
+export function commandeDirecte(entree) {
+  const t = String(entree || "").trim().replace(/\s+/g, " ");
+  const sans = t.replace(/^(?:jarvis|buffy)[,:\s]+/i, "");
+  const m = /^(?:ouvre|ouvrir|lance|va sur|acc[eè]de [aà]|go to)\s+(?:le site\s+(?:de\s+)?|la page\s+(?:de\s+)?|le site web\s+(?:de\s+)?)?(\S+)\s*$/i.exec(sans);
+  if (m) {
+    let cible = m[1].replace(/[.,;!?»"']+$/, "");
+    const web = /^https?:\/\/[^\s]+$/i.test(cible) || /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/[^\s]*)?$/i.test(cible);
+    if (web) {
+      if (!/^https?:\/\//i.test(cible)) cible = "https://" + cible;
+      return { outil: "action_pc", args: { action: "ouvrir_url", cible } };
+    }
+  }
+  if (/^(?:[eé]teins|[eé]teindre)\s+(?:le\s+|mon\s+|ton\s+)?(?:pc|ordinateur|ordi)\b/i.test(sans)) {
+    return { outil: "action_pc", args: { action: "eteindre" } };
+  }
+  if (/^verrouille(?:r)?\b/i.test(sans)) return { outil: "action_pc", args: { action: "verrouiller" } };
+  if (/^(?:capture|prends? (?:une )?capture|fais (?:une )?capture)/i.test(sans)) {
+    return { outil: "action_pc", args: { action: "capture_ecran" } };
+  }
+  if (/^annule\s+l['’]?extinction/i.test(sans)) return { outil: "action_pc", args: { action: "annuler_extinction" } };
+  return null;
 }
 
 /* ---------- actions sur le PC ---------- */

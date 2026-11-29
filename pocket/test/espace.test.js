@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { espaceAction, poulsEspace, pcPrendre, pcResultat } from "../espace_serveur.js";
+import { espaceAction, espaceExecuter, commandeDirecte, poulsEspace, pcPrendre, pcResultat } from "../espace_serveur.js";
 
 /* Petit D1 de bureau : SQLite en memoire, meme surface que Cloudflare D1. */
 class Stmt {
@@ -159,4 +159,33 @@ test("le serveur refuse une URL douteuse et une action inconnue", async () => {
   const c = await propre();
   await assert.rejects(() => espaceAction(c, { action: "pc", op: "creer", action_pc: "ouvrir_url", cible: "fichier:///etc/passwd" }), /URL/);
   await assert.rejects(() => espaceAction(c, { action: "pc", op: "creer", action_pc: "formater_disque" }), /inconnue/);
+});
+
+test("l'outil action_pc propose bien une action au lieu de refuser", async () => {
+  const c = await propre();
+  const texte = await espaceExecuter(c, "action_pc", { action: "ouvrir_url", cible: "https://www.ecoledirecte.com" });
+  assert.match(texte, /proposée/);
+  assert.match(texte, /confirmation/);
+  const liste = await espaceAction(c, { action: "pc" });
+  assert.equal(liste.actions.length, 1);
+  assert.equal(liste.actions[0].action, "ouvrir_url");
+  assert.equal(liste.actions[0].statut, "attente");
+});
+
+test("« ouvre ecoledirecte.com » devient un ordre direct, pas un refus", () => {
+  const r = commandeDirecte("ouvre ecoledirecte.com");
+  assert.deepEqual(r, { outil: "action_pc", args: { action: "ouvrir_url", cible: "https://ecoledirecte.com" } });
+
+  const avecJarvis = commandeDirecte("Jarvis, ouvre https://example.com/a?b=1");
+  assert.equal(avecJarvis.args.cible, "https://example.com/a?b=1");
+
+  assert.equal(commandeDirecte("éteins le pc").args.action, "eteindre");
+  assert.equal(commandeDirecte("verrouille la session").args.action, "verrouiller");
+  assert.equal(commandeDirecte("capture l'écran").args.action, "capture_ecran");
+});
+
+test("les phrases qui ne sont pas des ordres nets ne sont pas detournees", () => {
+  for (const q of ["ouvre le dossier", "quel temps fait-il", "comment ça va", "ouvre-moi des perspectives"]) {
+    assert.equal(commandeDirecte(q), null, q);
+  }
 });
