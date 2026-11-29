@@ -127,7 +127,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v84";
+const VERSION = "v85";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -2917,8 +2917,13 @@ export default {
           const quand = age < 24 ? "synchronisé il y a " + Math.max(1, Math.round(age)) + " h"
             : "dernière synchro il y a " + Math.round(age / 24) + " jour(s)";
           const perime = age > 72;
+          const utile = String(e.texte).split("\n")
+            .map((l) => l.trim())
+            .filter((l) => l && !/^(Releve|Eleve|Moyenne|DERNIERES NOTES)/i.test(l))
+            .slice(0, 12)
+            .join("\n");
           texte += "\nÀ faire (" + quand + (perime ? ", probablement périmé" : "") + ") :\n"
-            + String(e.texte).replace(/\s+/g, " ").slice(0, 600) + "\n";
+            + (utile || "rien de noté") + "\n";
         } else {
           texte += "\nDevoirs : aucune synchronisation École Directe pour l'instant.\n";
         }
