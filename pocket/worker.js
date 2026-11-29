@@ -127,7 +127,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v85";
+const VERSION = "v86";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -491,6 +491,9 @@ async function jetonGoogle2(env) {
 const ECOLE_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36";
 
 async function ecoleLogin(env) {
+  // Ecole Directe refuse les hebergeurs et signale l'IP : on ne tente plus rien
+  // depuis le serveur, la synchro passe par le PC (ecole_pc.py).
+  return { erreur: "ecole: synchro par le PC uniquement" };
   if (!env.ECOLODIRECTE_ID || !env.ECOLODIRECTE_MDP) return null;
   // ecoledirecte ne repond pas aux hebergeurs : on ne laisse jamais pendre la requete
   const r = await fetch("https://api.ecoledirecte.com/v3/login.awp?verbe=POST&v=4.101.4", {
@@ -2877,33 +2880,6 @@ export default {
       }
     }
 
-    if (url.pathname === "/diag-ecole") {
-      if (Date.now() - dernierDiagEcole < 300000) return json({ erreur: "diagnostic deja lance a l'instant" }, 429);
-      dernierDiagEcole = Date.now();
-      const r = await ecoleDevoirs(env);
-      // Aucun contenu personnel : seulement l'etat et des compteurs.
-      return json({
-        connecte: !!r.ok,
-        jours: r.ok ? new Set(r.lignes.map((l) => l.slice(0, 10))).size : 0,
-        lignes: r.ok ? r.lignes.length : 0,
-        erreur: r.ok ? "" : String(r.erreur || "").slice(0, 160),
-      });
-    }
-
-    if (url.pathname === "/ecole-refresh") {
-      try {
-        const cleE = request.headers.get("X-Token") || url.searchParams.get("k") || "";
-        const attenduE = env.APP_TOKEN || env.SYNC_KEY || env.ECOLODIRECTE_MDP;
-        if (!attenduE || cleE !== attenduE) return json({ erreur: "cle invalide" }, 401);
-        const r = await ecoleDevoirs(env);
-        if (!r.ok) return json({ ok: false, erreur: r.erreur }, 502);
-        await ecoleStocker(env, r.texte.slice(0, 8000));
-        return json({ ok: true, lignes: r.lignes.length, jours: new Set(r.lignes.map((l) => l.slice(0, 10))).size });
-      } catch (e) {
-        return json({ ok: false, erreur: String((e && e.message) || e) }, 502);
-      }
-    }
-
     if (url.pathname === "/brief") {
       try {
         const cleB = request.headers.get("X-Token") || url.searchParams.get("k") || "";
@@ -3193,22 +3169,6 @@ export default {
         if (!texte) return json({ erreur: "texte vide" }, 400);
         await ecoleStocker(env, texte);
         return json({ ok: true, longueur: texte.length });
-      } catch (ex) {
-        return json({ erreur: String((ex && ex.message) || ex) }, 502);
-      }
-    }
-
-    if (url.pathname === "/ecole") {
-      try {
-        const e = await ecoleLogin(env);
-        if (!e) return json({ erreur: "ECOLODIRECTE_ID / ECOLODIRECTE_MDP absents" }, 400);
-        if (e.erreur) return json(e, 400);
-        const quoi = url.searchParams.get("quoi") || "devoirs";
-        const chemin = quoi === "notes"
-          ? "eleves/" + e.id + "/notes.awp?verbe=GET&v=4.72.0"
-          : "eleves/" + e.id + "/cahierdetexte.awp?verbe=GET&v=4.72.0";
-        const brut = await ecoleApi(e, chemin);
-        return json({ eleve: e.nom, code: brut.code, apercu: JSON.stringify(brut).slice(0, 2500) });
       } catch (ex) {
         return json({ erreur: String((ex && ex.message) || ex) }, 502);
       }
