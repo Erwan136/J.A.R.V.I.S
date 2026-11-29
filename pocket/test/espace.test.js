@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { espaceAction, espaceExecuter, commandeDirecte, poulsEspace, pcPrendre, pcResultat } from "../espace_serveur.js";
+import { espaceAction, espaceExecuter, commandeDirecte, intentionLocale, reponseLocale, poulsEspace, pcPrendre, pcResultat } from "../espace_serveur.js";
 
 /* Petit D1 de bureau : SQLite en memoire, meme surface que Cloudflare D1. */
 class Stmt {
@@ -199,9 +199,31 @@ test("les phrases qui ne sont pas des ordres nets ne sont pas detournees", () =>
   }
 });
 
+test("une salutation n'est pas prise pour un ordre direct", () => {
+  for (const q of ["Salut Jarvis.", "bonjour", "Bonsoir, ça va ?"]) {
+    assert.equal(commandeDirecte(q), null, q);
+  }
+});
+
 test("un site inconnu ne part pas en recherche : on demande l'adresse", () => {
   const r = commandeDirecte("ouvre un machin flou");
   assert.equal(r.outil, "ouvrir");
   assert.equal(r.args.url, "");
   assert.match(r.args.demande, /machin/);
+});
+
+test("les salutations, l'heure et la date se repondent sans Gemini", () => {
+  for (const q of ["Salut Jarvis.", "bonjour", "Bonsoir, ça va ?", "Salut Jarvis, ça va ?", "Jarvis, tu es là ?", "merci beaucoup", "au revoir"]) {
+    assert.ok(intentionLocale(q), q);
+  }
+  for (const q of ["ouvre école directe", "explique Pythagore", "quel temps fait-il", "mon plan de la journée"]) {
+    assert.equal(intentionLocale(q), null, q);
+  }
+  const d = new Date("2026-11-29T20:52:00+01:00");
+  assert.equal(reponseLocale("heure", d), "Il est 20 h 52, Monsieur.");
+  assert.match(reponseLocale("date", d), /^Nous sommes le .*29 novembre 2026\.$/);
+  const saluts = [reponseLocale("salutation", d), reponseLocale("salutation", d), reponseLocale("salutation", d)];
+  assert.match(saluts[0], /^Bonsoir/);
+  assert.notEqual(saluts[0], saluts[1], "deux salutations consecutives ne doivent pas etre identiques");
+  assert.notEqual(saluts[1], saluts[2], "deux salutations consecutives ne doivent pas etre identiques");
 });

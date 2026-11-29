@@ -949,6 +949,94 @@ export function commandeDirecte(entree) {
   return null;
 }
 
+/* ---------- reponses locales ----------
+   Salutations, heure, date : aucune raison d'appeler Gemini pour cela. Ces
+   reponses partent instantanement, meme quand le quota du modele est epuise. */
+const SALUT_PREFIXE = /^(?:bonjour|salut|bonsoir|hello|coucou|hey|yo)\s+/;
+
+function sansAccents(t) {
+  return String(t || "").toLowerCase().normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9 ]/g, " ")
+    .replace(/\s+/g, " ").trim();
+}
+
+export function intentionLocale(entree) {
+  const t = sansAccents(entree);
+  if (!t) return null;
+  if (/^(?:bonjour|salut|bonsoir|hello|coucou|hey|yo)(?: jarvis| buffy)?$/.test(t)) return "salutation";
+  if (/^(?:bonne nuit|bonne soiree|bonne journee|au revoir|a plus|a plus tard|a demain|bye)(?: jarvis| buffy)?$/.test(t)) return "adieu";
+  const nu = t.replace(SALUT_PREFIXE, "")
+    .replace(/^(?:jarvis|buffy)\s+/, "")
+    .replace(/\s+(?:jarvis|buffy)$/, "");
+  if (/^(?:ca va|comment ca va|comment vas tu|comment allez vous|tu vas bien|vous allez bien|la forme)$/.test(nu)) return "etat";
+  if (/^(?:tu es la|es tu la|tu m entends|tu me recois|t es la|tu es present)$/.test(nu)) return "presence";
+  if (/^(?:merci|merci beaucoup|merci bien|nickel merci|super merci|impeccable merci|merci a toi)$/.test(nu)) return "merci";
+  if (/^(?:qui es tu|tu es qui|tu es qui toi|presente toi|comment tu t appelles|comment t appelles tu|c est quoi ton nom|ton nom)$/.test(nu)) return "identite";
+  if (/^(?:que peux tu faire|qu est ce que tu peux faire|tu peux faire quoi|tes capacites|quelles sont tes capacites|mode d emploi)$/.test(nu)) return "capacites";
+  if (/^(?:quelle heure|quelle heure est il|il est quelle heure|l heure|donne moi l heure|quelle heure il est)$/.test(nu)) return "heure";
+  if (/^(?:quel jour|quel jour sommes nous|on est quel jour|quelle date|quelle est la date|la date|donne moi la date|quel jour on est)$/.test(nu)) return "date";
+  return null;
+}
+
+// Pour ne jamais repeter mot pour mot la reponse locale precedente.
+let derniereLocale = "";
+
+function varier(liste) {
+  const libres = liste.filter((x) => x !== derniereLocale);
+  const choix = libres.length ? libres : liste;
+  return (derniereLocale = choix[Math.floor(Math.random() * choix.length)]);
+}
+
+export function reponseLocale(intention, date) {
+  const d = date instanceof Date && !Number.isNaN(date.getTime()) ? date : new Date();
+  const heure = new Intl.DateTimeFormat("fr-FR", {
+    timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit", hour12: false,
+  }).format(d);
+  const h = Number(heure.slice(0, 2));
+  if (intention === "heure") return "Il est " + heure.replace(":", " h ") + ", Monsieur.";
+  if (intention === "date") {
+    const jour = new Intl.DateTimeFormat("fr-FR", {
+      timeZone: "Europe/Paris", weekday: "long", day: "numeric", month: "long", year: "numeric",
+    }).format(d);
+    return "Nous sommes le " + jour + ".";
+  }
+  if (intention === "etat") return varier([
+    "Tout va bien, Monsieur. Et vous ?",
+    "Je vais bien, merci. Comment allez-vous ?",
+    "Tout est en ordre de mon côté, Monsieur. Je vous écoute.",
+  ]);
+  if (intention === "presence") return varier([
+    "Oui, Monsieur, je suis là.",
+    "Je vous entends, Monsieur.",
+    "Présent, Monsieur. Je vous écoute.",
+  ]);
+  if (intention === "merci") return varier([
+    "Avec plaisir, Monsieur.",
+    "Je vous en prie, Monsieur.",
+    "C'est mon rôle, Monsieur.",
+  ]);
+  if (intention === "adieu") return varier([
+    "À bientôt, Monsieur.",
+    "Au revoir, Monsieur.",
+    "À demain, Monsieur.",
+  ]);
+  if (intention === "identite") return varier([
+    "Je suis JARVIS, votre assistant personnel. Je réponds ici, sur votre téléphone, et je peux agir sur votre PC quand il est allumé.",
+    "JARVIS, Monsieur : mémoire, école, agenda, documents et pilotage du PC, depuis ce téléphone.",
+  ]);
+  if (intention === "capacites") return varier([
+    "Je réponds toujours aux ordres simples : ouvrir un site, l'heure, la date, éteindre ou verrouiller le PC. Pour réfléchir, chercher, me souvenir de vos échanges et utiliser l'école, l'agenda ou vos documents, j'ai besoin de Gemini.",
+  ]);
+  if (intention === "salutation") {
+    if (h < 6) return varier(["Bonsoir, Monsieur. Je veille.", "Il est tard, Monsieur, mais je suis là.", "Bonsoir, Monsieur. Je vous écoute."]);
+    if (h < 12) return varier(["Bonjour, Monsieur.", "Bonjour, Monsieur. Je vous écoute.", "Bonjour, Monsieur. De quoi avez-vous besoin ?"]);
+    if (h < 18) return varier(["Bonjour, Monsieur.", "Je vous écoute, Monsieur.", "Bonjour, Monsieur. Que puis-je faire ?"]);
+    return varier(["Bonsoir, Monsieur.", "Bonsoir, Monsieur. Je vous écoute.", "Bonsoir, Monsieur. Que puis-je faire ?"]);
+  }
+  return "";
+}
+
 /* ---------- actions sur le PC ---------- */
 const PC_ACTIONS = {
   ouvrir_url: { danger: false },

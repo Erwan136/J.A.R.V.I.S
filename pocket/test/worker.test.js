@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 
-import { ressemblance, mecontentement, modelePrincipal, clesGemini } from "../worker.js";
+import { ressemblance, mecontentement, modelePrincipal, clesGemini, detailsQuota, finJourParis } from "../worker.js";
 import { CATALOGUE as catalogue } from "../catalogue.js";
 
 const ICI = import.meta.dirname;
@@ -53,6 +53,25 @@ test("clesGemini : plusieurs cles, dedoublonnees, dans l'ordre", () => {
   assert.deepEqual(clesGemini({ GEMINI_API_KEYS: "cleA, cleB", GEMINI_API_KEY: "cleC" }), ["cleA", "cleB", "cleC"]);
   assert.deepEqual(clesGemini({ GEMINI_API_KEYS: "cleA", GEMINI_API_KEY_2: "cleA", GEMINI_API_KEY: "cleB" }), ["cleA", "cleB"]);
   assert.deepEqual(clesGemini({}), []);
+});
+
+test("detailsQuota : le quota du jour est reconnu et le delai extrait", () => {
+  const q = detailsQuota(JSON.stringify({ error: { details: [
+    { "@type": "type.googleapis.com/google.rpc.QuotaFailure", violations: [{ quotaId: "GenerateRequestsPerDayPerProjectPerModel-FreeTier" }] },
+    { "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "37s" },
+  ] } }));
+  assert.equal(q.parJour, true);
+  assert.equal(q.delai, 37);
+  assert.match(q.quotaId, /PerDay/);
+  assert.deepEqual(detailsQuota("{}"), { delai: 0, quotaId: "", parJour: false });
+});
+
+test("finJourParis : le prochain minuit de Paris est dans moins de 25 h", () => {
+  const fin = finJourParis();
+  assert.ok(fin > Date.now());
+  assert.ok(fin - Date.now() <= 25 * 3600000);
+  const avant = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" }).format(new Date(fin - 1000));
+  assert.equal(avant, "23:59");
 });
 
 test("catalogue : les sources sont nombreuses et bien formees", () => {

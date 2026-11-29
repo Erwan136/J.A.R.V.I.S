@@ -1,5 +1,5 @@
 import { griffin } from "@winding-labs/griffin";
-import { espaceAction, espaceExecuter, espacePreparer, poulsEspace, pcPrendre, pcResultat, commandeDirecte, ESPACE_OUTILS, CONSIGNE_ESPACE } from "./espace_serveur.js";
+import { espaceAction, espaceExecuter, espacePreparer, poulsEspace, pcPrendre, pcResultat, commandeDirecte, intentionLocale, reponseLocale, ESPACE_OUTILS, CONSIGNE_ESPACE } from "./espace_serveur.js";
 import { CATALOGUE } from "./catalogue.js";
 
 // Ligne dure, partagee par tous les modes : pas de flagornerie, un verdict
@@ -131,7 +131,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v106";
+const VERSION = "v108";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -248,6 +248,63 @@ function json(obj, status) {
   });
 }
 
+// Etat du quota Gemini : un 429 n'est pas une panne, c'est une limite. On
+// retient jusqu'a quand, pour repondre en local au lieu de marteler l'API.
+const quotaEtat = { jusqua: 0, note: "", parJour: false };
+
+export function detailsQuota(corps) {
+  const s = String(corps || "");
+  const d = /"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/.exec(s);
+  const q = /"quotaId"\s*:\s*"([^"]+)"/.exec(s);
+  return {
+    delai: d ? Math.min(120, Math.ceil(Number(d[1]))) : 0,
+    quotaId: q ? q[1] : "",
+    parJour: /perday/i.test(q ? q[1] : ""),
+  };
+}
+
+// Minuit suivant, heure de Paris, en millisecondes. L'ajustement en boucle
+// tient compte des changements d'heure (l'ecart Paris/UTC peut changer).
+export function finJourParis() {
+  const parts = (ms) => {
+    const p = {};
+    for (const x of new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+    }).formatToParts(new Date(ms))) p[x.type] = x.value;
+    return p;
+  };
+  const maintenant = parts(Date.now());
+  const minuit = Date.UTC(+maintenant.year, +maintenant.month - 1, +maintenant.day + 1, 0, 0, 0);
+  let cible = minuit;
+  for (let i = 0; i < 3; i++) {
+    const q = parts(cible);
+    const decalage = Date.UTC(+q.year, +q.month - 1, +q.day, +q.hour % 24, +q.minute, +q.second) - cible;
+    const suivante = minuit - decalage;
+    if (suivante === cible) break;
+    cible = suivante;
+  }
+  return cible;
+}
+
+export function quotaActif() {
+  return Date.now() < quotaEtat.jusqua;
+}
+
+export function estErreurQuota(e) {
+  const m = String((e && e.message) || e || "");
+  return Number((e && e.statut) || 0) === 429 || /RESOURCE_EXHAUSTED|quota/i.test(m);
+}
+
+export function messageQuota() {
+  if (quotaEtat.parJour) {
+    return "Le quota gratuit de Gemini est épuisé pour aujourd'hui, Monsieur. Sans lui, je peux encore ouvrir un site, donner l'heure ou la date, et transmettre un ordre à votre PC. La conversation reviendra après minuit, heure de Paris.";
+  }
+  const restant = Math.max(1, Math.ceil((quotaEtat.jusqua - Date.now()) / 1000));
+  const attente = restant > 90 ? Math.ceil(restant / 60) + " minutes" : restant + " secondes";
+  return "Gemini m'impose une pause de quota, Monsieur : je pourrai relancer une vraie réponse dans " + attente + ". Sans lui, je peux déjà ouvrir un site, donner l'heure ou la date, et transmettre un ordre à votre PC.";
+}
+
 function erreurDouce(e) {
   const m = String((e && e.message) || e || "");
   const statut = Number((e && e.statut) || 0);
@@ -257,8 +314,8 @@ function erreurDouce(e) {
   if (statut === 503 || statut === 500 || /"code":\s*50[03]|UNAVAILABLE|high demand|overloaded/i.test(m)) {
     return "Gemini est surchargé chez Google à cet instant (erreur 503), pas de votre faute. Réessayez dans quelques secondes, Monsieur.";
   }
-  if (statut === 429 || /RESOURCE_EXHAUSTED|quota/i.test(m)) {
-    return "Trop de demandes envoyées à Gemini en peu de temps. Attendez une quinzaine de secondes puis redemandez, Monsieur.";
+  if (estErreurQuota(e)) {
+    return messageQuota();
   }
   return m;
 }
@@ -1653,6 +1710,42 @@ async function pourquoiReponse(env) {
   return { modele: modelePrincipal(env), faits, memoire, sources: dernieresSources.slice(0, 6), budget: await budgetLire(env) };
 }
 
+// Reponse immediate, sans Gemini : ordre direct, salutation, ou quota epuise.
+// Elle suit exactement le meme protocole que le flux normal, donc la page et
+// la voix n'ont rien de special a faire.
+async function repondreRapide(env, o, url) {
+  const texte = o.texte;
+  const rep = o.rep;
+  await budgetAjouter(env, texte, rep);
+  await Promise.all([
+    filEcrire(env, o.canal, "user", texte),
+    filEcrire(env, o.canal, "assistant", rep),
+    memoireEcrire(env, "user", texte),
+    memoireEcrire(env, "assistant", rep),
+  ].map((p) => p.catch(() => {})));
+  const pourquoi = await pourquoiReponse(env);
+  const sortie = url.searchParams.get("fmt");
+  const ouvrir = o.ouvrir || "";
+  if (sortie === "flux") {
+    const corps = JSON.stringify({ debut: true }) + "\n"
+      + JSON.stringify({ t: rep }) + "\n"
+      + JSON.stringify({ fin: true, reponse: rep, pourquoi, ouvrir }) + "\n";
+    return new Response(corps, {
+      headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", ...CORS },
+    });
+  }
+  if (sortie === "text") {
+    return json({ question: texte, reponse: rep, ouvrir, outils: o.outils || [], pourquoi });
+  }
+  const audio = await demanderAFish(rep, env);
+  return new Response(audio, {
+    headers: {
+      "Content-Type": "audio/mpeg", "Content-Length": String(audio.byteLength),
+      "X-Reponse": encodeURIComponent(rep).slice(0, 900), "X-Ouvrir": ouvrir, "Cache-Control": "no-store", ...CORS,
+    },
+  });
+}
+
 // Le contexte (memoire, agenda, Drive) ne doit jamais retarder la reponse :
 // au-dela de 12 s on repond sans lui plutot que de laisser Monsieur devant un vide.
 async function contexteBride(texte, env) {
@@ -2360,13 +2453,14 @@ async function fetchGemini(env, url, init, useCase, attente) {
   const toutes = clesGemini(env);
   const cles = toutes.filter((c) => !clesMuettes.has(c));
   if (!cles.length) cles.push(...toutes);
-  let index = 0;
   const avecCle = (u, c) => (c ? u.replace(/([?&]key=)[^&]*/, "$1" + encodeURIComponent(c)) : u);
-  const reessayable = (s) => s === 429 || s === 500 || s === 503 || s === 504;
+  const reessayable = (s) => s === 500 || s === 503 || s === 504;
   const rapide = useCase === "transcription";
-  const essaisMax = rapide ? Math.min(3, Math.max(1, cles.length)) : Math.max(6, 3 + Math.max(0, cles.length - 1) * 2);
+  let index = 0;
+  let pauses = 0;
+  let transitoires = 0;
   let reponse = null;
-  for (let essai = 0; essai < essaisMax; essai++) {
+  for (let essai = 0; essai < 8; essai++) {
     let panne = null;
     try {
       // Aucune requete ne doit rester pendue : 60 s maximum par appel modele.
@@ -2378,27 +2472,68 @@ async function fetchGemini(env, url, init, useCase, attente) {
     if (panne) {
       clesMuettes.add(cles[index]);
       console.log("Gemini muet (cle " + (index + 1) + "/" + cles.length + ") : " + String((panne && panne.message) || panne).slice(0, 90));
-      if (cles.length > 1 && essai < essaisMax - 1) {
-        index = (index + 1) % cles.length;
+      if (cles.length > 1 && index < cles.length - 1) {
+        index++;
         continue;
       }
       throw panne;
     }
-    if (reponse.ok) return reponse;
-    try { await reponse.body.cancel(); } catch (e) {}
+    if (reponse.ok) {
+      // Une reponse passe : le quota n'est plus une limite active.
+      if (useCase !== "transcription") {
+        quotaEtat.jusqua = 0;
+        quotaEtat.parJour = false;
+        quotaEtat.note = "";
+      }
+      return reponse;
+    }
+    let detail = "";
+    // Le corps est lu sur un clone : l'appelant doit pouvoir lire l'erreur.
+    try { detail = await reponse.clone().text(); } catch (e) { detail = ""; }
     if ((reponse.status === 401 || reponse.status === 403) && cles.length > 1) {
+      try { await reponse.body.cancel(); } catch (e) {}
       cles.splice(index, 1);
       index = index % cles.length;
       console.log("Gemini " + reponse.status + " — cle refusee, " + cles.length + " cle(s) restante(s)");
       continue;
     }
-    if (reponse.status === 429 && cles.length > 1) {
-      index = (index + 1) % cles.length;
-      console.log("Gemini 429 — bascule sur la cle " + (index + 1) + "/" + cles.length);
+    if (reponse.status === 429) {
+      const q = detailsQuota(detail);
+      // Une autre cle peut appartenir a un autre projet, avec son propre quota :
+      // on essaie chaque cle une fois avant de conclure.
+      if (cles.length > 1 && index < cles.length - 1) {
+        try { await reponse.body.cancel(); } catch (e) {}
+        index++;
+        console.log("Gemini 429 — bascule sur la cle " + (index + 1) + "/" + cles.length);
+        continue;
+      }
+      // Quota journalier : inutile d'attendre, on passe tout de suite en local.
+      if (q.parJour) {
+        quotaEtat.jusqua = finJourParis();
+        quotaEtat.parJour = true;
+        quotaEtat.note = q.quotaId || "quota du jour epuise";
+        return reponse;
+      }
+      // Limite de debit : si Google annonce une reprise proche, on attend une fois.
+      if (!rapide && pauses < 1 && q.delai > 0 && q.delai <= 12) {
+        pauses++;
+        try { await reponse.body.cancel(); } catch (e) {}
+        console.log("Gemini 429 — pause de " + q.delai + " s avant de reessayer");
+        await new Promise((r) => setTimeout(r, q.delai * 1000));
+        continue;
+      }
+      quotaEtat.jusqua = Date.now() + Math.max(20, q.delai) * 1000;
+      quotaEtat.parJour = false;
+      quotaEtat.note = q.quotaId || (q.delai ? "reprise dans " + q.delai + " s" : "quota atteint");
+      return reponse;
+    }
+    if (reessayable(reponse.status) && transitoires < 2) {
+      transitoires++;
+      try { await reponse.body.cancel(); } catch (e) {}
+      if (!rapide) await new Promise((r) => setTimeout(r, transitoires === 1 ? 700 : 1800));
       continue;
     }
-    if (!reessayable(reponse.status) || essai >= essaisMax - 1) return reponse;
-    if (!rapide) await new Promise((r) => setTimeout(r, essai === 0 ? 700 : 1800));
+    return reponse;
   }
   return reponse;
 }
@@ -3233,6 +3368,7 @@ export default {
         })(),
         modele: modelePrincipal(env),
         delais: {...journalDelais},
+        quota: { actif: quotaActif(), jusqua: quotaEtat.jusqua || null, note: quotaEtat.note, parJour: quotaEtat.parJour },
         chat: {...etatChat, duree: etatChat.debut ? Date.now() - etatChat.debut : null},
         traces: await (async () => {
           try {
@@ -3747,35 +3883,38 @@ export default {
                 : "Je n'ai pas reconnu « " + String(ordre.args.demande || "").slice(0, 60) + " ». Donne-moi l'adresse exacte, par exemple ecoledirecte.com.")
               : await espaceExecuter({ env }, ordre.outil, ordre.args);
             if (rep) {
-              await budgetAjouter(env, texte, rep);
-              await Promise.all([
-                filEcrire(env, canal, "user", texte),
-                filEcrire(env, canal, "assistant", rep),
-                memoireEcrire(env, "user", texte),
-                memoireEcrire(env, "assistant", rep),
-              ].map((p) => p.catch(() => {})));
-              const pourquoi = await pourquoiReponse(env);
-              const sortie = url.searchParams.get("fmt");
-              if (sortie === "flux") {
-                const corps = JSON.stringify({ debut: true }) + "\n"
-                  + JSON.stringify({ t: rep }) + "\n"
-                  + JSON.stringify({ fin: true, reponse: rep, pourquoi, ouvrir }) + "\n";
-                return new Response(corps, {
-                  headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", ...CORS },
-                });
-              }
-              if (sortie === "text") {
-                return json({ question: texte, reponse: rep, ouvrir, outils: [{ outil: ordre.outil, args: ordre.args }], pourquoi });
-              }
-              const audio = await demanderAFish(rep, env);
-              return new Response(audio, {
-                headers: {
-                  "Content-Type": "audio/mpeg", "Content-Length": String(audio.byteLength),
-                  "X-Reponse": encodeURIComponent(rep).slice(0, 900), "X-Ouvrir": ouvrir, "Cache-Control": "no-store", ...CORS,
-                },
-              });
+              return await repondreRapide(env, {
+                texte, rep, canal, ouvrir,
+                outils: [{ outil: ordre.outil, args: ordre.args }],
+              }, url);
             }
           } catch (e) { /* si l'action echoue, le modele repond normalement */ }
+        }
+
+        // Salutations, politesse, heure, date : reponses locales, jamais
+        // dependantes de Gemini. Meme quota epuise, JARVIS repond.
+        if (!image && !revisions) {
+          const intention = intentionLocale(texte);
+          if (intention) {
+            etatChat.debut = Date.now();
+            etatChat.etape = "local:" + intention;
+            etatChat.canal = canal;
+            etatChat.erreur = null;
+            return await repondreRapide(env, {
+              texte, rep: reponseLocale(intention), canal,
+              outils: [{ outil: "local", args: { intention } }],
+            }, url);
+          }
+        }
+
+        // Quota Gemini epuise : repondre tout de suite et franchement, plutot
+        // que de marteler l'API ou de laisser Monsieur devant un silence.
+        if (quotaActif()) {
+          etatChat.debut = Date.now();
+          etatChat.etape = "quota";
+          etatChat.canal = canal;
+          etatChat.erreur = quotaEtat.note;
+          return await repondreRapide(env, { texte, rep: messageQuota(), canal }, url);
         }
 
         if (url.searchParams.get("fmt") === "flux") {
@@ -3795,12 +3934,13 @@ export default {
               // Un signe de vie regulier : la page ne doit jamais croire que
               // c'est fini pendant que le modele travaille.
               const pouls = setInterval(() => envoie({ attente: true }), 8000);
+              let aParle = false;
               try {
                 dernieresSources = [];
                 etatChat.etape = "contexte";
                 const ctxFlux = await contexteBride(texte, env);
                 etatChat.etape = "modele";
-                const reponse = await discuterFlux(texte, env, ctxFlux, canal, { riche, image, revisions, matiere, archive }, attente, (t) => envoie({ t }));
+                const reponse = await discuterFlux(texte, env, ctxFlux, canal, { riche, image, revisions, matiere, archive }, attente, (t) => { aParle = true; envoie({ t }); });
                 etatChat.etape = "ecriture";
                 await budgetAjouter(env, texte, reponse);
                 envoie({ fin: true, reponse, pourquoi: await pourquoiReponse(env) });
@@ -3814,7 +3954,15 @@ export default {
                 await Promise.all(taches.map((p) => p.catch(() => {})));
               } catch (e) {
                 etatChat.erreur = String((e && e.message) || e).slice(0, 160);
-                envoie({ erreur: erreurDouce(e) });
+                // Un quota atteint n'est pas une panne : JARVIS le dit de sa
+                // voix normale, plutot que d'afficher une erreur rouge.
+                if (estErreurQuota(e)) {
+                  const doux = messageQuota();
+                  envoie({ t: (aParle ? "\n\n" : "") + doux });
+                  envoie({ fin: true, reponse: doux, pourquoi: await pourquoiReponse(env) });
+                } else {
+                  envoie({ erreur: erreurDouce(e) });
+                }
               } finally {
                 etatChat.etape = etatChat.etape === "ecriture" ? "fini" : "arrete";
                 vivant = false;
