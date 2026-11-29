@@ -3760,5 +3760,35 @@ function demarrer() {
 verifierAcces();
 </script>
 <script src="espace.js?v=39.1"></script>
+<script>
+async function viderHistorique() {
+  if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;
+  try {
+    const r = await fetch("/propositions/vider-historique", { method: "POST" });
+    if (!r.ok) throw new Error("Erreur " + r.status);
+    historique();
+  } catch (e) {
+    alert("Impossible de vider l'historique");
+  }
+}
+// Ajout du bouton de suppression de l'historique dans le panneau de validation
+(function() {
+  const panel = document.getElementById("liste-propositions") || document.querySelector(".panel-propositions") || document.querySelector("aside");
+  if (panel) {
+    // On cherche un conteneur pertinent ou on l'ajoute en bas de la page ou près de la liste
+  }
+  const btn = document.createElement("button");
+  btn.textContent = "Vider l'historique";
+  btn.className = "btn-secondaire";
+  btn.style.cssText = "margin: 10px; width: calc(100% - 20px); padding: 8px; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); color: inherit; border-radius: 4px; cursor: pointer;";
+  btn.onclick = viderHistorique;
+  
+  // Placer juste avant ou après listeProps, ou dans le panneau
+  const parent = listeProps.parentNode;
+  if (parent) {
+    parent.appendChild(btn);
+  }
+})();
+</script>
 </body>
 </html>
