@@ -131,7 +131,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v108";
+const VERSION = "v109";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -294,6 +294,43 @@ export function quotaActif() {
 export function estErreurQuota(e) {
   const m = String((e && e.message) || e || "");
   return Number((e && e.statut) || 0) === 429 || /RESOURCE_EXHAUSTED|quota/i.test(m);
+}
+
+// Le quota est retenu dans la base : chaque isolate (et /health) voit la meme
+// limite, au lieu de retenter Gemini a chaque requete sur un isolate neuf.
+async function quotaSauver(env) {
+  if (!env.DB) return;
+  try {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT)").run();
+    const lignes = [
+      ["quota_jusqua", String(quotaEtat.jusqua || 0)],
+      ["quota_note", quotaEtat.note || ""],
+      ["quota_par_jour", quotaEtat.parJour ? "1" : "0"],
+      ["quota_maj", new Date().toISOString()],
+    ];
+    for (const [cle, valeur] of lignes) {
+      await env.DB.prepare(
+        "INSERT INTO reglages (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur",
+      ).bind(cle, valeur).run();
+    }
+  } catch (e) { /* la base ne doit jamais bloquer une reponse */ }
+}
+
+let quotaLu = false;
+async function quotaCharger(env) {
+  if (quotaLu || !env.DB) return;
+  quotaLu = true;
+  try {
+    const r = await env.DB.prepare("SELECT cle, valeur FROM reglages WHERE cle LIKE 'quota_%'").all();
+    const m = {};
+    for (const x of (r.results || [])) m[x.cle] = x.valeur;
+    const jusqua = Number(m.quota_jusqua || 0);
+    if (jusqua > Date.now()) {
+      quotaEtat.jusqua = jusqua;
+      quotaEtat.note = m.quota_note || "";
+      quotaEtat.parJour = m.quota_par_jour === "1";
+    }
+  } catch (e) { /* pas encore de reglage quota */ }
 }
 
 export function messageQuota() {
@@ -2481,9 +2518,11 @@ async function fetchGemini(env, url, init, useCase, attente) {
     if (reponse.ok) {
       // Une reponse passe : le quota n'est plus une limite active.
       if (useCase !== "transcription") {
+        const etaitActif = quotaEtat.jusqua > 0;
         quotaEtat.jusqua = 0;
         quotaEtat.parJour = false;
         quotaEtat.note = "";
+        if (etaitActif) await quotaSauver(env);
       }
       return reponse;
     }
@@ -2512,6 +2551,7 @@ async function fetchGemini(env, url, init, useCase, attente) {
         quotaEtat.jusqua = finJourParis();
         quotaEtat.parJour = true;
         quotaEtat.note = q.quotaId || "quota du jour epuise";
+        await quotaSauver(env);
         return reponse;
       }
       // Limite de debit : si Google annonce une reprise proche, on attend une fois.
@@ -2525,6 +2565,7 @@ async function fetchGemini(env, url, init, useCase, attente) {
       quotaEtat.jusqua = Date.now() + Math.max(20, q.delai) * 1000;
       quotaEtat.parJour = false;
       quotaEtat.note = q.quotaId || (q.delai ? "reprise dans " + q.delai + " s" : "quota atteint");
+      await quotaSauver(env);
       return reponse;
     }
     if (reessayable(reponse.status) && transitoires < 2) {
@@ -3335,6 +3376,7 @@ export default {
     }
 
     if (url.pathname === "/health") {
+      await quotaCharger(env);
       let ecoleInfo = null;
       try {
         const e = await ecoleLire(env);
@@ -3840,12 +3882,15 @@ export default {
     }
 
     if (url.pathname === "/ask" && request.method === "POST") {
+      // Declares hors du try : le catch du quota doit encore connaitre la
+      // question et le canal pour repondre normalement.
+      let texte = "";
+      let canal = "telephone";
       try {
         if (env.APP_TOKEN) {
           const donne = url.searchParams.get("t") || request.headers.get("X-Token") || "";
           if (donne !== env.APP_TOKEN) return json({ erreur: "jeton invalide" }, 401);
         }
-        let texte = "";
         let image = null;
         let riche = false;
         let revisions = false;
@@ -3869,7 +3914,8 @@ export default {
         if (!texte) texte = "Décris précisément cette image et dis ce qui mérite mon attention.";
 
         if (!matiere || MATIERES_REV.indexOf(matiere) < 0) matiere = "";
-        const canal = revisions ? ("revisions" + (matiere ? ":" + matiere : "")) : "telephone";
+        canal = revisions ? ("revisions" + (matiere ? ":" + matiere : "")) : "telephone";
+        await quotaCharger(env);
 
         // Ordres nets (« ouvre ecoledirecte.com », « eteins le pc ») : on agit
         // directement, sans laisser le modele repondre qu'il ne peut pas.
@@ -4009,6 +4055,12 @@ export default {
           },
         });
       } catch (e) {
+        // Un quota atteint n'est pas une panne : on repond normalement, comme
+        // dans le flux, au lieu d'une erreur rouge cote page.
+        if (estErreurQuota(e)) {
+          etatChat.erreur = String((e && e.message) || e).slice(0, 160);
+          return await repondreRapide(env, { texte, rep: messageQuota(), canal }, url);
+        }
         return json({ erreur: erreurDouce(e), trace: String((e && e.stack) || "").slice(0, 600) }, 502);
       }
     }
