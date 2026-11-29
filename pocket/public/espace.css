@@ -417,3 +417,11 @@
 :where(#espace) button:focus-visible, :where(#espace) input:focus-visible, :where(#espace) textarea:focus-visible { outline: 2px solid var(--esp-bleu); outline-offset: 1px; }
 .esp-titre h1 { font-size: 21px; }
 @media (max-width: 640px) { .esp-titre h1 { font-size: 18px; } .esp-vue { padding: 16px 14px 32px; } }
+
+/* -------- modeles et dictee -------- */
+.esp-modeles { display: flex; flex-wrap: wrap; gap: 7px; }
+.esp-modeles .esp-bouton { border: 1px solid var(--esp-trait); }
+.esp-modeles .esp-bouton.principal { border-color: var(--esp-bleu); }
+.esp-bouton.ecoute { background: var(--esp-rouge); border-color: var(--esp-rouge); color: #fff; animation: esp-pulse 1.1s ease-in-out infinite; }
+@keyframes esp-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+.esp-ajout-ligne .esp-bouton[data-action="dictee"] { padding: 0 10px; }

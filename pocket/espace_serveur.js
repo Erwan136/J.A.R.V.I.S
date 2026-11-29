@@ -735,6 +735,22 @@ export async function espaceExecuter(ctx, nom, args) {
   }
 }
 
+async function sauvegardeAction(ctx) {
+  const tok = await ctx.jetonGoogle(ctx.env);
+  if (!tok) throw new Error("Google Drive non connecte");
+  const donnees = await exporter(ctx);
+  const octets = new TextEncoder().encode(JSON.stringify(donnees, null, 1));
+  if (octets.length > 9 * 1024 * 1024) throw new Error("espace trop gros pour Drive (9 Mo max)");
+  const nom = "jarvis-espace-" + new Date().toISOString().slice(0, 10) + ".json";
+  const d = await driveTeleverser(tok, { nom, mime: "application/json", octets });
+  return {
+    ok: true,
+    nom: d.name || nom,
+    lien: d.webViewLink || ("https://drive.google.com/file/d/" + d.id + "/view"),
+    taille: octets.length,
+  };
+}
+
 export async function espaceAction(ctx, o) {
   await espacePreparer(ctx);
   const action = texte(o.action, 40) || "etat";
@@ -747,6 +763,7 @@ export async function espaceAction(ctx, o) {
   if (action === "agenda") return await agendaLire(ctx, o);
   if (action === "evenement") return await evenementAction(ctx, o);
   if (action === "export") return await exporter(ctx);
+  if (action === "sauvegarde") return await sauvegardeAction(ctx);
   if (action === "import") return await importer(ctx, o);
   if (action === "rappels") return await rappels(ctx);
   if (action === "google_taches") return await googleTaches(ctx);

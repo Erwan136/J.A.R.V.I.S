@@ -105,11 +105,22 @@
 
   /* ---------- accès données ---------- */
   async function api(action, data) {
-    const r = await fetch("/espace", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(Object.assign({ action }, data || {})),
-    });
+    let r;
+    try {
+      r = await fetch("/espace", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(Object.assign({ action }, data || {})),
+      });
+    } catch (e) {
+      if (action === "tache" && data && data.op === "creer") {
+        const file = JSON.parse(localStorage.getItem("jarvis-attente") || "[]");
+        file.push(data);
+        localStorage.setItem("jarvis-attente", JSON.stringify(file));
+        return { ok: true, en_attente: true };
+      }
+      throw new Error("hors ligne");
+    }
     const d = await r.json().catch(() => ({}));
     if (!r.ok || d.erreur) throw new Error(d.erreur || ("erreur " + r.status));
     return d;
@@ -223,6 +234,9 @@
     if (S.agendaCle !== isoJour(S.semaine)) chargerAgenda(true);
     demarrerRappels();
     verifierRappels();
+    viderAttente();
+    sauvegardeAuto();
+    bilanAutomatique();
   }
   function fermer() {
     racine.hidden = true;
@@ -375,8 +389,8 @@
       + '<div class="esp-colonne">'
       + prochaineAction()
       + '<section class="esp-carte">'
-      + '<div class="esp-carte-tete"><h2>Ma journée</h2><span class="esp-sous-total">' + faites + " / " + duJour.length + "</span></div>"
-      + '<div class="esp-ajout-ligne"><input id="esp-nouvelle-tache" maxlength="300" placeholder="Ajouter une tâche pour aujourd\'hui…" autocomplete="off" /><button class="esp-bouton principal" data-action="ajout-tache-jour" type="button">Ajouter</button></div>'
+      + '<div class="esp-carte-tete"><h2>Ma journée</h2><span class="esp-sous-total">' + faites + " / " + duJour.length + '</span><button class="esp-bouton petit" type="button" data-action="bilan" title="résumé de la journée">Bilan</button></div>'
+      + '<div class="esp-ajout-ligne"><input id="esp-nouvelle-tache" maxlength="300" placeholder="Ex. dentiste jeudi 15h, rendre le dossier vendredi…" autocomplete="off" /><button class="esp-bouton" data-action="dictee" data-cible="esp-nouvelle-tache" type="button" title="dicter">🎤</button><button class="esp-bouton principal" data-action="ajout-tache-jour" type="button">Ajouter</button></div>'
       + '<div class="esp-liste">' + (duJour.length ? duJour.map((t) => tacheHtml(t, { montrerJour: false })).join("") : vide("Rien pour aujourd'hui", "Écris une tâche ci-dessus, ou dis à JARVIS « ajoute une tâche… ».")) + "</div>"
       + "</section>"
       + (enRetard.length ? '<section class="esp-carte"><div class="esp-carte-tete"><h2>En retard</h2><span class="esp-sous-total">' + enRetard.length + "</span></div><div class=\"esp-liste\">" + enRetard.map((t) => tacheHtml(t, { montrerJour: true })).join("") + "</div></section>" : "")
@@ -592,6 +606,7 @@
     const notifTexte = notif === "granted" ? "activées" : notif === "denied" ? "refusées par le navigateur" : "pas encore demandées";
     return '<div class="esp-reglages">'
       + '<section class="esp-carte"><div class="esp-carte-tete"><h2>Sauvegarde</h2></div>'
+      + '<div class="esp-reglage-ligne"><div class="esp-r-txt"><b>Sauvegarde hebdomadaire</b><small>Un fichier JSON par semaine, créé dans ton Drive à l\'ouverture de l\'espace.</small></div><button class="esp-bouton" type="button" data-action="sauvegarde-drive">Sauvegarder</button></div>'
       + '<div class="esp-reglage-ligne"><div class="esp-r-txt"><b>Exporter tout l\'espace</b><small>Tâches, projets, dossiers, notes et fiches de fichiers, en JSON.</small></div><button class="esp-bouton" type="button" data-action="export">Exporter</button></div>'
       + '<div class="esp-reglage-ligne"><div class="esp-r-txt"><b>Importer une sauvegarde</b><small>Remplace le contenu actuel. Les fichiers restent dans Drive.</small></div><button class="esp-bouton" type="button" data-action="import">Importer</button></div>'
       + '<input type="file" id="esp-import-input" accept="application/json,.json" hidden />'
@@ -630,10 +645,161 @@
     const t = String(titre || "").trim();
     if (!t) { dire("Écris d'abord la tâche."); return; }
     try {
-      await api("tache", { op: "creer", titre: t, jour, projet_id: projetId || null });
+      const d = await api("tache", { op: "creer", titre: t, jour, projet_id: projetId || null });
+      if (d && d.en_attente) { dire("Hors ligne : tâche gardée, envoyée au retour du réseau.", 5000); return; }
       dire("Tâche ajoutée.");
       await charger(true);
     } catch (err) { dire("Ajout impossible : " + err.message); }
+  }
+
+  async function viderAttente() {
+    let file = [];
+    try { file = JSON.parse(localStorage.getItem("jarvis-attente") || "[]"); } catch (e) { file = []; }
+    if (!file.length) return;
+    const reste = [];
+    for (const t of file) {
+      try { await api("tache", t); } catch (e) { reste.push(t); }
+    }
+    localStorage.setItem("jarvis-attente", JSON.stringify(reste));
+    if (reste.length !== file.length) { dire("Tâche(s) en attente envoyées."); await charger(true); }
+  }
+
+  /* ---------- capture en langage naturel ---------- */
+  const JOURS_NOMS = { lundi: 1, mardi: 2, mercredi: 3, jeudi: 4, vendredi: 5, samedi: 6, dimanche: 0 };
+
+  function capturer(brut) {
+    let texte = String(brut || "").trim();
+    if (!texte) { dire("Écris d'abord quelque chose."); return false; }
+    const today = S.data.today || aujourdhui();
+    let jour = today;
+    let heure = "";
+    const mh = texte.match(/\b(?:à|a|vers|pour)?\s*(\d{1,2})\s*(?:h|:)\s*(\d{2})?\b/i);
+    if (mh) {
+      const h = Math.min(23, Number(mh[1]));
+      const mn = mh[2] ? Math.min(59, Number(mh[2])) : 0;
+      heure = String(h).padStart(2, "0") + ":" + String(mn).padStart(2, "0");
+      texte = (texte.slice(0, mh.index) + " " + texte.slice(mh.index + mh[0].length)).replace(/\s+/g, " ").trim();
+    }
+    const bas = texte.toLowerCase();
+    if (/\bapres-demain\b|\baprès-demain\b/.test(bas)) {
+      jour = isoJour(ajoutJours(dateDepuisJour(today), 2));
+      texte = texte.replace(/\bapres-demain\b|\baprès-demain\b/gi, "").trim();
+    } else if (/\bdemain\b/.test(bas)) {
+      jour = isoJour(ajoutJours(dateDepuisJour(today), 1));
+      texte = texte.replace(/\bdemain\b/gi, "").trim();
+    } else if (/\baujourd'?hui\b/.test(bas)) {
+      texte = texte.replace(/\baujourd'?hui\b/gi, "").trim();
+    } else {
+      const jn = Object.keys(JOURS_NOMS).find((d) => new RegExp("\\b" + d + "\\b", "i").test(bas));
+      if (jn) {
+        let d = dateDepuisJour(today);
+        let pas = (JOURS_NOMS[jn] - d.getDay() + 7) % 7;
+        if (pas === 0) pas = 7;
+        jour = isoJour(ajoutJours(d, pas));
+        texte = texte.replace(new RegExp("\\b" + jn + "\\b", "gi"), "").trim();
+      }
+    }
+    texte = texte.replace(/^(?:le|la|pour|a|à)\s+/i, "").replace(/\s{2,}/g, " ").trim();
+    if (!texte) { dire("Il me manque le titre."); return false; }
+    if (heure) {
+      const total = (Number(heure.slice(0, 2)) * 60 + Number(heure.slice(3)) + 60) % (24 * 60);
+      const fin = String(Math.floor(total / 60)).padStart(2, "0") + ":" + String(total % 60).padStart(2, "0");
+      ouvrirEvenement({ titre: texte, debut: jour + "T" + heure + ":00", fin: jour + "T" + fin + ":00", journee: false }, jour);
+      dire("Rendez-vous proposé : vérifie puis enregistre.", 4500);
+      return true;
+    }
+    ajouterTacheRapide(texte, jour, null);
+    return true;
+  }
+
+  /* ---------- bilan du soir ---------- */
+  function bilanDuSoir(avecVoix) {
+    const today = S.data.today || aujourdhui();
+    const demain = isoJour(ajoutJours(dateDepuisJour(today), 1));
+    const duJour = taches().filter((t) => t.jour === today);
+    const faites = duJour.filter((t) => t.fait).length;
+    const reste = duJour.length - faites;
+    const retard = taches().filter((t) => !t.fait && ((t.jour && t.jour < today) || (t.echeance && t.echeance < today))).length;
+    const evs = evenementsJour(demain);
+    const tks = taches().filter((t) => !t.fait && (t.jour === demain || (!t.jour && t.echeance === demain)));
+    const morceaux = [];
+    morceaux.push(faites ? faites + " tâche" + (faites > 1 ? "s" : "") + " terminée" + (faites > 1 ? "s" : "") : "aucune tâche terminée");
+    if (reste > 0) morceaux.push(reste + " encore ouverte" + (reste > 1 ? "s" : ""));
+    if (retard) morceaux.push(retard + " en retard");
+    if (tks.length) morceaux.push("demain " + tks.length + " tâche" + (tks.length > 1 ? "s" : ""));
+    if (evs.length) morceaux.push(evs.length + " rendez-vous demain");
+    const phrase = "Bilan de ta journée : " + morceaux.join(", ") + ". "
+      + (reste ? "Tu peux reporter le reste à demain." : "Tout est fait, bonne soirée.");
+    dire(phrase, 8000);
+    if (avecVoix !== false && typeof window.parler === "function") { try { window.parler(phrase); } catch (e) { /* voix indisponible */ } }
+    return phrase;
+  }
+
+  function bilanAutomatique() {
+    const cle = "jarvis-bilan-" + (S.data.today || aujourdhui());
+    if (localStorage.getItem(cle)) return;
+    if (new Date().getHours() < 20) return;
+    localStorage.setItem(cle, "1");
+    setTimeout(() => { if (S.ouvert) bilanDuSoir(true); }, 3000);
+  }
+
+  /* ---------- sauvegarde Drive ---------- */
+  async function sauvegarderDrive(silencieux) {
+    try {
+      const d = await api("sauvegarde");
+      localStorage.setItem("jarvis-sauvegarde-drive", String(Date.now()));
+      if (d && d.lien) localStorage.setItem("jarvis-sauvegarde-lien", d.lien);
+      if (!silencieux) dire("Sauvegarde envoyée dans Drive.", 4500);
+      return d;
+    } catch (e) { if (!silencieux) dire("Sauvegarde impossible : " + e.message); return null; }
+  }
+
+  function sauvegardeAuto() {
+    const dernier = Number(localStorage.getItem("jarvis-sauvegarde-drive") || 0);
+    if (Date.now() - dernier < 7 * 86400000) return;
+    setTimeout(() => sauvegardeDrive(true), 6000);
+  }
+
+  /* ---------- dictee ---------- */
+  let dicteeEnCours = false;
+  async function dicter(idChamp, bouton) {
+    if (dicteeEnCours) return;
+    const inp = $(idChamp);
+    if (!inp) return;
+    if (!navigator.mediaDevices || !window.MediaRecorder) { dire("Le micro n'est pas disponible ici."); return; }
+    let flux;
+    try { flux = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch (e) { dire("Micro refusé par le navigateur."); return; }
+    dicteeEnCours = true;
+    if (bouton) bouton.classList.add("ecoute");
+    dire("je t'écoute… (8 s)", 8000);
+    const rec = new MediaRecorder(flux);
+    const morceaux = [];
+    rec.ondataavailable = (ev) => { if (ev.data && ev.data.size) morceaux.push(ev.data); };
+    const arret = new Promise((res) => { rec.onstop = res; });
+    rec.start();
+    await new Promise((res) => setTimeout(res, 8000));
+    try { rec.stop(); } catch (e) { /* deja arrete */ }
+    await arret;
+    flux.getTracks().forEach((t) => t.stop());
+    if (bouton) bouton.classList.remove("ecoute");
+    dicteeEnCours = false;
+    try {
+      const brut = new Blob(morceaux, { type: rec.mimeType || "audio/webm" });
+      let audio = brut;
+      if (typeof window.audioEnWav === "function") { try { audio = await window.audioEnWav(brut); } catch (e) { audio = brut; } }
+      const url = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result)); fr.readAsDataURL(audio); });
+      const r = await fetch("/stt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ audio: url, mime: audio.type || "audio/wav" }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!d.texte) { dire(d.erreur || "je n'ai pas compris"); return; }
+      inp.value = (inp.value ? inp.value.replace(/\s+$/, "") + " " : "") + d.texte;
+      inp.focus();
+      dire("dictée prête à ajouter.", 3500);
+    } catch (e) { dire("dictée impossible : " + String((e && e.message) || e)); }
   }
 
   async function supprimerTache(id) {
@@ -702,6 +868,17 @@
     });
   }
 
+  const MODELES_PROJET = [
+    { id: "achat", nom: "Achat", titre: "Achat : ", description: "Comparer, choisir, acheter, ranger la facture.",
+      taches: ["Lister les besoins", "Comparer les prix", "Vérifier les avis", "Acheter", "Ranger la facture"] },
+    { id: "revisions", nom: "Révisions", titre: "Révisions ", description: "Préparer un contrôle étape par étape.",
+      taches: ["Faire le point sur le programme", "Découper en séances", "Faire des fiches", "S'entraîner sur des annales"] },
+    { id: "sport", nom: "Sport", titre: "Sport : ", description: "Objectif et séances.",
+      taches: ["Fixer l'objectif", "Planifier trois séances", "Préparer le matériel"] },
+    { id: "voyage", nom: "Voyage", titre: "Voyage : ", description: "",
+      taches: ["Choisir les dates", "Réserver le transport", "Réserver le logement", "Préparer les documents"] },
+  ];
+
   function ouvrirProjet(p) {
     const existe = !!(p && p.id);
     const x = p || { titre: "", description: "", echeance: "", statut: "actif" };
@@ -711,9 +888,24 @@
       + '<div class="esp-champ"><label>Description</label><textarea id="ep-description" placeholder="But, contexte, prochaine action…">' + e(x.description) + "</textarea></div>"
       + '<div class="esp-rangee"><div class="esp-champ"><label>Échéance</label><input type="date" id="ep-echeance" value="' + attr(x.echeance) + '" /></div>'
       + '<div class="esp-champ"><label>Statut</label><select id="ep-statut"><option value="actif"' + (x.statut !== "termine" ? " selected" : "") + '>En cours</option><option value="termine"' + (x.statut === "termine" ? " selected" : "") + ">Terminé</option></select></div></div>"
+      + (existe ? "" : '<div class="esp-champ"><label>Partir d\'un modèle</label><div class="esp-modeles">'
+        + MODELES_PROJET.map((mo) => '<button class="esp-bouton petit" type="button" data-modele="' + mo.id + '">' + mo.nom + "</button>").join("")
+        + "</div></div>")
       + '<div class="esp-modale-pied"><button class="esp-bouton principal" type="submit">Enregistrer</button><button class="esp-bouton" type="button" data-fermer>Annuler</button></div></form>');
     const f = $("esp-form-projet");
     if (!f) return;
+    let modele = null;
+    f.querySelectorAll("[data-modele]").forEach((bouton) => {
+      bouton.addEventListener("click", () => {
+        const mo = MODELES_PROJET.find((x) => x.id === bouton.dataset.modele);
+        if (!mo) return;
+        modele = mo;
+        $("ep-titre").value = mo.titre;
+        $("ep-description").value = mo.description || "";
+        f.querySelectorAll("[data-modele]").forEach((b) => b.classList.toggle("principal", b === bouton));
+        dire(mo.taches.length + " tâches seront créées avec le projet.", 4000);
+      });
+    });
     f.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const titre = ($("ep-titre").value || "").trim();
@@ -727,7 +919,14 @@
         fermerModale();
         dire(existe ? "Projet modifié." : "Projet créé.");
         S.haut = true;
-        if (!existe && d.id) S.projet = d.id;
+        if (!existe && d.id) {
+          S.projet = d.id;
+          if (modele) {
+            for (const t of modele.taches) {
+              try { await api("tache", { op: "creer", titre: t, jour: "", projet_id: d.id }); } catch (e) { /* on continue */ }
+            }
+          }
+        }
         await charger(true);
       } catch (err) { dire("Enregistrement impossible : " + err.message); }
     });
@@ -941,6 +1140,7 @@
 
   /* ---------- écouteurs ---------- */
   function brancher() {
+    window.addEventListener("online", () => { viderAttente(); });
     const m = $("esp-modale");
     racine.addEventListener("click", async (ev) => {
       const nav = ev.target.closest("[data-vue]");
@@ -968,7 +1168,15 @@
       const id = Number(b.dataset.id) || 0;
       if (a === "ajout-tache-jour") {
         const inp = $("esp-nouvelle-tache");
-        await ajouterTacheRapide(inp ? inp.value : "", S.data.today || aujourdhui(), null);
+        const ok = capturer(inp ? inp.value : "");
+        if (ok && inp) inp.value = "";
+      } else if (a === "bilan") {
+        bilanDuSoir(true);
+      } else if (a === "dictee") {
+        await dicter(b.dataset.cible, b);
+      } else if (a === "sauvegarde-drive") {
+        dire("Envoi vers Drive…", 4000);
+        await sauvegarderDrive(false);
       } else if (a === "tache-editer") {
         const t = taches().find((x) => Number(x.id) === id);
         if (t) ouvrirTache(t);

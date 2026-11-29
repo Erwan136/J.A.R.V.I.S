@@ -476,9 +476,14 @@
   .gcoller-actions { display: flex; gap: 8px; }
   .gcoller-actions button { flex: 1 1 auto; height: 42px; border-radius: 10px; }
   #genregistrer { background: #14181d; border-color: #14181d; color: #ffffff; }
+.prop .etapes{display:flex;gap:6px;flex-wrap:wrap;margin:9px 0 5px}
+.prop .etapes .etape{font-size:10px;letter-spacing:.07em;text-transform:uppercase;padding:2px 8px;border-radius:999px;border:1px solid #2a3444;color:#7c8798;background:#141b26}
+.prop .etapes .etape.courante{color:#9dc0ff;border-color:#3b5b8f;background:#16213a}
+.prop .etapes .etape.faite{color:#86e0b6;border-color:#2c5044;background:#12241d}
+.prop .etat.lent{color:#e0a45a}
 .pied-copie{border:0;background:transparent;color:inherit;opacity:.6;font:inherit;font-size:11px;cursor:pointer;padding:0 8px 0 0;text-decoration:underline}
 </style>
-<link rel="stylesheet" href="espace.css?v=40.2" />
+<link rel="stylesheet" href="espace.css?v=41.0" />
 </head>
 <body>
 <div class="acces" id="acces" hidden>
@@ -2062,10 +2067,28 @@ function blocProposition(p) {
     jauge.style.width = Math.max(4, Math.min(100, Number(p.progres) || 0)) + "%";
     barre.appendChild(jauge);
     bloc.appendChild(barre);
+    const etapes = document.createElement("div");
+    etapes.className = "etapes";
+    const pr = Number(p.progres) || 0;
+    const actif = pr < 30 ? 0 : pr < 85 ? 1 : 2;
+    ["analyse", "patch", "vérification"].forEach((nom, i) => {
+      const s = document.createElement("span");
+      s.className = "etape" + (i < actif ? " faite" : i === actif ? " courante" : "");
+      s.textContent = nom;
+      etapes.appendChild(s);
+    });
+    bloc.appendChild(etapes);
     const suivi = document.createElement("span");
     suivi.className = "etat";
     suivi.textContent = (p.etape || "préparation en cours") + " · " + (Number(p.progres) || 0) + " %";
     bloc.appendChild(suivi);
+    const minutes = Math.round((Date.now() - new Date(p.maj || p.cree || Date.now()).getTime()) / 60000);
+    if (minutes >= 2) {
+      const lent = document.createElement("span");
+      lent.className = "etat lent";
+      lent.textContent = "aucune avancée depuis " + minutes + " min";
+      bloc.appendChild(lent);
+    }
     const actesAnnule = document.createElement("div");
     actesAnnule.className = "actes";
     actesAnnule.appendChild(boutonActe("Annuler", async (b) => {
@@ -2749,6 +2772,10 @@ function exporterConversation() {
 }
 
 document.getElementById("export-conv")?.addEventListener("click", exporterConversation);
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => { navigator.serviceWorker.register("/sw.js").catch(() => {}); });
+}
 
 document.getElementById("outil-export")?.addEventListener("click", () => { exporterConversation(); });
 document.getElementById("outil-ecole")?.addEventListener("click", () => {
@@ -4001,7 +4028,7 @@ function demarrer() {
 
 verifierAcces();
 </script>
-<script src="espace.js?v=40.2"></script>
+<script src="espace.js?v=41.0"></script>
 <script>
 async function viderHistorique() {
   if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;

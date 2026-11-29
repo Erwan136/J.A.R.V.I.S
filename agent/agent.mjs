@@ -700,7 +700,8 @@ async function appelOpenAI(contents, base, cle, modele) {
     temperature: 0.2,
     max_tokens: 8192,
   };
-  for (let essai = 0; essai < 3; essai++) {
+  const problemes = [];
+  for (let essai = 0; essai < 4; essai++) {
     const marge = dernierAppel + 2000 - Date.now();
     if (marge > 0) await dormir(marge);
     dernierAppel = Date.now();
@@ -712,13 +713,15 @@ async function appelOpenAI(contents, base, cle, modele) {
         body: JSON.stringify(corps),
       });
     } catch (e) {
-      console.log("réseau Groq : " + causeReseau(e) + " — nouvel essai");
+      problemes.push("reseau " + causeReseau(e));
+      console.log("réseau " + base + " : " + causeReseau(e) + " — nouvel essai");
       await dormir(1500 * (essai + 1));
       continue;
     }
     const d = await r.json().catch(() => ({}));
     if (r.status === 429) {
-      console.log("Groq 429 — pause avant nouvel essai");
+      problemes.push("429 quota");
+      console.log("fournisseur 429 — pause avant nouvel essai");
       await dormir(15000 * (essai + 1));
       continue;
     }
@@ -729,7 +732,8 @@ async function appelOpenAI(contents, base, cle, modele) {
       // de perdre la proposition.
       if (r.status === 400 && /tool call validation failed|was not in request\.tools|tool_use_failed/i.test(brut)) {
         const mauvais = (/tool '([^']+)'/.exec(brut) || /"name":\s*"([^"]+)"/.exec(brut) || [])[1];
-        console.log("Groq a refuse un outil inconnu" + (mauvais ? " (« " + mauvais + " »)" : "") + " — consigne de correction envoyee");
+        problemes.push("400 outil inconnu" + (mauvais ? " " + mauvais : ""));
+        console.log("fournisseur a refuse un outil inconnu" + (mauvais ? " (« " + mauvais + " »)" : "") + " — consigne de correction envoyee");
         contents.push({
           role: "user",
           parts: [{
@@ -742,7 +746,8 @@ async function appelOpenAI(contents, base, cle, modele) {
         await dormir(500);
         continue;
       }
-      throw new Error("Groq " + r.status + " " + brut.slice(0, 400));
+      problemes.push(r.status + " " + brut.slice(0, 160));
+      throw new Error("fournisseur " + r.status + " " + brut.slice(0, 400));
     }
     const msg = ((d.choices || [])[0] || {}).message || {};
     const parts = [];
@@ -754,7 +759,8 @@ async function appelOpenAI(contents, base, cle, modele) {
     }
     return parts;
   }
-  throw new Error("Le fournisseur n'a pas respecte la liste d'outils apres plusieurs essais.");
+  throw new Error("Le fournisseur (" + modele + ") n'a pas respecte la liste d'outils apres "
+    + problemes.length + " essais : " + (problemes.slice(-3).join(" ; ") || "aucune reponse exploitable"));
 }
 
 let imageEnAttente = false;
@@ -768,7 +774,17 @@ async function appelModele(contents) {
       console.log("fournisseur fort indisponible (" + m.slice(0, 120) + ") — bascule sur le fournisseur habituel");
     }
   }
-  if (fournisseur === "groq") return appelGroq(contents);
+  if (fournisseur === "groq") {
+    try {
+      return await appelGroq(contents);
+    } catch (e) {
+      const m = String((e && e.message) || e);
+      if (!GEM_KEY) throw e;
+      console.log("Groq n'a pas abouti (" + m.slice(0, 160) + ") — bascule sur Gemini");
+      fournisseur = "gemini";
+      return await appelGemini(contents);
+    }
+  }
   const secours = (process.env.GEMINI_MODEL_SECOURS || "gemini-3.5-flash-lite").trim();
   try {
     return await appelGemini(contents);
