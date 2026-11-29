@@ -131,7 +131,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v116";
+const VERSION = "v117";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -3347,8 +3347,11 @@ export default {
     if (url.pathname === "/progression") {
       try {
         const cleP = request.headers.get("X-Token") || url.searchParams.get("k") || "";
-        const attenduP = env.APP_TOKEN || env.SYNC_KEY || env.ECOLODIRECTE_MDP;
-        if (!attenduP || cleP !== attenduP) return json({ erreur: "cle invalide" }, 401);
+        // L'agent GitHub peut avoir sa propre cle (JARVIS_CLE) : on accepte
+        // toutes les cles machine connues, pas seulement la premiere definie.
+        const attendusP = [env.APP_TOKEN, env.SYNC_KEY, env.ECOLODIRECTE_MDP, env.JARVIS_CLE]
+          .map((v) => String(v || "").trim()).filter(Boolean);
+        if (!attendusP.length || !attendusP.includes(cleP)) return json({ erreur: "cle invalide" }, 401);
         if (!env.DB) return json({ erreur: "pas de base" }, 500);
         await propositionsTable(env);
         const idP = Number(url.searchParams.get("id"));
