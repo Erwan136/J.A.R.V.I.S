@@ -19,7 +19,8 @@ export const CONSIGNE_ESPACE = " Tu disposes aussi de son ESPACE personnel (tach
   + " et execute directement, sans demander confirmation."
   + " Tu peux aussi AGIR SUR SON PC WINDOWS avec l'outil action_pc : ouvrir un site, ouvrir un dossier,"
   + " faire une capture d'ecran, verrouiller, eteindre. Tu ne l'executes pas toi-meme : tu appelles action_pc,"
-  + " l'action apparait dans son espace, il la confirme, et le petit agent local (agent_pc.py) l'execute."
+  + " l'action apparait dans son espace ; il la confirme si elle est sensible, sinon le petit agent local"
+  + " (agent_pc.py) l'execute a son prochain passage."
   + " Pour « ouvre ecoledirecte.com », appelle action_pc avec action ouvrir_url et cible https://www.ecoledirecte.com."
   + " Ne reponds jamais que c'est impossible, qu'il n'y a pas d'acces, ou qu'il faudrait un programme local :"
   + " ce programme existe deja. Si l'action est proposee, dis-le en une phrase et indique qu'il doit la confirmer.";
@@ -780,7 +781,9 @@ export async function espaceExecuter(ctx, nom, args) {
     if (nom === "action_pc") {
       const r = await pcCreer(ctx, { action: a.action, cible: a.cible });
       return "Action proposée sur ton PC : " + a.action + (a.cible ? " (" + texte(a.cible, 120) + ")" : "")
-        + ". Elle attend ta confirmation dans l'espace" + (r.confirmation ? " (action sensible)." : ".");
+        + (r.confirmation
+          ? ". Elle attend ta confirmation dans l'espace : c'est une action sensible."
+          : ". Elle part au prochain passage de l'agent PC sur ton ordinateur.");
     }
     return "outil espace inconnu : " + nom;
   } catch (e) {

@@ -165,7 +165,7 @@ test("l'outil action_pc propose bien une action au lieu de refuser", async () =>
   const c = await propre();
   const texte = await espaceExecuter(c, "action_pc", { action: "ouvrir_url", cible: "https://www.ecoledirecte.com" });
   assert.match(texte, /proposée/);
-  assert.match(texte, /confirmation/);
+  assert.match(texte, /agent PC/);
   const liste = await espaceAction(c, { action: "pc" });
   assert.equal(liste.actions.length, 1);
   assert.equal(liste.actions[0].action, "ouvrir_url");
