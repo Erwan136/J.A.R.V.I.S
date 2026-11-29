@@ -1011,6 +1011,8 @@ async function amorcerCatalogue(env) {
   }
 }
 
+let dernierDiag = 0;
+
 export { amorcerCatalogue, gmailVider, ressemblance, mecontentement, modelePrincipal, clesGemini };
 
 async function lireSite(env, nom) {
@@ -2636,10 +2638,8 @@ export default {
     if (url.pathname === "/diag-stt") {
       // Diagnostic public : envoie un bip court a chaque cle et rapporte code + duree.
       // Aucune valeur de cle n'est exposee. Limite a un appel par minute.
-      const cache = caches.default;
-      const garde = new Request("https://diag.local/stt-" + Math.floor(Date.now() / 60000));
-      if (await cache.match(garde)) return json({ erreur: "diagnostic deja lance cette minute" }, 429);
-      await cache.put(garde, new Response("1", { headers: { "cache-control": "max-age=70" } }));
+      if (Date.now() - dernierDiag < 60000) return json({ erreur: "diagnostic deja lance cette minute" }, 429);
+      dernierDiag = Date.now();
       const echantillon = wavEssai();
       const modele = modelePrincipal(env);
       const resultats = [];
