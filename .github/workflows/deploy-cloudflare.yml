@@ -1,0 +1,59 @@
+name: Deploiement Cloudflare
+
+# Chaque fusion sur main reconstruit l'app et la publie : plus besoin de demander
+# un deploiement a la main apres avoir clique Oui dans JARVIS.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploiement-cloudflare
+  cancel-in-progress: true
+
+jobs:
+  deployer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Tant que CLOUDFLARE_API_TOKEN n'existe pas, le job s'arrete proprement.
+      - name: Verifier la configuration
+        id: config
+        env:
+          JETON: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -n "$JETON" ]; then
+            echo "pret=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "pret=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::CLOUDFLARE_API_TOKEN absent : deploiement ignore."
+          fi
+
+      - name: Recuperer le depot
+        if: steps.config.outputs.pret == 'true'
+        uses: actions/checkout@v4
+
+      - name: Installer Node
+        if: steps.config.outputs.pret == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Construire l'application
+        if: steps.config.outputs.pret == 'true'
+        working-directory: pocket
+        run: |
+          npm ci --prefer-offline --no-audit --no-fund
+          npm run build
+
+      - name: Publier sur Cloudflare
+        if: steps.config.outputs.pret == 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: pocket
+          command: deploy

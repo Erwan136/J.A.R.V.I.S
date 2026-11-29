@@ -1,0 +1,16 @@
+# Configuration Cloudflare Workers de JARVIS.
+# Le worker sert l'API puis retombe sur les fichiers de public/ via env.ASSETS.
+name = "jarvis-de-poche"
+main = "dist/worker.js"
+compatibility_date = "2026-11-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+# Base D1. Remplace database_id par l'identifiant renvoye par :
+#   npx wrangler d1 create jarvis-de-poche
+[[d1_databases]]
+binding = "DB"
+database_name = "jarvis-de-poche"
+database_id = "REMPLACER_PAR_L_ID_D1"
