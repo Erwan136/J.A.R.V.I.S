@@ -46,4 +46,11 @@ jobs:
           JARVIS_CLE: ${{ secrets.JARVIS_CLE }}
           JARVIS_SITE: ${{ vars.JARVIS_SITE }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: node agent.mjs
+        run: |
+          set +e
+          node agent.mjs 2>&1 | tee /tmp/agent.log
+          code=${PIPESTATUS[0]}
+          if [ "$code" -ne 0 ]; then
+            echo "::error::$(tail -18 /tmp/agent.log | tr '\n' ' ' | cut -c1-1500)"
+          fi
+          exit "$code"

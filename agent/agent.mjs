@@ -7,7 +7,7 @@ const POCKET = path.join(ROOT, "pocket");
 const SITE = (process.env.JARVIS_SITE || "https://jarvis-de-poche-trhitj-preview.freebuff.site").replace(/\/+$/, "");
 const CLE = (process.env.JARVIS_CLE || "").trim();
 const GEM_KEY = (process.env.GEMINI_API_KEY || "").trim();
-const MODELE = (process.env.GEMINI_MODEL || "gemini-3.5-flash-lite").trim();
+const MODELE = (process.env.GEMINI_MODEL || "gemini-3.5-flash").trim();
 const GROQ_KEY = (process.env.GROQ_API_KEY || "").trim();
 const GROQ_MODELE = (process.env.GROQ_MODEL || "openai/gpt-oss-120b").trim();
 const GEM_BASE = (process.env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com/v1beta").replace(/\/+$/, "");
@@ -559,9 +559,10 @@ async function generer(proposition) {
   if (!diff.trim()) {
     git(["reset", "--hard"]);
     git(["clean", "-fd", "--", "pocket"]);
-    await majProposition(proposition.id, "refusee",
-      "Aucune modification générée. Outils utilisés : " + (journal.slice(-14).join(" → ") || "aucun"));
-    return false;
+    // On remonte l'echec au workflow : une proposition qui n'a rien produit ne doit
+    // pas passer pour un run reussi, sinon personne ne voit pourquoi.
+    throw new Error("aucune modification enregistrée — outils utilisés : "
+      + (journal.slice(-18).join(" → ") || "aucun"));
   }
 
   git(["add", "pocket"]);
