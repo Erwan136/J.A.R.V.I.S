@@ -3180,6 +3180,7 @@ export default {
         budget: await budgetLire(env),
         modele: modelePrincipal(env),
         agentPC: !!(env.SYNC_KEY || env.ECOLODIRECTE_MDP || env.APP_TOKEN),
+        agentPCLe: ["SYNC_KEY", "ECOLODIRECTE_MDP", "APP_TOKEN"].filter((n) => !!env[n]),
         agentGithub: !!env.GH_AGENT_TOKEN,
         protege: !!env.APP_TOKEN,
         clesMuettes: clesMuettes.size,
