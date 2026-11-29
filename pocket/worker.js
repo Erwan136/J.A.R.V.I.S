@@ -126,7 +126,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v70";
+const VERSION = "v71";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -2100,9 +2100,13 @@ function clientGemini(env, useCase, attente) {
 
 // Gemini renvoie parfois 503 (surcharge) ou 429 (quota) sur un pic : on reessaie
 // deux fois avant d'abandonner, sinon un simple pic casse la conversation.
+const clesMuettes = new Set();
+
 async function fetchGemini(env, url, init, useCase, attente) {
   const client = clientGemini(env, useCase || "chat", attente);
-  const cles = clesGemini(env);
+  const toutes = clesGemini(env);
+  const cles = toutes.filter((c) => !clesMuettes.has(c));
+  if (!cles.length) cles.push(...toutes);
   let index = 0;
   const avecCle = (u, c) => (c ? u.replace(/([?&]key=)[^&]*/, "$1" + encodeURIComponent(c)) : u);
   const reessayable = (s) => s === 429 || s === 500 || s === 503 || s === 504;
@@ -2110,7 +2114,21 @@ async function fetchGemini(env, url, init, useCase, attente) {
   const essaisMax = rapide ? Math.min(3, Math.max(1, cles.length)) : Math.max(6, 3 + Math.max(0, cles.length - 1) * 2);
   let reponse = null;
   for (let essai = 0; essai < essaisMax; essai++) {
-    reponse = await client.fetch(avecCle(url, cles[index]), init);
+    let panne = null;
+    try {
+      reponse = await client.fetch(avecCle(url, cles[index]), init);
+    } catch (e) {
+      panne = e;
+    }
+    if (panne) {
+      clesMuettes.add(cles[index]);
+      console.log("Gemini muet (cle " + (index + 1) + "/" + cles.length + ") : " + String((panne && panne.message) || panne).slice(0, 90));
+      if (cles.length > 1 && essai < essaisMax - 1) {
+        index = (index + 1) % cles.length;
+        continue;
+      }
+      throw panne;
+    }
     if (reponse.ok) return reponse;
     try { await reponse.body.cancel(); } catch (e) {}
     if ((reponse.status === 401 || reponse.status === 403) && cles.length > 1) {
@@ -2448,7 +2466,7 @@ async function transcrireGemini(base64, mime, env, attente) {
       role: "user",
       parts: [
         { text: "Transcris cet audio." },
-        { inline_data: { mime_type: mime, data: base64 } },
+        { inlineData: { mimeType: mime, data: base64 } },
       ],
     }],
     generationConfig: { temperature: 0, maxOutputTokens: 200 },
@@ -2457,7 +2475,7 @@ async function transcrireGemini(base64, mime, env, attente) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(corps),
-    signal: AbortSignal.timeout(20000),
+    signal: AbortSignal.timeout(8000),
   }, "transcription", attente);
   const data = await r.json();
   if (!r.ok) throw new Error("Gemini stt " + r.status + " " + JSON.stringify(data).slice(0, 160));
@@ -2651,10 +2669,10 @@ export default {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              contents: [{ role: "user", parts: [{ text: "Transcris cet audio." }, { inline_data: { mime_type: "audio/wav", data: echantillon } }] }],
+              contents: [{ role: "user", parts: [{ text: "Transcris cet audio." }, { inlineData: { mimeType: "audio/wav", data: echantillon } }] }],
               generationConfig: { temperature: 0, maxOutputTokens: 200 },
             }),
-            signal: AbortSignal.timeout(15000),
+            signal: AbortSignal.timeout(9000),
           });
           const brut = await r.text();
           let texte = "";
