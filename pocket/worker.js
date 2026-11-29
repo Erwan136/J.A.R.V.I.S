@@ -131,7 +131,8 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v102";
+const VERSION = "v103";
+const journalDelais = { contexte: null, modele: null, quand: null };
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -1650,6 +1651,23 @@ async function pourquoiReponse(env) {
   return { modele: modelePrincipal(env), faits, memoire, sources: dernieresSources.slice(0, 6), budget: await budgetLire(env) };
 }
 
+// Le contexte (memoire, agenda, Drive) ne doit jamais retarder la reponse :
+// au-dela de 12 s on repond sans lui plutot que de laisser Monsieur devant un vide.
+async function contexteBride(texte, env) {
+  const debut = Date.now();
+  try {
+    const r = await Promise.race([
+      contexte(texte, env),
+      new Promise((res) => setTimeout(() => res(""), 12000)),
+    ]);
+    journalDelais.contexte = Date.now() - debut;
+    return r || "";
+  } catch (e) {
+    journalDelais.contexte = Date.now() - debut;
+    return "";
+  }
+}
+
 async function contexte(texte, env) {
   const bas = texte.toLowerCase();
   const bouts = [];
@@ -2543,6 +2561,7 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
 
 // Lecture d'un flux SSE Gemini : on rend le texte au fur et a mesure.
 async function geminiFlux(env, corps, useCase, attente, onTexte) {
+  const debutModele = Date.now();
   const modele = modelePrincipal(env);
   const url = "https://generativelanguage.googleapis.com/v1beta/models/"
     + modele + ":streamGenerateContent?alt=sse&key=" + env.GEMINI_API_KEY;
@@ -2584,6 +2603,8 @@ async function geminiFlux(env, corps, useCase, attente, onTexte) {
       }
     }
   }
+  journalDelais.modele = Date.now() - debutModele;
+  journalDelais.quand = new Date().toISOString();
   return { texte: texte.trim(), appels };
 }
 
@@ -3191,6 +3212,7 @@ export default {
           } catch (e) { return null; }
         })(),
         modele: modelePrincipal(env),
+        delais: {...journalDelais},
         agentPC: !!(env.SYNC_KEY || env.ECOLODIRECTE_MDP || env.APP_TOKEN),
         agentPCLe: ["SYNC_KEY", "ECOLODIRECTE_MDP", "APP_TOKEN"].filter((n) => !!env[n]),
         agentGithub: !!env.GH_AGENT_TOKEN,
@@ -3344,7 +3366,7 @@ export default {
           return json({ ok: true, accueil: true });
         }
 
-        const ctx = await contexte(texte, env);
+        const ctx = await contexteBride(texte, env);
         const reponse = await discuter(texte, env, ctx, null, "telegram", undefined, attente);
         await memoireEcrire(env, "user", texte);
         await memoireEcrire(env, "assistant", reponse);
@@ -3739,9 +3761,12 @@ export default {
                 try { controleur.enqueue(encodeur.encode(JSON.stringify(o) + "\n")); } catch (e) { vivant = false; }
               };
               envoie({ debut: true });
+              // Un signe de vie regulier : la page ne doit jamais croire que
+              // c'est fini pendant que le modele travaille.
+              const pouls = setInterval(() => envoie({ attente: true }), 8000);
               try {
                 dernieresSources = [];
-                const ctxFlux = await contexte(texte, env);
+                const ctxFlux = await contexteBride(texte, env);
                 const reponse = await discuterFlux(texte, env, ctxFlux, canal, { riche, image, revisions, matiere, archive }, attente, (t) => envoie({ t }));
                 await budgetAjouter(env, texte, reponse);
                 envoie({ fin: true, reponse, pourquoi: await pourquoiReponse(env) });
@@ -3757,6 +3782,7 @@ export default {
                 envoie({ erreur: erreurDouce(e) });
               } finally {
                 vivant = false;
+                try { clearInterval(pouls); } catch (e) {}
                 try { controleur.close(); } catch (e) {}
               }
             },
@@ -3772,7 +3798,7 @@ export default {
         }
 
         dernieresSources = [];
-        const ctx = await contexte(texte, env);
+        const ctx = await contexteBride(texte, env);
         const trace = [];
         const reponse = await discuter(texte, env, ctx, trace, canal, { riche, image, revisions, matiere, archive }, attente);
         await budgetAjouter(env, texte, reponse);
