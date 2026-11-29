@@ -15,8 +15,8 @@ let fournisseur = GEM_KEY ? "gemini" : "groq";
 const GH_TOKEN = (process.env.GH_TOKEN || process.env.GITHUB_TOKEN || "").trim();
 const REPO_SLUG = (process.env.GITHUB_REPOSITORY || "").trim();
 const MAX_ETAPES = Math.min(Math.max(Number(process.env.AGENT_MAX_STEPS) || 24, 4), 60);
-const ESPACEMENT_MS = Math.max(Number(process.env.GEMINI_ESPACEMENT_MS) || 5000, 1000);
-const PAUSE_INITIALE_MS = Math.max(Number(process.env.GEMINI_PAUSE_INITIALE_MS) || 12000, 0);
+const ESPACEMENT_MS = Math.max(Number(process.env.GEMINI_ESPACEMENT_MS) || 4000, 1000);
+const PAUSE_INITIALE_MS = Math.max(Number(process.env.GEMINI_PAUSE_INITIALE_MS) || 2000, 0);
 let dernierAppel = 0;
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -229,7 +229,7 @@ let depsInstallees = false;
 function installerDeps() {
   if (depsInstallees) return "";
   try {
-    exec("npm", ["ci"], { cwd: POCKET, stdio: ["ignore", "pipe", "pipe"] });
+    exec("npm", ["ci", "--prefer-offline", "--no-audit", "--no-fund"], { cwd: POCKET, stdio: ["ignore", "pipe", "pipe"] });
     depsInstallees = true;
     return "";
   } catch (e) {
@@ -342,6 +342,13 @@ const CONSIGNE = [
   "- Garde le style existant, en français, et ne casse aucune fonctionnalité.",
   "- Ne fais ni commit ni push : le script s'en charge après toi.",
   "- Les gros fichiers (index.html : 3 700 lignes, worker.js : 2 500 lignes) ne tiennent pas dans une réponse : lis-les par morceaux avec lire_fichier (debut, nombre), repère le texte exact avec chercher_dans_code, puis modifie-le avec remplacer_texte.",
+  "Carte du code (va directement au bon endroit, ne visite pas tout) :",
+  "- pocket/worker.js : le serveur (routes HTTP, /chat, /propositions, prompts, appels Gemini).",
+  "- pocket/espace_serveur.js : les outils de l'espace (agenda, Drive, mails, école).",
+  "- pocket/public/index.html : toute l'interface (CSS et JavaScript dans ce seul fichier) ; les fonctions d'affichage y sont (dessinerPropositions, rendre, toast, viderHistorique).",
+  "- pocket/public/espace.js : l'onglet espace côté navigateur.",
+  "- Si la demande vient d'une erreur affichée dans le chat, commence par chercher_dans_code le texte exact de cette erreur ; si elle décrit un bouton ou un libellé, cherche ce libellé à l'écran.",
+  "- Si tu ajoutes ou modifies un appel réseau, vérifie avec chercher_dans_code que la route existe côté serveur avant de conclure.",
   "- Lis toujours la partie à modifier avant de la toucher. Pour une modification ciblée, utilise remplacer_texte avec un extrait exact et court.",
   "- N'utilise ecrire_fichier que pour un fichier court que tu peux recopier intégralement. Ne réécris jamais en entier un fichier de plus de 300 lignes : ta réponse serait coupée et le build casserait.",
   "- Après chaque écriture, le build est lancé : s'il échoue, corrige tout de suite avec remplacer_texte avant d'appeler terminer.",

@@ -62,7 +62,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v50";
+const VERSION = "v51";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions",
@@ -1073,7 +1073,7 @@ async function memoireEcrire(env, role, texte) {
 const OUTILS = [{
   functionDeclarations: [...ESPACE_OUTILS, {
       name: "proposer_modification",
-      description: "Enregistre une proposition de modification du propre code de JARVIS, a valider par Monsieur dans le panneau. A utiliser des que Monsieur demande d'ameliorer, corriger ou changer le code de JARVIS.",
+      description: "Enregistre une proposition de modification du propre code de JARVIS, a valider par Monsieur dans le panneau. A utiliser des que Monsieur demande d'ameliorer, corriger ou changer le code de JARVIS. La demande doit se suffire a elle seule : l'agent de code ne voit pas la conversation, donc reprends le texte exact de l'erreur ou le libelle visible, l'ecran concerne et le comportement attendu.",
       parameters: {
         type: "OBJECT",
         properties: {

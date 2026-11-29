@@ -21,13 +21,20 @@ jobs:
       - name: Récupérer le dépôt
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: false
 
       - name: Installer Node
         uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      # Le cache évite le npm ci de 30 s à chaque proposition.
+      - name: Cache des dépendances de pocket
+        uses: actions/cache@v4
+        with:
+          path: pocket/node_modules
+          key: ${{ runner.os }}-node22-${{ hashFiles('pocket/package-lock.json') }}
 
       - name: Préparer ou appliquer une proposition
         working-directory: agent
