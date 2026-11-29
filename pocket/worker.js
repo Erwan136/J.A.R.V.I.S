@@ -131,7 +131,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v109";
+const VERSION = "v110";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -306,6 +306,7 @@ async function quotaSauver(env) {
       ["quota_jusqua", String(quotaEtat.jusqua || 0)],
       ["quota_note", quotaEtat.note || ""],
       ["quota_par_jour", quotaEtat.parJour ? "1" : "0"],
+      ["quota_version", VERSION],
       ["quota_maj", new Date().toISOString()],
     ];
     for (const [cle, valeur] of lignes) {
@@ -324,6 +325,9 @@ async function quotaCharger(env) {
     const r = await env.DB.prepare("SELECT cle, valeur FROM reglages WHERE cle LIKE 'quota_%'").all();
     const m = {};
     for (const x of (r.results || [])) m[x.cle] = x.valeur;
+    // Un quota note par une version precedente est ignore : le modele de
+    // secours peut avoir change, et un deploiement doit reessayer une fois.
+    if (m.quota_version !== VERSION) return;
     const jusqua = Number(m.quota_jusqua || 0);
     if (jusqua > Date.now()) {
       quotaEtat.jusqua = jusqua;
@@ -1744,7 +1748,7 @@ async function pourquoiReponse(env) {
   let memoire = 0;
   try { faits = (await faitsLire(env, 6)).map((t) => String(t).slice(0, 140)); } catch (e) { faits = []; }
   try { memoire = (await souvenirsLire(env)).length; } catch (e) { memoire = 0; }
-  return { modele: modelePrincipal(env), faits, memoire, sources: dernieresSources.slice(0, 6), budget: await budgetLire(env) };
+  return { modele: dernierModeleUtilise || modelePrincipal(env), faits, memoire, sources: dernieresSources.slice(0, 6), budget: await budgetLire(env) };
 }
 
 // Reponse immediate, sans Gemini : ordre direct, salutation, ou quota epuise.
@@ -2495,9 +2499,9 @@ async function fetchGemini(env, url, init, useCase, attente) {
   const rapide = useCase === "transcription";
   let index = 0;
   let pauses = 0;
-  let transitoires = 0;
+  let tours = 0;
   let reponse = null;
-  for (let essai = 0; essai < 8; essai++) {
+  for (let essai = 0; essai < 12; essai++) {
     let panne = null;
     try {
       // Aucune requete ne doit rester pendue : 60 s maximum par appel modele.
@@ -2509,7 +2513,7 @@ async function fetchGemini(env, url, init, useCase, attente) {
     if (panne) {
       clesMuettes.add(cles[index]);
       console.log("Gemini muet (cle " + (index + 1) + "/" + cles.length + ") : " + String((panne && panne.message) || panne).slice(0, 90));
-      if (cles.length > 1 && index < cles.length - 1) {
+      if (index < cles.length - 1) {
         index++;
         continue;
       }
@@ -2517,12 +2521,11 @@ async function fetchGemini(env, url, init, useCase, attente) {
     }
     if (reponse.ok) {
       // Une reponse passe : le quota n'est plus une limite active.
-      if (useCase !== "transcription") {
-        const etaitActif = quotaEtat.jusqua > 0;
+      if (useCase !== "transcription" && quotaEtat.jusqua > 0) {
         quotaEtat.jusqua = 0;
         quotaEtat.parJour = false;
         quotaEtat.note = "";
-        if (etaitActif) await quotaSauver(env);
+        await quotaSauver(env);
       }
       return reponse;
     }
@@ -2538,41 +2541,38 @@ async function fetchGemini(env, url, init, useCase, attente) {
     }
     if (reponse.status === 429) {
       const q = detailsQuota(detail);
-      // Une autre cle peut appartenir a un autre projet, avec son propre quota :
-      // on essaie chaque cle une fois avant de conclure.
-      if (cles.length > 1 && index < cles.length - 1) {
+      // Chaque cle peut appartenir a un projet different, avec son propre quota.
+      if (index < cles.length - 1) {
         try { await reponse.body.cancel(); } catch (e) {}
         index++;
         console.log("Gemini 429 — bascule sur la cle " + (index + 1) + "/" + cles.length);
         continue;
       }
-      // Quota journalier : inutile d'attendre, on passe tout de suite en local.
-      if (q.parJour) {
-        quotaEtat.jusqua = finJourParis();
-        quotaEtat.parJour = true;
-        quotaEtat.note = q.quotaId || "quota du jour epuise";
-        await quotaSauver(env);
-        return reponse;
-      }
-      // Limite de debit : si Google annonce une reprise proche, on attend une fois.
-      if (!rapide && pauses < 1 && q.delai > 0 && q.delai <= 12) {
+      // Toutes les cles sont a 429 : si la reprise est proche, on attend une fois.
+      if (!rapide && pauses < 1 && !q.parJour && q.delai > 0 && q.delai <= 8) {
         pauses++;
         try { await reponse.body.cancel(); } catch (e) {}
         console.log("Gemini 429 — pause de " + q.delai + " s avant de reessayer");
         await new Promise((r) => setTimeout(r, q.delai * 1000));
+        index = 0;
         continue;
       }
-      quotaEtat.jusqua = Date.now() + Math.max(20, q.delai) * 1000;
-      quotaEtat.parJour = false;
-      quotaEtat.note = q.quotaId || (q.delai ? "reprise dans " + q.delai + " s" : "quota atteint");
-      await quotaSauver(env);
       return reponse;
     }
-    if (reessayable(reponse.status) && transitoires < 2) {
-      transitoires++;
+    if (reessayable(reponse.status)) {
+      // Surcharge d'une cle : on tente la suivante avant de conclure.
       try { await reponse.body.cancel(); } catch (e) {}
-      if (!rapide) await new Promise((r) => setTimeout(r, transitoires === 1 ? 700 : 1800));
-      continue;
+      if (index < cles.length - 1) {
+        index++;
+        continue;
+      }
+      if (tours < 1) {
+        tours++;
+        index = 0;
+        await new Promise((r) => setTimeout(r, 900));
+        continue;
+      }
+      return reponse;
     }
     return reponse;
   }
@@ -2580,10 +2580,32 @@ async function fetchGemini(env, url, init, useCase, attente) {
 }
 
 function erreurGemini(statut, corps) {
-  const e = new Error("Gemini " + statut + " " + String(corps || "").slice(0, 200));
+  const e = new Error("Gemini " + statut + " " + String(corps || "").slice(0, 1200));
   e.statut = statut;
   return e;
 }
+
+function modeleSecours(env) {
+  return env.GEMINI_MODEL_SECOURS || "gemini-3.5-flash-lite";
+}
+
+// 429, surcharge ou panne passagere : un autre modele peut encore repondre.
+function modeleIndisponible(e) {
+  const s = Number((e && e.statut) || 0);
+  return s === 429 || s >= 500 || /quota|UNAVAILABLE|overload|high demand/i.test(String((e && e.message) || ""));
+}
+
+// Le quota global n'est note que lorsque le modele principal ET le secours ont
+// echoue : sinon le secours prendrait la place d'une reponse possible.
+async function noterQuota(env, e) {
+  const q = detailsQuota(e && e.message);
+  quotaEtat.jusqua = q.parJour ? finJourParis() : Date.now() + Math.max(20, q.delai) * 1000;
+  quotaEtat.parJour = q.parJour;
+  quotaEtat.note = q.quotaId || (q.delai ? "reprise dans " + q.delai + " s" : "quota atteint");
+  await quotaSauver(env);
+}
+
+let dernierModeleUtilise = "";
 
 async function appelGeminiModele(env, corps, modele, useCase, attente) {
   const url = "https://generativelanguage.googleapis.com/v1beta/models/"
@@ -2595,6 +2617,7 @@ async function appelGeminiModele(env, corps, modele, useCase, attente) {
   }, useCase || "chat", attente);
   const data = await r.json();
   if (!r.ok) throw erreurGemini(r.status, JSON.stringify(data));
+  if (useCase === "chat") dernierModeleUtilise = modele;
   const cand = (data.candidates || [])[0] || {};
   const gm = cand.groundingMetadata || {};
   const chunks = (gm.groundingChunks || []).map((c) => c && c.web).filter((w) => w && w.uri);
@@ -2611,15 +2634,21 @@ async function appelGemini(env, corps, useCase, attente) {
   try {
     return await appelGeminiModele(env, corps, principal, useCase, attente);
   } catch (e) {
-    const secours = env.GEMINI_MODEL_SECOURS || "gemini-3.5-flash-lite";
-    if (!e || e.statut !== 503 || secours === principal) throw e;
-    return appelGeminiModele(env, corps, secours, useCase, attente);
+    const secours = modeleSecours(env);
+    if (secours === principal || !modeleIndisponible(e)) throw e;
+    try {
+      return await appelGeminiModele(env, corps, secours, useCase, attente);
+    } catch (e2) {
+      if (estErreurQuota(e2)) await noterQuota(env, e2);
+      throw e2;
+    }
   }
 }
 
 async function discuter(texte, env, ctx, trace, canal, options, attente) {
   const ici = canal || "telephone";
   const o = options || {};
+  dernierModeleUtilise = modelePrincipal(env);
   demandeOriginelle = String(texte || "").slice(0, 600);
   imageCourante = (o.image && o.image.data)
     ? "data:" + String(o.image.mime || "image/jpeg").split(";")[0] + ";base64,"
@@ -2738,9 +2767,8 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
 }
 
 // Lecture d'un flux SSE Gemini : on rend le texte au fur et a mesure.
-async function geminiFlux(env, corps, useCase, attente, onTexte) {
+async function geminiFluxModele(env, corps, modele, useCase, attente, onTexte) {
   const debutModele = Date.now();
-  const modele = modelePrincipal(env);
   const url = "https://generativelanguage.googleapis.com/v1beta/models/"
     + modele + ":streamGenerateContent?alt=sse&key=" + env.GEMINI_API_KEY;
   const r = await fetchGemini(env, url, {
@@ -2752,6 +2780,7 @@ async function geminiFlux(env, corps, useCase, attente, onTexte) {
     const t = await r.text().catch(() => "");
     throw erreurGemini(r.status, t);
   }
+  if (useCase === "chat") dernierModeleUtilise = modele;
   const lecteur = r.body.getReader();
   const dec = new TextDecoder();
   let tampon = "";
@@ -2786,10 +2815,35 @@ async function geminiFlux(env, corps, useCase, attente, onTexte) {
   return { texte: texte.trim(), appels };
 }
 
+// Modele principal d'abord ; si son quota est epuise ou s'il est surcharge,
+// le modele de secours prend le relais sans couper la conversation.
+async function geminiFlux(env, corps, useCase, attente, onTexte) {
+  const principal = modelePrincipal(env);
+  let recu = false;
+  const suivre = (t) => { recu = true; onTexte(t); };
+  try {
+    return await geminiFluxModele(env, corps, principal, useCase, attente, suivre);
+  } catch (e) {
+    if (recu || !modeleIndisponible(e)) throw e;
+    const secours = modeleSecours(env);
+    if (secours === principal) {
+      if (estErreurQuota(e)) await noterQuota(env, e);
+      throw e;
+    }
+    try {
+      return await geminiFluxModele(env, corps, secours, useCase, attente, suivre);
+    } catch (e2) {
+      if (estErreurQuota(e2)) await noterQuota(env, e2);
+      throw e2;
+    }
+  }
+}
+
 // Meme dialogue que discuter(), mais le texte part des qu'il est produit.
 async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
   const ici = canal || "telephone";
   const o = options || {};
+  dernierModeleUtilise = modelePrincipal(env);
   demandeOriginelle = String(texte || "").slice(0, 600);
   imageCourante = (o.image && o.image.data)
     ? "data:" + String(o.image.mime || "image/jpeg").split(";")[0] + ";base64,"
