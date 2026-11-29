@@ -360,8 +360,17 @@
     const faites = duJour.filter((t) => t.fait).length;
     const evs = evenementsJour(today);
     const enRetard = taches().filter((t) => !t.fait && t.jour && t.jour < today && t.projet_id);
-    const actifs = projets().filter((p) => p.statut !== "termine").slice(0, 5);
+    const actifs = projets().filter((p) => p.statut !== "termine");
+    const retardTotal = taches().filter((t) => !t.fait && ((t.jour && t.jour < today) || (t.echeance && t.echeance < today))).length;
+    const part = duJour.length ? Math.round((faites / duJour.length) * 100) : 0;
+    const tuiles = '<div class="esp-tuiles">'
+      + '<button class="esp-tuile" type="button" data-action="tuile" data-vue="taches" data-filtre="jour"><small>Tâches du jour</small><b>' + faites + ' <i>/ ' + duJour.length + '</i></b><span class="esp-jauge"><i style="width:' + part + '%"></i></span></button>'
+      + '<button class="esp-tuile' + (retardTotal ? " alerte" : "") + '" type="button" data-action="tuile" data-vue="taches" data-filtre="retard"><small>En retard</small><b>' + retardTotal + '</b><span class="esp-jauge"><i style="width:' + (retardTotal ? "100" : "0") + '%;background:var(--esp-rouge)"></i></span></button>'
+      + '<button class="esp-tuile" type="button" data-action="tuile" data-vue="calendrier"><small>Événements</small><b>' + (S.agendaCharge ? "…" : evs.length) + '</b><span class="esp-jauge"><i style="width:' + (evs.length ? "100" : "0") + '%;background:var(--esp-bleu)"></i></span></button>'
+      + '<button class="esp-tuile" type="button" data-action="tuile" data-vue="projets"><small>Projets en cours</small><b>' + actifs.length + '</b><span class="esp-jauge"><i style="width:' + (actifs.length ? "100" : "0") + '%;background:var(--esp-ambre)"></i></span></button>'
+      + "</div>";
     return bandeSemaine()
+      + tuiles
       + '<div class="esp-grille">'
       + '<div class="esp-colonne">'
       + prochaineAction()
@@ -373,7 +382,7 @@
       + (enRetard.length ? '<section class="esp-carte"><div class="esp-carte-tete"><h2>En retard</h2><span class="esp-sous-total">' + enRetard.length + "</span></div><div class=\"esp-liste\">" + enRetard.map((t) => tacheHtml(t, { montrerJour: true })).join("") + "</div></section>" : "")
       + '<section class="esp-carte">'
       + '<div class="esp-carte-tete"><h2>Projets en cours</h2><button class="esp-mini-icone" data-action="nouveau-projet" type="button" title="nouveau projet">＋</button></div>'
-      + (actifs.length ? '<div class="esp-liste">' + actifs.map(projetLigne).join("") + "</div>" : vide("Aucun projet", "Crée un projet pour suivre une démarche, un achat ou un entraînement."))
+      + (actifs.length ? '<div class="esp-liste">' + actifs.slice(0, 5).map(projetLigne).join("") + "</div>" : vide("Aucun projet", "Crée un projet pour suivre une démarche, un achat ou un entraînement."))
       + "</section>"
       + "</div>"
       + '<div class="esp-colonne">'
@@ -1114,6 +1123,14 @@
   }
 
   racine.addEventListener("click", (ev) => {
+    const tuile = ev.target.closest('[data-action="tuile"]');
+    if (tuile) {
+      S.vue = tuile.dataset.vue;
+      if (tuile.dataset.filtre) S.filtre = tuile.dataset.filtre;
+      S.vuePrecedente = "aujourdhui";
+      rendre();
+      return;
+    }
     if (ev.target.closest('[data-action="cal-imprimer"]')) {
       window.print();
       return;
