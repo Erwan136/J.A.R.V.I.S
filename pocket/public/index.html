@@ -2244,6 +2244,29 @@ function blocProposition(p) {
     }, "no"));
     bloc.appendChild(actes);
   }
+  if (p.statut === "refusee" || p.statut === "annulee") {
+    const actes = document.createElement("div");
+    actes.className = "actes";
+    actes.appendChild(boutonActe("Réessayer", async (b) => {
+      b.disabled = true;
+      try {
+        const r = await fetch(URL_PROPS, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ demande: p.demande, cible: "web", direct: true }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.erreur || ("refus " + r.status));
+        toast("nouvelle demande n°" + (d.id || "?"));
+        dessinerPropositions(await majBadge());
+        suivreProps();
+      } catch (e) {
+        b.disabled = false;
+        toast("réessai non transmis : " + String((e && e.message) || e));
+      }
+    }, "ok"));
+    bloc.appendChild(actes);
+  }
   return bloc;
 }
 

@@ -41,6 +41,11 @@ const GEM_KEY = CLES_GEMINI[0] || "";
 console.log("Gemini : " + CLES_GEMINI.length + " cle(s) disponible(s) pour l'agent");
 if (!CLES_GEMINI.length) console.log("::warning::Aucune cle Gemini dans l'environnement : verifie les secrets GEMINI_API_KEY, _2, _3 ou GEMINI_API_KEYS");
 const MODELE = (process.env.AGENT_MODEL || process.env.GEMINI_MODEL || "gemini-3.5-flash").trim();
+// Le modele leger a son propre quota gratuit : quand le modele principal est
+// epuise, on continue avec lui au lieu de perdre la proposition.
+const MODELE_RAPIDE = (process.env.AGENT_MODEL_RAPIDE || process.env.GEMINI_MODEL_RAPIDE || "gemini-3.5-flash-lite").trim();
+const MODELE_SECOURS = (process.env.GEMINI_MODEL_SECOURS || "gemini-3.5-flash-lite").trim();
+const BUDGET_MS = Math.min(Math.max(Number(process.env.AGENT_BUDGET_MINUTES) || 10, 5), 20) * 60 * 1000;
 const GROQ_KEY = (process.env.GROQ_API_KEY || "").trim();
 // Fournisseur compatible OpenAI : Freebuff (https://freebuff.com/api/v1/paid),
 // OpenRouter, etc. Active seulement si la cle ET le modele sont fournis.
@@ -161,6 +166,12 @@ async function cleCodebuff() {
   if (envKey.startsWith("cb_")) {
     console.log("Codebuff : cle GitHub disponible");
     return envKey;
+  }
+  if (!envKey) {
+    console.log("Codebuff : CODEBUFF_API_KEY absent des secrets GitHub — repli");
+  } else {
+    console.log("Codebuff : CODEBUFF_API_KEY present mais invalide (prefixe "
+      + envKey.slice(0, 3) + "…, longueur " + envKey.length + ") — repli");
   }
   try {
     const d = await jarvis("/agent-cle");
@@ -302,6 +313,7 @@ function ecrireFichier(args) {
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(p, txt, "utf8");
   ecrit = true;
+  dejaConstruit = false;
   const echec = verifierBuild();
   return "écrit : " + args.chemin + " (" + txt.length + " caractères)"
     + (echec ? "\n" + echec + "\nCorrige avant d'appeler terminer." : "\nbuild ok");
@@ -319,6 +331,7 @@ function remplacerTexte(args) {
   if (!combien) throw new Error("texte introuvable dans " + args.chemin + " — recopie-le exactement depuis lire_fichier, sans les numéros de ligne");
   fs.writeFileSync(p, txt.split(ancien).join(nouveau), "utf8");
   ecrit = true;
+  dejaConstruit = false;
   const echec = verifierBuild();
   return "remplacé " + combien + " fois dans " + args.chemin
     + (echec ? "\n" + echec + "\nCorrige avant d'appeler terminer." : "\nbuild ok");
@@ -806,26 +819,50 @@ async function appelModele(contents) {
       if (!GEM_KEY) throw e;
       console.log("Groq n'a pas abouti (" + m.slice(0, 160) + ") — bascule sur Gemini");
       fournisseur = "gemini";
-      return await appelGemini(contents);
+      try {
+        return await appelGemini(contents);
+      } catch (e2) {
+        const m2 = String((e2 && e2.message) || e2);
+        if (/429/.test(m2) && MODELE_SECOURS !== MODELE) {
+          console.log("Gemini 429 — bascule sur " + MODELE_SECOURS);
+          return appelGemini(contents, MODELE_SECOURS);
+        }
+        throw e2;
+      }
     }
   }
-  const secours = (process.env.GEMINI_MODEL_SECOURS || "gemini-3.5-flash-lite").trim();
+  const secours = MODELE_SECOURS;
   try {
     return await appelGemini(contents);
   } catch (e) {
     const message = String((e && e.message) || e);
-    if (GROQ_KEY && /429/.test(message)) {
+    let secoursEssaye = false;
+    let dernier = e;
+    // Le quota du modele principal est souvent epuise bien avant celui du
+    // modele leger. On tente le leger AVANT de basculer sur Groq.
+    if (/429/.test(message) && secours !== MODELE) {
+      console.log("Gemini 429 — bascule sur " + secours);
+      secoursEssaye = true;
+      try {
+        return await appelGemini(contents, secours);
+      } catch (e2) {
+        dernier = e2;
+        console.log("Gemini " + secours + " indisponible aussi : " + String((e2 && e2.message) || e2).slice(0, 160));
+      }
+    }
+    const m2 = String((dernier && dernier.message) || dernier || "");
+    if (GROQ_KEY && /429/.test(message + " " + m2)) {
       console.log("Gemini 429 — bascule sur Groq pour la suite");
       fournisseur = "groq";
       return appelGroq(contents);
     }
     // Surcharge persistante : on termine la modification avec le modele leger
     // plutot que de perdre la proposition.
-    if (/ 5(00|03|04) /.test(message) && secours !== MODELE) {
+    if (!secoursEssaye && secours !== MODELE && / 5(00|03|04) /.test(m2)) {
       console.log("Gemini surcharge — bascule sur " + secours);
       return appelGemini(contents, secours);
     }
-    throw e;
+    throw dernier;
   }
 }
 
@@ -843,6 +880,212 @@ function compacter(contents, garde) {
       r.response.resultat = t.slice(0, 220) + "\n[… résultat ancien tronqué pour alléger le contexte]";
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Patch rapide : une ou deux reponses du modele leger, sans boucle d'outils.
+// C'est le chemin le plus econome en quota et le plus rapide pour les petites
+// modifications d'interface (retirer un bouton, changer un libelle...).
+// ---------------------------------------------------------------------------
+
+function normaliserTexte(s) {
+  return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
+function motsCles(demande) {
+  const stop = new Set([
+    "pour", "avec", "dans", "cette", "dont", "elle", "elles", "nous", "vous", "mais", "aussi",
+    "plus", "tout", "tous", "toute", "toutes", "faire", "fais", "moi", "mon", "mes", "ton", "tes",
+    "son", "ses", "les", "des", "une", "que", "qui", "quoi", "sur", "sous", "pas", "est", "sont",
+    "etre", "avoir", "peux", "veux", "vais", "application", "app", "changer", "chose", "trucs", "truc",
+    "pleins", "plein", "ajouter", "supprimer", "modifier", "nouveau", "nouvelle", "prepare", "preparer",
+    "voudrais", "aimerais", "besoin", "alors", "donc", "comme",
+  ]);
+  return [...new Set((normaliserTexte(demande).match(/[a-z0-9]{4,}/g) || [])
+    .filter((m) => !stop.has(m)))].slice(0, 16);
+}
+
+function extraireJsonPatch(texte) {
+  const s = String(texte || "").replace(/```json/gi, "").replace(/```/g, "").trim();
+  const a = s.indexOf("{");
+  const b = s.lastIndexOf("}");
+  if (a < 0 || b < a) return null;
+  try {
+    return JSON.parse(s.slice(a, b + 1));
+  } catch (e) {
+    return null;
+  }
+}
+
+function contextePatch(demande) {
+  const mots = motsCles(demande);
+  const fichiers = [
+    "pocket/public/index.html",
+    "pocket/public/espace.js",
+    "pocket/public/espace.css",
+    "pocket/worker.js",
+    "pocket/espace_serveur.js",
+    "agent/agent.mjs",
+    "agent/codebuff.mjs",
+  ];
+  const plans = [];
+  const extraits = [];
+  let budget = 14000;
+  for (const rel of fichiers) {
+    if (extraits.length >= 8) break;
+    const p = path.join(ROOT, rel);
+    if (!fs.existsSync(p)) continue;
+    const lignes = fs.readFileSync(p, "utf8").split("\n");
+    const affiche = rel.replace(/^pocket\//, "");
+    plans.push(affiche + " (" + lignes.length + " lignes)");
+    const norm = lignes.map(normaliserTexte);
+    const fenetres = [];
+    // Trois occurrences maximum par mot, avec une fenetre autour de chacune.
+    for (const mot of mots) {
+      let vus = 0;
+      for (let i = 0; i < lignes.length && vus < 3; i++) {
+        if (!norm[i].includes(mot)) continue;
+        vus++;
+        fenetres.push({
+          a: Math.max(0, i - 35),
+          b: Math.min(lignes.length - 1, i + 55),
+          mot,
+        });
+      }
+    }
+    if (!fenetres.length) continue;
+    // Fusionne les fenetres proches et note chaque zone par le nombre de mots
+    // distincts qu'elle contient : la fonction qui porte le bouton (« copier »
+    // + « pourquoi » + « reponse ») passe ainsi avant les zones decoratives.
+    const zones = [];
+    for (const f of fenetres.sort((x, y) => x.a - y.a)) {
+      const derniere = zones[zones.length - 1];
+      if (derniere && f.a <= derniere.b + 8) {
+        derniere.b = Math.max(derniere.b, f.b);
+        derniere.mots.add(f.mot);
+      } else {
+        zones.push({ a: f.a, b: f.b, mots: new Set([f.mot]) });
+      }
+    }
+    zones.sort((x, y) => y.mots.size - x.mots.size || x.a - y.a);
+    const retenues = [];
+    for (const z of zones.slice(0, 6)) {
+      const bloc = lignes.slice(z.a, z.b + 1).join("\n");
+      if (bloc.length > budget) continue;
+      retenues.push({ z, bloc });
+      budget -= bloc.length;
+    }
+    retenues.sort((x, y) => x.z.a - y.z.a);
+    for (const { z, bloc } of retenues) {
+      if (extraits.length >= 8) break;
+      extraits.push("--- " + affiche + " (lignes " + (z.a + 1) + " a " + (z.b + 1) + ") ---\n" + bloc);
+    }
+  }
+  return { mots, plan: plans.join("\n"), texte: extraits.join("\n\n") };
+}
+
+async function appelGeminiPatch(prompt, modele) {
+  if (!CLES_GEMINI.length) throw new Error("aucune cle Gemini pour le patch rapide");
+  const choisi = modele || MODELE_RAPIDE;
+  const essais = Math.max(2, CLES_GEMINI.length + 1);
+  let dernier = "";
+  for (let essai = 0; essai < essais; essai++) {
+    const cle = CLES_GEMINI[indexCleGemini] || GEM_KEY;
+    let r;
+    try {
+      r = await fetch(GEM_BASE + "/models/" + encodeURIComponent(choisi)
+        + ":generateContent?key=" + encodeURIComponent(cle), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0, maxOutputTokens: 5000, responseMimeType: "application/json" },
+        }),
+        signal: AbortSignal.timeout(90000),
+      });
+    } catch (e) {
+      dernier = "reseau " + causeReseau(e);
+      await dormir(800);
+      continue;
+    }
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 401 || r.status === 403) {
+      clesMortes.add(cle);
+      const suivante = cleSuivante();
+      if (suivante >= 0) indexCleGemini = suivante;
+      dernier = "cle refusee " + r.status;
+      continue;
+    }
+    if (r.status === 429) {
+      const suivante = cleSuivante();
+      if (suivante >= 0) indexCleGemini = suivante;
+      dernier = "429 quota";
+      continue;
+    }
+    if (!r.ok) {
+      throw new Error("Gemini rapide " + r.status + " " + JSON.stringify(d).slice(0, 400));
+    }
+    const cand = (d.candidates || [])[0] || {};
+    const parts = (cand.content && cand.content.parts) || [];
+    const texte = parts.map((p) => p.text || "").join("").trim();
+    if (!texte) throw new Error("Gemini rapide : reponse vide");
+    return texte;
+  }
+  throw new Error("Gemini rapide indisponible (" + dernier + ")");
+}
+
+async function bouclePatchRapide(proposition) {
+  const demande = String(proposition.demande || "").trim();
+  const consigne = [
+    "Tu es le patcher de code de JARVIS. Tu prepares une modification precise du depot.",
+    "Demande de Monsieur : " + demande,
+    "Tu ne disposes pas d'outils : tu renvoies uniquement un JSON d'editions exactes.",
+    "Le chemin est relatif a pocket/ (ex. public/index.html) ou a la racine pour agent/agent.mjs.",
+    "Regles :",
+    "- 1 a 4 edits maximum ; chaque `ancien` doit etre copie EXACTEMENT depuis les extraits et n'apparaitre qu'une seule fois.",
+    "- Ne reecris jamais un fichier entier ; ne touche pas a .env, package-lock.json, dist/, node_modules/.",
+    "- Pour supprimer un bouton, supprime le bloc qui le cree, pas tout le composant.",
+    "- Si tu ne peux pas faire la modification avec les extraits, renvoie {\"edits\":[],\"raison\":\"...\"}.",
+    "Format STRICT : {\"edits\":[{\"chemin\":\"public/index.html\",\"ancien\":\"...\",\"nouveau\":\"...\"}],\"resume\":\"...\"}",
+  ].join("\n");
+  let erreur = "";
+  for (let essai = 0; essai < 2; essai++) {
+    const ctx = contextePatch(demande);
+    if (!ctx.texte) throw new Error("aucun extrait de code trouve pour cette demande");
+    const prompt = consigne + "\n\nFichiers :\n" + ctx.plan + "\n\nExtraits exacts :\n" + ctx.texte
+      + (erreur ? "\n\nLa tentative precedente a ete refusee par le build :\n" + String(erreur).slice(0, 1800)
+        + "\nCorrige les edits en te basant sur l'etat actuel des extraits." : "");
+    const brut = await appelGeminiPatch(prompt, MODELE_RAPIDE);
+    const j = extraireJsonPatch(brut);
+    if (!j) throw new Error("le patch rapide n'a pas renvoye de JSON valide");
+    const edits = Array.isArray(j.edits) ? j.edits : [];
+    if (!edits.length) {
+      throw new Error("patch rapide impossible : " + String(j.raison || "aucune edition proposee").slice(0, 300));
+    }
+    for (const e of edits.slice(0, 4)) {
+      const chemin = String(e.chemin || e.path || "").replace(/^pocket\//, "");
+      const ancien = String(e.ancien || e.old || "");
+      const nouveau = String(e.nouveau || e.new || "");
+      if (!chemin || !ancien) throw new Error("edition incomplete");
+      if (ancien.length > 6000 || nouveau.length > 8000) throw new Error("edition trop volumineuse");
+      const p = cheminAutorise(chemin);
+      const txt = fs.readFileSync(p, "utf8");
+      const combien = txt.split(ancien).length - 1;
+      if (combien !== 1) {
+        throw new Error("l'extrait a remplacer n'apparait pas exactement une fois dans " + chemin);
+      }
+      const r = remplacerTexte({ chemin, ancien, nouveau });
+      if (/^(erreur|refus)/i.test(String(r))) throw new Error(String(r).slice(0, 500));
+    }
+    if (!ecrit) throw new Error("le patch rapide n'a rien modifie");
+    const etat = construire();
+    if (etat === "build ok" || etat === "build deja fait" || etat === "build déjà fait") {
+      return { resume: String(j.resume || "modification appliquee").slice(0, 500) };
+    }
+    erreur = etat;
+    console.log("patch rapide : build en echec, seconde tentative");
+  }
+  throw new Error("patch rapide : build en echec — " + String(erreur).slice(0, 800));
 }
 
 async function boucleGemini(proposition) {
@@ -880,8 +1123,16 @@ async function boucleGemini(proposition) {
     // Une annotation par etape : on voit avancer le run sans ouvrir les logs.
     console.log("::notice::etape " + (etape + 1) + " - " + Math.round((Date.now() - debut) / 1000)
       + "s - " + (journal.slice(-3).join(" → ") || "demarrage"));
-    if (Date.now() - debut > 8 * 60 * 1000) {
-      throw new Error("budget de 8 minutes depasse : le modele repond trop lentement ou le quota Gemini est epuise");
+    if (Date.now() - debut > BUDGET_MS) {
+      // Si le modele a deja ecrit, on ne jette pas son travail : on s'arrete
+      // proprement, le build/tests sont verifies juste apres la boucle.
+      if (aEcrit) {
+        resume = "Budget de " + Math.round(BUDGET_MS / 60000) + " minutes atteint : la modification deja ecrite est conservee et verifiee.";
+        console.log("::warning::budget atteint avec une modification ecrite — on garde le travail");
+        break;
+      }
+      throw new Error("budget de " + Math.round(BUDGET_MS / 60000)
+        + " minutes depasse sans fichier modifie : quota IA epuise ou modele trop lent");
     }
     const parts = await appelModele(contents);
     const appels = parts.filter((p) => p.functionCall && p.functionCall.name);
@@ -966,15 +1217,40 @@ async function boucleGemini(proposition) {
   return resume || "modification appliquée";
 }
 
+function reinitialiser() {
+  try {
+    git(["reset", "--hard"]);
+    git(["clean", "-fd", "--", ...dossiersGit()]);
+  } catch (e) { /* rien */ }
+  ecrit = false;
+  dejaConstruit = false;
+}
+
 async function generer(proposition, cleCB) {
   const debut = Date.now();
   await signaler(proposition.id, "analyse du dépôt", 10);
   const branche = preparer(proposition.id);
   await signaler(proposition.id, "génération du patch", 30);
-  let resume;
-  if (cleCB) {
+  let resume = "";
+  let pret = false;
+
+  // 1. Patch rapide : une reponse du modele leger suffit souvent pour une
+  // modification d'interface. Il consomme beaucoup moins de quota que la
+  // boucle d'outils complete.
+  try {
+    await signaler(proposition.id, "préparation rapide", 40);
+    const rapide = await bouclePatchRapide(proposition);
+    resume = "Patch rapide.\n\n" + rapide.resume;
+    pret = true;
+  } catch (e) {
+    console.error("Patch rapide indisponible : " + String((e && e.message) || e).slice(0, 600));
+    reinitialiser();
+  }
+
+  // 2. Codebuff, seulement s'il est configure et que le patch rapide a echoue.
+  if (!pret && cleCB) {
     try {
-      await signaler(proposition.id, "Codebuff travaille", 35);
+      await signaler(proposition.id, "Codebuff travaille", 45);
       const texte = await boucleCodebuff({
         proposition,
         root: ROOT,
@@ -987,20 +1263,28 @@ async function generer(proposition, cleCB) {
         throw new Error("vérification après Codebuff : " + etat.slice(0, 800));
       }
       resume = "Préparé par Codebuff.\n\n" + texte;
+      pret = true;
     } catch (e) {
       console.error("Codebuff a echoue : " + String((e && e.stack) || e).slice(0, 2000));
-      try {
-        git(["reset", "--hard"]);
-        git(["clean", "-fd", "--", ...dossiersGit()]);
-      } catch (e2) { /* rien */ }
-      dejaConstruit = false;
-      await signaler(proposition.id, "repli Gemini", 45);
-      const repli = await boucleGemini(proposition);
-      resume = "Codebuff n'a pas abouti (" + String((e && e.message) || e).slice(0, 240)
-        + ") — repli Gemini.\n\n" + repli;
+      reinitialiser();
     }
-  } else {
-    resume = await boucleGemini(proposition);
+  }
+
+  // 3. Dernier recours : la boucle d'outils Gemini/Groq.
+  if (!pret) {
+    try {
+      await signaler(proposition.id, "agent de secours", 55);
+      resume = "Préparé par l'agent de secours.\n\n" + await boucleGemini(proposition);
+      pret = true;
+    } catch (e) {
+      const msg = String((e && e.message) || e);
+      const etatCodebuff = cleCB
+        ? "Codebuff est configure mais n'a pas abouti"
+        : "Codebuff n'est pas configure (CODEBUFF_API_KEY absente ou invalide)";
+      throw new Error("Aucun fournisseur n'a pu preparer la modification. " + etatCodebuff
+        + ". Le patch rapide puis Gemini/Groq ont echoue. Detail : " + msg.slice(0, 500)
+        + ". Verifie le secret CODEBUFF_API_KEY (cle cb_...) ou reessaie plus tard.");
+    }
   }
   await signaler(proposition.id, "vérification (build, diff)", 75);
   const secondes = Math.round((Date.now() - debut) / 1000);
@@ -1141,7 +1425,8 @@ async function principal() {
   }
 }
 
-export { executerOutil, cheminAutorise, boucleGemini, versOpenAI, appelGroq, compacter };
+export { executerOutil, cheminAutorise, boucleGemini, versOpenAI, appelGroq, compacter,
+  motsCles, contextePatch, extraireJsonPatch, bouclePatchRapide };
 
 if (!process.env.AGENT_NO_MAIN) {
   principal().catch((e) => {
