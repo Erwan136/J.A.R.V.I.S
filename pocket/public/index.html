@@ -1180,6 +1180,13 @@ function elementMessage(m, index) {
     actes.className = "actes";
     actes.appendChild(boutonActe("Écouter", () => lireLong(m.texte || "")));
     actes.appendChild(boutonActe("Enregistrer", (b) => enregistrer(m.texte || "", questionAvant(index), b)));
+    if (m.raison) {
+      const raisonDiv = document.createElement("div");
+      raisonDiv.className = "raison-reponse";
+      raisonDiv.style.cssText = "font-size:11px;opacity:0.7;margin-top:6px;font-style:italic;";
+      raisonDiv.textContent = "Contexte / raison : " + m.raison;
+      corps.appendChild(raisonDiv);
+    }
     carte.appendChild(tete);
     carte.appendChild(corps);
     carte.appendChild(actes);
@@ -2051,7 +2058,8 @@ async function dessinerBiblio(q) {
     corps.innerHTML = md(s.texte || "");
     const actes = document.createElement("div");
     actes.className = "sauve-actes";
-    actes.appendChild(boutonActe("Copier", () => copier(s.texte || "")));
+    // Suppression du bouton Copier demandée par Monsieur
+    // actes.appendChild(boutonActe("Copier", () => copier(s.texte || "")));
     actes.appendChild(boutonActe("Supprimer", async (b) => {
       b.disabled = true;
       if (d.serveur && typeof s.id === "number") {
