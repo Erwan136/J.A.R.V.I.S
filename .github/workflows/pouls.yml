@@ -16,3 +16,13 @@ jobs:
             "https://jarvis-de-poche-trhitj-preview.freebuff.site/pouls")
           cat /tmp/pouls.json
           test "$code" = "200"
+      - name: Veille
+        env:
+          SITE: ${{ vars.JARVIS_SITE }}
+          CLE: ${{ secrets.JARVIS_CLE }}
+        run: |
+          if [ -z "$SITE" ]; then SITE="https://jarvis-de-poche-trhitj-preview.freebuff.site"; fi
+          code=$(curl -s -o /tmp/veille.json -w "%{http_code}" --max-time 90 \
+            -H "X-Token: $CLE" "$SITE/dim/veille?envoi=1")
+          cat /tmp/veille.json
+          test "$code" = "200"

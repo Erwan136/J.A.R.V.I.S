@@ -2,8 +2,8 @@ name: Brief du matin
 
 on:
   schedule:
-    # 6h UTC : 7h à Paris en hiver, 8h en été.
-    - cron: "0 6 * * *"
+    # 6h05 UTC : le pouls de 6h a déjà réveillé la veille ; ce passage la complète.
+    - cron: "5 6 * * *"
   workflow_dispatch:
 
 jobs:
@@ -16,4 +16,4 @@ jobs:
           CLE: ${{ secrets.JARVIS_CLE }}
         run: |
           if [ -z "$SITE" ]; then SITE="https://jarvis-de-poche-trhitj-preview.freebuff.site"; fi
-          curl -fsS --max-time 90 -H "X-Token: $CLE" "$SITE/brief?envoi=1"
+          curl -fsS --max-time 90 -H "X-Token: $CLE" "$SITE/dim/veille?envoi=1"

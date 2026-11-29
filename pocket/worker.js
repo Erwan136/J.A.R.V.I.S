@@ -1,6 +1,7 @@
 import { griffin } from "@winding-labs/griffin";
 import { espaceAction, espaceExecuter, espacePreparer, poulsEspace, pcPrendre, pcResultat, commandeDirecte, intentionLocale, reponseLocale, ESPACE_OUTILS, CONSIGNE_ESPACE } from "./espace_serveur.js";
 import { CATALOGUE } from "./catalogue.js";
+import * as dim from "./dimensions.js";
 
 // Ligne dure, partagee par tous les modes : pas de flagornerie, un verdict
 // honnete sur ce qui est possible, et une vraie recherche avant de conclure.
@@ -131,7 +132,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v117";
+const VERSION = "v118";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -140,7 +141,7 @@ const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
   "/fil", "/faits", "/souvenirs", "/diag", "/ecole", "/ecole-sync",
   "/tg-envoi", "/tg-chats", "/gemini-lien", "/espace", "/pouls", "/actions-pc",
-  "/agent-cle",
+  "/agent-cle", "/memoire", "/dim",
 ];
 
 function lireCookie(request, nom) {
@@ -3104,6 +3105,181 @@ async function demanderAFish(texte, env) {
   return await r.arrayBuffer();
 }
 
+async function geminiDim(env, prompt, opts) {
+  const o = opts || {};
+  const corps = {
+    contents: [{ role: "user", parts: [{ text: prompt }] }],
+    generationConfig: {
+      temperature: o.temp == null ? 0.4 : o.temp,
+      maxOutputTokens: o.max || 600,
+    },
+  };
+  if (o.json) corps.generationConfig.responseMimeType = "application/json";
+  const parts = await appelGemini(env, corps, o.useCase || "dim", null);
+  return parts.map((p) => p.text || "").join("").trim();
+}
+
+async function routeDimension(request, env, url, execution) {
+  await dim.schemaDim(env);
+
+  if (url.pathname === "/dim/etat") {
+    const veille = await dim.veilleLire(env).catch((e) => ({ erreur: String((e && e.message) || e) }));
+    const tuteur = await dim.tuteurEtat(env).catch((e) => ({ erreur: String((e && e.message) || e) }));
+    const presence = await dim.presenceLire(env).catch(() => []);
+    const conseil = await dim.conseilDernier(env).catch(() => null);
+    const organisme = await dim.organismeLire(env).catch(() => []);
+    const relations = await relationsLire(env, 80).catch(() => []);
+    const faits = await faitsLire(env, 40).catch(() => []);
+    const ecole = await ecoleLire(env).catch(() => null);
+    let espace = null;
+    try {
+      espace = await espaceAction({ env, jetonGoogle, jetonGoogle2, envoyerTelegram }, { action: "etat" });
+    } catch (e) { espace = null; }
+    let propositions = 0;
+    try {
+      await propositionsTable(env);
+      const p = await env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM propositions WHERE statut IN ('attente_web','a_generer_web','en_cours')",
+      ).first();
+      propositions = Number(p && p.n) || 0;
+    } catch (e) { propositions = 0; }
+    return json({
+      ok: true,
+      moment: dim.momentDe(dim.heureParis()),
+      today: dim.jourParis(),
+      veille, tuteur, presence, conseil, organisme,
+      memoire: { relations, faits },
+      ecole: ecole ? { maj: ecole.maj || "", texte: String(ecole.texte || "").slice(-2500) } : null,
+      espace: espace ? {
+        today: espace.today || "",
+        taches: (espace.taches || []).slice(0, 100),
+        projets: (espace.projets || []).slice(0, 40),
+      } : null,
+      propositions,
+    });
+  }
+
+  if (url.pathname === "/dim/veille") {
+    if (request.method === "GET" && url.searchParams.get("envoi") !== "1"
+        && url.searchParams.get("forcer") !== "1") {
+      return json(await dim.veilleLire(env));
+    }
+    const o = await request.json().catch(() => ({}));
+    const envoi = o.envoi === true || url.searchParams.get("envoi") === "1";
+    const forcer = o.forcer === true || url.searchParams.get("forcer") === "1";
+    const today = dim.jourParis();
+    const h = dim.heureParis();
+    let ecole = null;
+    try { ecole = await ecoleLire(env); } catch (e) { ecole = null; }
+    let espace = null;
+    try {
+      espace = await espaceAction({ env, jetonGoogle, jetonGoogle2, envoyerTelegram }, { action: "etat" });
+    } catch (e) { espace = null; }
+    let agenda = null;
+    if (forcer || (h >= 6 && h <= 10) || (h >= 19 && h <= 22)) {
+      try {
+        agenda = await espaceAction({ env, jetonGoogle, jetonGoogle2, envoyerTelegram }, {
+          action: "agenda",
+          debut: today + "T00:00:00.000Z",
+          fin: dim.ajouterJours(today, 1) + "T23:59:59.000Z",
+        });
+      } catch (e) { agenda = null; }
+    }
+    let meteo = "";
+    if (forcer || (h >= 6 && h <= 10)) {
+      try { meteo = await meteo(env.VILLE || "Paris"); } catch (e) { meteo = ""; }
+    }
+    return json(await dim.veilleRun(env, { ecole, espace, agenda, meteo, envoyerTelegram, envoi, forcer }));
+  }
+
+  if (url.pathname === "/dim/intention") {
+    if (request.method === "GET") {
+      return json({ ok: true, intentions: (await dim.veilleLire(env)).intentions });
+    }
+    const o = await request.json().catch(() => ({}));
+    if (o.op === "maj") return json(await dim.intentionMaj(env, o));
+    return json(await dim.intentionAjouter(env, o));
+  }
+
+  if (url.pathname === "/dim/tuteur") {
+    if (request.method === "GET") {
+      const id = Number(url.searchParams.get("id")) || 0;
+      if (id) return json(await dim.tuteurDetail(env, id));
+      return json(await dim.tuteurEtat(env));
+    }
+    const o = await request.json().catch(() => ({}));
+    if (o.op === "ajouter") return json(await dim.tuteurAjouter(env, o));
+    if (o.op === "question") {
+      return json(await dim.tuteurQuestion(env, o, (p, opt) => geminiDim(env, p, opt)));
+    }
+    if (o.op === "corriger") {
+      return json(await dim.tuteurCorriger(env, o, (p, opt) => geminiDim(env, p, opt)));
+    }
+    if (o.op === "repondre") return json(await dim.tuteurRepondre(env, o));
+    return json({ erreur: "operation inconnue" }, 400);
+  }
+
+  if (url.pathname === "/dim/conseil") {
+    if (request.method === "GET") {
+      return json({ ok: true, conseil: await dim.conseilDernier(env) });
+    }
+    const o = await request.json().catch(() => ({}));
+    const relations = await relationsLire(env, 15).catch(() => []);
+    const tuteur = await dim.tuteurEtat(env).catch(() => null);
+    const veille = await dim.veilleLire(env).catch(() => null);
+    const bouts = [];
+    if (veille && veille.etat && veille.etat.brief) bouts.push("Dernier brief : " + veille.etat.brief);
+    if (relations.length) {
+      bouts.push("Relations : " + relations.map((r) => r.sujet + " " + r.lien + " " + r.objet).join("; "));
+    }
+    if (tuteur && tuteur.dues && tuteur.dues.length) {
+      bouts.push("Compétences à revoir : " + tuteur.dues.map((c) => c.nom).join(", "));
+    }
+    let agenda = null;
+    try {
+      const today = dim.jourParis();
+      agenda = await espaceAction({ env, jetonGoogle, jetonGoogle2, envoyerTelegram }, {
+        action: "agenda",
+        debut: today + "T00:00:00.000Z",
+        fin: dim.ajouterJours(today, 1) + "T23:59:59.000Z",
+      });
+    } catch (e) { agenda = null; }
+    if (agenda && agenda.evenements && agenda.evenements.length) {
+      bouts.push("Agenda : " + agenda.evenements.slice(0, 6).map((e) => {
+        const d = new Date(e.debut);
+        const h = isNaN(d.getTime()) ? "" : d.toLocaleTimeString("fr-FR", {
+          hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris",
+        });
+        return (h ? h + " " : "") + String(e.titre || "").slice(0, 80);
+      }).join("; "));
+    }
+    return json(await dim.conseilLancer(env, o, {
+      gemini: (p, opt) => geminiDim(env, p, opt),
+      contexte: bouts.join("\n"),
+    }));
+  }
+
+  if (url.pathname === "/dim/organisme") {
+    if (request.method === "GET") return json({ ok: true, revues: await dim.organismeLire(env) });
+    const o = await request.json().catch(() => ({}));
+    if (o.op === "construire") {
+      return json(await dim.organismeConstruire(env, o, {
+        propositionsTable,
+        declencher: () => declencherAgent(env, execution, true),
+      }));
+    }
+    return json(await dim.organismeRevue(env));
+  }
+
+  if (url.pathname === "/dim/presence") {
+    if (request.method === "GET") return json({ ok: true, presences: await dim.presenceLire(env) });
+    const o = await request.json().catch(() => ({}));
+    return json(await dim.presenceMaj(env, o));
+  }
+
+  return json({ erreur: "route dimension inconnue" }, 404);
+}
+
 export default {
   async fetch(request, env, execution) {
     const url = new URL(request.url);
@@ -3188,6 +3364,14 @@ export default {
       }
     }
 
+    if (url.pathname.startsWith("/dim/")) {
+      try {
+        return await routeDimension(request, env, url, execution);
+      } catch (e) {
+        return json({ erreur: String((e && e.message) || e) }, 502);
+      }
+    }
+
     if (url.pathname === "/espace" && request.method === "POST") {
       try {
         const o = await request.json().catch(() => ({}));
@@ -3258,8 +3442,7 @@ export default {
       // Reveil periodique de JARVIS : releve l'espace et pousse les alertes.
       // Protege par le jeton d'application (en-tete X-Token ou ?t=).
       try {
-        const donne = url.searchParams.get("t") || request.headers.get("X-Token") || "";
-        if (!env.APP_TOKEN || donne !== env.APP_TOKEN) return json({ erreur: "jeton invalide" }, 401);
+        if (!(await jetonMachineValide(request, url, env))) return json({ erreur: "jeton invalide" }, 401);
         await espacePreparer({ env });
         return json(await poulsEspace({ env, jetonGoogle, jetonGoogle2, envoyerTelegram }));
       } catch (e) {
@@ -3392,6 +3575,17 @@ export default {
           await env.DB.prepare("DELETE FROM faits WHERE id = ?").bind(idM).run();
           return json({ ok: true });
         }
+        if (request.method === "POST") {
+          const o = await request.json().catch(() => ({}));
+          if (o.type === "relation") {
+            return json(await relationsRetenir(env, o.sujet, o.lien, o.objet, o.source || "cockpit"));
+          }
+          if (o.type === "fait") {
+            await faitAjouter(env, o.texte);
+            return json({ ok: true });
+          }
+          return json({ erreur: "type inconnu" }, 400);
+        }
         const f = await env.DB.prepare("SELECT id, texte, cree FROM faits ORDER BY id DESC LIMIT 200").all().catch(() => ({ results: [] }));
         const souv = await env.DB.prepare("SELECT texte, maj FROM souvenirs WHERE id = 1").first().catch(() => null);
         const rel = await relationsLire(env, 200).catch(() => []);
@@ -3435,9 +3629,7 @@ export default {
 
     if (url.pathname === "/brief") {
       try {
-        const cleB = request.headers.get("X-Token") || url.searchParams.get("k") || "";
-        const attenduB = env.APP_TOKEN || env.SYNC_KEY;
-        if (!attenduB || cleB !== attenduB) return json({ erreur: "cle invalide" }, 401);
+        if (!(await jetonMachineValide(request, url, env))) return json({ erreur: "cle invalide" }, 401);
         const jour = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Paris" });
         let texte = "Bonjour Monsieur. Nous sommes le " + jour + ".\n";
         const e = await ecoleLire(env);

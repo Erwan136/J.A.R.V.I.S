@@ -1,0 +1,1064 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>JARVIS — Cockpit</title>
+<meta name="theme-color" content="#04070d" />
+<link rel="manifest" href="manifest.webmanifest" />
+<style>
+  :root {
+    --bg: #04070d; --bg2: #07101b; --card: rgba(7, 15, 25, 0.82);
+    --cy: #5fe6ff; --cy2: #a9f3ff; --cy-dim: #7fb6c8;
+    --gold: #ffb347; --red: #ff6b6b; --green: #84f0b0;
+    --txt: #d9f4ff; --muted: #6f8a99; --line: rgba(95, 230, 255, 0.16);
+    --mono: "SFMono-Regular", "Cascadia Code", "Roboto Mono", Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { min-height: 100%; }
+  body {
+    margin: 0; color: var(--txt); background: var(--bg);
+    font-family: var(--sans); font-size: 15px; line-height: 1.45;
+    background-image:
+      radial-gradient(ellipse 80% 50% at 50% 0%, rgba(95, 230, 255, 0.10), transparent 70%),
+      radial-gradient(ellipse 60% 40% at 50% 110%, rgba(255, 179, 71, 0.07), transparent 70%),
+      repeating-linear-gradient(0deg, rgba(95, 230, 255, 0.035) 0 1px, transparent 1px 46px),
+      repeating-linear-gradient(90deg, rgba(95, 230, 255, 0.035) 0 1px, transparent 1px 46px);
+  }
+  a { color: var(--cy); text-decoration: none; }
+  button, input, textarea { font: inherit; }
+  button { cursor: pointer; }
+  .ck-header {
+    position: sticky; top: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; padding: calc(12px + env(safe-area-inset-top)) 18px 12px;
+    border-bottom: 1px solid var(--line); background: rgba(4, 7, 13, 0.86);
+    backdrop-filter: blur(12px);
+  }
+  .ck-marque { color: var(--cy); font-family: var(--mono); letter-spacing: 0.3em; font-size: 16px; text-shadow: 0 0 16px rgba(95,230,255,.5); }
+  .ck-marque small { display: block; margin-top: 3px; color: var(--muted); font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; }
+  .ck-head-right { display: flex; align-items: center; gap: 14px; color: var(--muted); font-family: var(--mono); font-size: 10px; letter-spacing: 0.1em; }
+  .ck-heure { color: var(--gold); }
+  .ck-presence { color: var(--cy-dim); }
+  .ck-retour { border: 1px solid var(--line); border-radius: 5px; padding: 5px 9px; color: var(--cy-dim); }
+  .ck-main { max-width: 1180px; margin: 0 auto; padding: 22px 18px 80px; }
+  .ck-hero {
+    display: grid; grid-template-columns: 124px 1fr; gap: 24px; align-items: center;
+    border: 1px solid var(--line); border-radius: 16px; padding: 22px;
+    background: linear-gradient(135deg, rgba(95,230,255,.07), rgba(7,15,25,.85) 55%, rgba(255,179,71,.04));
+    box-shadow: 0 20px 60px rgba(0,0,0,.25), inset 0 0 0 1px rgba(255,255,255,.02);
+  }
+  .ck-orb { position: relative; width: 108px; height: 108px; border-radius: 50%; display: grid; place-items: center; margin: 0 auto; transition: filter .4s, box-shadow .4s; }
+  .ck-orb::before { content: ""; position: absolute; inset: 10px; border-radius: 50%; background: radial-gradient(circle at 50% 42%, rgba(169,243,255,.75), rgba(95,230,255,.18) 38%, rgba(4,7,13,.05) 70%); box-shadow: 0 0 42px rgba(95,230,255,.34); }
+  .ck-orb-noyau { position: relative; width: 22px; height: 22px; border-radius: 50%; background: #eaffff; box-shadow: 0 0 20px var(--cy), 0 0 45px rgba(95,230,255,.55); animation: battement 2.8s ease-in-out infinite; }
+  .ck-orb-anneau { position: absolute; border-radius: 50%; border: 1px solid rgba(95,230,255,.28); }
+  .ck-orb-anneau.a1 { inset: -8px; border-style: dashed; animation: tourne 18s linear infinite; }
+  .ck-orb-anneau.a2 { inset: 4px; border-color: rgba(95,230,255,.4); animation: tourne 11s linear infinite reverse; }
+  .ck-orb-anneau.a3 { inset: 16px; border-color: rgba(255,179,71,.4); }
+  .ck-orb[data-humeur="matin"]::before { background: radial-gradient(circle at 50% 42%, rgba(255,214,140,.9), rgba(255,179,71,.22) 38%, rgba(4,7,13,.05) 70%); box-shadow: 0 0 46px rgba(255,179,71,.4); }
+  .ck-orb[data-humeur="soir"]::before { background: radial-gradient(circle at 50% 42%, rgba(160,190,255,.8), rgba(95,140,255,.18) 38%, rgba(4,7,13,.05) 70%); box-shadow: 0 0 46px rgba(95,140,255,.35); }
+  .ck-orb[data-humeur="alerte"]::before { background: radial-gradient(circle at 50% 42%, rgba(255,150,120,.95), rgba(255,107,107,.22) 38%, rgba(4,7,13,.05) 70%); box-shadow: 0 0 50px rgba(255,107,107,.45); }
+  .ck-orb[data-humeur="alerte"] .ck-orb-noyau { background: #ffe7df; box-shadow: 0 0 22px var(--red), 0 0 50px rgba(255,107,107,.55); }
+  @keyframes tourne { to { transform: rotate(360deg); } }
+  @keyframes battement { 0%,100% { opacity: .55; transform: scale(.9); } 50% { opacity: 1; transform: scale(1.08); } }
+  .ck-kicker { color: var(--gold); font-family: var(--mono); font-size: 9px; letter-spacing: 0.24em; text-transform: uppercase; }
+  .ck-hero h1 { margin: 4px 0 8px; font-size: clamp(22px, 3.2vw, 34px); line-height: 1.1; font-weight: 600; letter-spacing: -0.01em; }
+  .ck-brief { margin: 0; color: var(--cy2); white-space: pre-line; max-width: 760px; }
+  .ck-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
+  .ck-budget { color: var(--muted); font-family: var(--mono); font-size: 10px; margin-left: 4px; }
+  .ck-btn { border: 1px solid var(--line); background: rgba(8,18,30,.9); color: var(--cy2); border-radius: 6px; padding: 8px 12px; font-family: var(--mono); font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
+  .ck-btn:hover { border-color: rgba(95,230,255,.5); }
+  .ck-btn:active { transform: translateY(1px); }
+  .ck-btn-cy { background: rgba(95,230,255,.12); border-color: rgba(95,230,255,.45); color: #e9ffff; }
+  .ck-btn-ghost { background: transparent; color: var(--muted); }
+  .ck-btn:disabled { opacity: .45; cursor: wait; }
+  .ck-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+  .ck-card { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: var(--card); min-height: 118px; }
+  .ck-card h2 { margin: 0 0 10px; font-family: var(--mono); font-size: 9px; letter-spacing: .18em; text-transform: uppercase; color: var(--gold); font-weight: 500; }
+  .ck-card-corps { color: var(--txt); font-size: 13px; }
+  .ck-card-corps ul { list-style: none; margin: 0; padding: 0; }
+  .ck-card-corps li { padding: 5px 0; border-bottom: 1px solid rgba(95,230,255,.07); }
+  .ck-card-corps li:last-child { border-bottom: 0; }
+  .ck-vide { color: var(--muted); font-size: 12px; }
+  .ck-onglets { display: flex; gap: 6px; overflow-x: auto; margin: 22px 0 14px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+  .ck-onglet { border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); padding: 10px 12px; font-family: var(--mono); font-size: 10px; letter-spacing: .14em; text-transform: uppercase; white-space: nowrap; }
+  .ck-onglet.actif { color: var(--cy); border-bottom-color: var(--cy); }
+  .ck-vue { display: none; }
+  .ck-vue.actif { display: block; animation: apparait .25s ease; }
+  @keyframes apparait { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  .ck-grille { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .ck-panneau { border: 1px solid var(--line); border-radius: 12px; padding: 16px; background: var(--card); min-width: 0; }
+  .ck-panneau-large { grid-column: 1 / -1; }
+  .ck-panneau-titre { font-family: var(--mono); font-size: 9px; letter-spacing: .18em; text-transform: uppercase; color: var(--gold); margin-bottom: 10px; display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+  .ck-panneau-titre span { color: var(--muted); letter-spacing: 0; text-transform: none; font-family: var(--sans); font-size: 11px; }
+  .ck-brief-long { margin: 0; color: var(--cy2); white-space: pre-line; font-family: var(--sans); font-size: 14px; line-height: 1.55; }
+  .ck-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .ck-muted { color: var(--muted); font-size: 12px; }
+  .ck-form { display: grid; gap: 8px; }
+  .ck-form-inline { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
+  input, textarea { background: #06101a; border: 1px solid var(--line); border-radius: 6px; color: var(--txt); padding: 9px 10px; outline: none; min-width: 0; }
+  input:focus, textarea:focus { border-color: rgba(95,230,255,.55); }
+  textarea { width: 100%; resize: vertical; font-family: var(--sans); }
+  .ck-form-inline input { flex: 1 1 120px; }
+  .ck-liste { list-style: none; margin: 10px 0 0; padding: 0; }
+  .ck-liste li { padding: 9px 0; border-bottom: 1px solid rgba(95,230,255,.08); display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; }
+  .ck-liste li:last-child { border-bottom: 0; }
+  .ck-liste .ck-item-txt { flex: 1 1 auto; min-width: 0; }
+  .ck-liste .ck-item-txt b { display: block; font-weight: 500; color: var(--txt); }
+  .ck-liste .ck-item-txt small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+  .ck-jeton { border: 1px solid var(--line); background: rgba(95,230,255,.06); color: var(--cy-dim); border-radius: 4px; padding: 2px 6px; font-family: var(--mono); font-size: 9px; white-space: nowrap; }
+  .ck-journal-type { color: var(--gold); font-family: var(--mono); font-size: 9px; text-transform: uppercase; letter-spacing: .08em; }
+  .ck-canvas-wrap { position: relative; border: 1px solid rgba(95,230,255,.1); border-radius: 10px; background: #050b13; overflow: hidden; }
+  #ck-canvas { display: block; width: 100%; height: 380px; }
+  .ck-canvas-vide { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); text-align: center; padding: 20px; }
+  .ck-detail { margin-top: 10px; color: var(--cy2); font-size: 12px; min-height: 20px; }
+  .ck-competence { border: 1px solid rgba(95,230,255,.1); border-radius: 8px; padding: 10px; margin-bottom: 8px; }
+  .ck-competence-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .ck-competence-top b { font-weight: 500; }
+  .ck-competence-top small { color: var(--muted); font-size: 11px; }
+  .ck-barre { height: 4px; border-radius: 2px; background: rgba(95,230,255,.12); margin: 8px 0 4px; overflow: hidden; }
+  .ck-barre i { display: block; height: 100%; background: linear-gradient(90deg, var(--cy), var(--green)); border-radius: 2px; }
+  .ck-etiquette { display: inline-block; border: 1px solid var(--line); border-radius: 4px; padding: 2px 7px; color: var(--gold); font-family: var(--mono); font-size: 9px; letter-spacing: .1em; text-transform: uppercase; }
+  .ck-question { font-size: 17px; line-height: 1.45; margin: 12px 0 6px; color: #f1ffff; }
+  .ck-correction { margin-top: 12px; padding: 12px; border-radius: 8px; border: 1px solid rgba(132,240,176,.22); background: rgba(132,240,176,.05); color: var(--cy2); white-space: pre-line; }
+  .ck-correction.bas { border-color: rgba(255,107,107,.3); background: rgba(255,107,107,.06); }
+  .ck-auto { margin-top: 12px; }
+  .ck-notes { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ck-notes button { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line); background: #06101a; color: var(--cy2); font-family: var(--mono); }
+  .ck-conseil-grille { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 10px; margin-top: 12px; }
+  .ck-avis { border: 1px solid rgba(95,230,255,.12); border-radius: 8px; padding: 12px; background: rgba(4,10,18,.5); }
+  .ck-avis h3 { margin: 0 0 6px; font-family: var(--mono); font-size: 9px; letter-spacing: .16em; text-transform: uppercase; color: var(--gold); font-weight: 500; }
+  .ck-avis p { margin: 0; white-space: pre-line; font-size: 13px; color: var(--cy2); }
+  .ck-synthese { margin-top: 12px; border: 1px solid rgba(255,179,71,.3); background: rgba(255,179,71,.06); border-radius: 8px; padding: 14px; white-space: pre-line; }
+  .ck-proposition { border: 1px solid rgba(95,230,255,.12); border-radius: 8px; padding: 12px; margin-top: 8px; display: flex; gap: 10px; justify-content: space-between; align-items: center; }
+  .ck-proposition p { margin: 0; flex: 1 1 auto; }
+  .ck-toast { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 80; max-width: min(520px, calc(100vw - 28px)); padding: 11px 14px; border-radius: 8px; border: 1px solid rgba(95,230,255,.35); background: #071726; color: var(--cy2); box-shadow: 0 12px 40px rgba(0,0,0,.45); font-size: 13px; }
+  .ck-toast.erreur { border-color: rgba(255,107,107,.5); color: #ffd9d9; background: #1c0d12; }
+  .ck-focus { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; text-align: center; background: radial-gradient(circle at 50% 45%, rgba(95,230,255,.08), rgba(4,7,13,.97) 60%); }
+  .ck-focus-orb { width: 80px; height: 80px; border-radius: 50%; border: 1px solid rgba(95,230,255,.35); box-shadow: 0 0 60px rgba(95,230,255,.2), inset 0 0 40px rgba(95,230,255,.12); margin-bottom: 24px; animation: battement 4s ease-in-out infinite; }
+  .ck-focus-temps { font-family: var(--mono); font-size: clamp(48px, 12vw, 92px); letter-spacing: .08em; color: var(--cy2); }
+  .ck-focus-msg { color: var(--muted); font-family: var(--mono); font-size: 11px; letter-spacing: .16em; text-transform: uppercase; margin: 8px 0 24px; }
+  .ck-focus .ck-btn { margin-top: 10px; }
+  @media (max-width: 900px) {
+    .ck-cards { grid-template-columns: 1fr 1fr; }
+    .ck-conseil-grille { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 700px) {
+    .ck-header { padding: 12px 14px; }
+    .ck-marque { font-size: 14px; letter-spacing: .2em; }
+    .ck-head-right { gap: 9px; font-size: 9px; }
+    .ck-presence { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ck-main { padding: 16px 12px 70px; }
+    .ck-hero { grid-template-columns: 1fr; gap: 16px; padding: 18px; text-align: left; }
+    .ck-orb { width: 88px; height: 88px; }
+    .ck-grille { grid-template-columns: 1fr; }
+    .ck-panneau-large { grid-column: auto; }
+  }
+  @media (max-width: 440px) {
+    .ck-cards { grid-template-columns: 1fr; }
+    .ck-head-right .ck-presence { display: none; }
+    .ck-btn { padding: 8px 10px; }
+  }
+</style>
+</head>
+<body>
+<header class="ck-header">
+  <a class="ck-marque" href="/" title="retour au chat">J.A.R.V.I.S.<small>cockpit · dimension 2</small></a>
+  <div class="ck-head-right">
+    <span class="ck-presence" id="ck-presence">présence…</span>
+    <span class="ck-heure" id="ck-heure">--:--</span>
+    <a class="ck-retour" href="/">← chat</a>
+  </div>
+</header>
+
+<main class="ck-main">
+  <section class="ck-hero">
+    <div class="ck-orb" id="ck-orb" data-humeur="veille">
+      <span class="ck-orb-anneau a1"></span><span class="ck-orb-anneau a2"></span><span class="ck-orb-anneau a3"></span>
+      <span class="ck-orb-noyau"></span>
+    </div>
+    <div class="ck-hero-corps">
+      <div class="ck-kicker" id="ck-moment">VEILLE</div>
+      <h1 id="ck-salut">Bonjour, Monsieur.</h1>
+      <p class="ck-brief" id="ck-brief">Je veille. Lance une veille pour voir la journée.</p>
+      <div class="ck-actions">
+        <button class="ck-btn ck-btn-cy" id="ck-veille" type="button">Lancer la veille</button>
+        <button class="ck-btn" id="ck-focus" type="button">Mode focus</button>
+        <button class="ck-btn ck-btn-ghost" id="ck-refresh" type="button">Rafraîchir</button>
+        <span class="ck-budget" id="ck-budget"></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="ck-cards" aria-label="Résumé de la journée">
+    <article class="ck-card"><h2>Aujourd'hui</h2><div class="ck-card-corps" id="ck-agenda"><span class="ck-vide">Chargement…</span></div></article>
+    <article class="ck-card"><h2>À faire</h2><div class="ck-card-corps" id="ck-taches"><span class="ck-vide">Chargement…</span></div></article>
+    <article class="ck-card"><h2>Réviser</h2><div class="ck-card-corps" id="ck-reviser"><span class="ck-vide">Chargement…</span></div></article>
+    <article class="ck-card"><h2>Mémoire</h2><div class="ck-card-corps" id="ck-memoire"><span class="ck-vide">Chargement…</span></div></article>
+  </section>
+
+  <nav class="ck-onglets" aria-label="Sections">
+    <button class="ck-onglet actif" data-vue="veille" type="button">Veille</button>
+    <button class="ck-onglet" data-vue="carte" type="button">Carte</button>
+    <button class="ck-onglet" data-vue="tuteur" type="button">Précepteur</button>
+    <button class="ck-onglet" data-vue="conseil" type="button">Conseil</button>
+    <button class="ck-onglet" data-vue="labo" type="button">Labo</button>
+  </nav>
+
+  <section class="ck-vue actif" id="ck-vue-veille">
+    <div class="ck-grille">
+      <div class="ck-panneau">
+        <div class="ck-panneau-titre">Brief <span id="ck-veille-etat"></span></div>
+        <pre class="ck-brief-long" id="ck-veille-brief">Pas encore de brief. Lance la veille.</pre>
+        <div class="ck-ligne" style="margin-top:12px">
+          <button class="ck-btn ck-btn-cy" id="ck-veille-encore" type="button">Relancer</button>
+          <span class="ck-muted" id="ck-veille-info"></span>
+        </div>
+      </div>
+      <div class="ck-panneau">
+        <div class="ck-panneau-titre">Intentions <span id="ck-intentions-nb"></span></div>
+        <form class="ck-form-inline" id="ck-intention-form">
+          <input id="ck-intention-texte" maxlength="300" placeholder="Ce que je veux faire…" required />
+          <input id="ck-intention-date" type="date" aria-label="échéance" />
+          <button class="ck-btn" type="submit">+</button>
+        </form>
+        <ul class="ck-liste" id="ck-intentions"></ul>
+      </div>
+      <div class="ck-panneau ck-panneau-large">
+        <div class="ck-panneau-titre">Journal de la veille <span>ce que JARVIS a décidé de dire</span></div>
+        <ul class="ck-liste" id="ck-journal"></ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="ck-vue" id="ck-vue-carte">
+    <div class="ck-grille">
+      <div class="ck-panneau">
+        <div class="ck-panneau-titre">La carte <span id="ck-carte-nb"></span></div>
+        <div class="ck-ligne" style="margin-bottom:10px">
+          <input id="ck-carte-recherche" placeholder="chercher un nom…" aria-label="chercher dans la carte" />
+          <button class="ck-btn ck-btn-ghost" id="ck-carte-reset" type="button">Tout</button>
+        </div>
+        <div class="ck-canvas-wrap" id="ck-canvas-wrap">
+          <canvas id="ck-canvas" aria-label="graphe de mémoire"></canvas>
+          <div class="ck-canvas-vide" id="ck-canvas-vide">La carte est vide.<br />Ajoute un lien, ou dis à JARVIS « retiens que… » dans le chat.</div>
+        </div>
+        <div class="ck-detail" id="ck-carte-detail">Clique un nœud pour voir ses liens.</div>
+      </div>
+      <div class="ck-panneau">
+        <div class="ck-panneau-titre">Ajouter un lien <span>ce que JARVIS doit retenir</span></div>
+        <form class="ck-form" id="ck-lien-form">
+          <input id="ck-lien-sujet" placeholder="sujet (ex. M. Dupont)" required />
+          <input id="ck-lien-type" placeholder="lien (ex. est professeur de)" value="est lié à" />
+          <input id="ck-lien-objet" placeholder="objet (ex. maths)" required />
+          <button class="ck-btn ck-btn-cy" type="submit">Retenir</button>
+        </form>
+        <div class="ck-panneau-titre" style="margin-top:20px">Relations <span id="ck-relations-nb"></span></div>
+        <ul class="ck-liste" id="ck-relations"></ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="ck-vue" id="ck-vue-tuteur">
+    <div class="ck-grille">
+      <div class="ck-panneau">
+        <div class="ck-panneau-titre">Compétences <span id="ck-tuteur-maitrise"></span></div>
+        <div id="ck-competences"></div>
+        <form class="ck-form" id="ck-competence-form" style="margin-top:12px">
+          <div class="ck-ligne">
+            <input id="ck-competence-matiere" placeholder="matière" value="Maths" style="flex:0 1 130px" />
+            <input id="ck-competence-nom" placeholder="compétence (ex. dérivées composées)" required style="flex:1 1 180px" />
+            <button class="ck-btn" type="submit">+</button>
+          </div>
+        </form>
+      </div>
+      <div class="ck-panneau">
+        <div class="ck-panneau-titre">Séance de 10 minutes <span id="ck-seance-comp"></span></div>
+        <p class="ck-muted" id="ck-seance-vide">Choisis une compétence due, ou ajoute-en une. Le précepteur génère une question, corrige, puis programme la révision.</p>
+        <div id="ck-question-bloc" hidden>
+          <div class="ck-etiquette" id="ck-question-etiquette"></div>
+          <p class="ck-question" id="ck-question"></p>
+          <p class="ck-muted" id="ck-indice"></p>
+          <textarea id="ck-reponse" rows="5" placeholder="Ta réponse…" style="margin-top:8px"></textarea>
+          <div class="ck-ligne" style="margin-top:8px">
+            <button class="ck-btn ck-btn-cy" id="ck-corriger" type="button">Corriger</button>
+            <button class="ck-btn ck-btn-ghost" id="ck-indice-btn" type="button">Indice</button>
+          </div>
+          <div class="ck-correction" id="ck-correction" hidden></div>
+          <div class="ck-auto" id="ck-auto" hidden>
+            <p class="ck-muted">Note-toi de 0 à 5 :</p>
+            <div class="ck-notes" id="ck-auto-notes"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="ck-vue" id="ck-vue-conseil">
+    <div class="ck-panneau">
+      <div class="ck-panneau-titre">Convoquer le conseil <span>planificateur · professeur · ingénieur</span></div>
+      <form class="ck-form" id="ck-conseil-form">
+        <textarea id="ck-conseil-question" rows="3" placeholder="Une décision, un arbitrage, une question…" required></textarea>
+        <div class="ck-ligne"><button class="ck-btn ck-btn-cy" type="submit">Convoquer</button><span class="ck-muted" id="ck-conseil-info"></span></div>
+      </form>
+      <div id="ck-conseil-resultat"></div>
+    </div>
+  </section>
+
+  <section class="ck-vue" id="ck-vue-labo">
+    <div class="ck-panneau">
+      <div class="ck-panneau-titre">L'organisme <span>observer, proposer, construire</span></div>
+      <p class="ck-muted">Une revue des sept derniers jours. JARVIS constate, propose trois améliorations, et tu décides laquelle construire.</p>
+      <div class="ck-ligne" style="margin-top:10px"><button class="ck-btn ck-btn-cy" id="ck-revue" type="button">Lancer une revue</button><a class="ck-btn ck-btn-ghost" href="/">voir les modifications</a></div>
+      <div id="ck-revue-resultat"></div>
+    </div>
+  </section>
+</main>
+
+<div class="ck-toast" id="ck-toast" hidden></div>
+
+<div class="ck-focus" id="ck-focus-voile" hidden>
+  <div>
+    <div class="ck-focus-orb"></div>
+    <div class="ck-focus-temps" id="ck-focus-temps">25:00</div>
+    <div class="ck-focus-msg" id="ck-focus-msg">Une seule chose.</div>
+    <button class="ck-btn" id="ck-focus-stop" type="button">Terminer</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[c]));
+  const S = {
+    etat: null, agenda: null, memoire: { relations: [], faits: [] },
+    carte: { selection: "", filtre: "" },
+    tuteur: { competence: null, question: "", indice: "", attendu: "", reponse: "", correction: null, note: null },
+    focusFin: 0, toastTimer: 0,
+  };
+
+  async function api(chemin, opts) {
+    const o = opts || {};
+    const r = await fetch(chemin, {
+      credentials: "same-origin",
+      cache: "no-store",
+      ...o,
+      headers: { "Content-Type": "application/json", ...(o.headers || {}) },
+    });
+    if (r.status === 401) {
+      location.href = "/";
+      throw new Error("session");
+    }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.erreur || ("HTTP " + r.status));
+    return j;
+  }
+
+  function toast(texte, erreur) {
+    const t = $("ck-toast");
+    t.textContent = texte;
+    t.classList.toggle("erreur", !!erreur);
+    t.hidden = false;
+    clearTimeout(S.toastTimer);
+    S.toastTimer = setTimeout(() => { t.hidden = true; }, 4200);
+  }
+
+  function momentLocal(h) {
+    const n = Number(h);
+    if (n >= 5 && n < 9) return "matin";
+    if (n >= 9 && n < 12) return "cours";
+    if (n >= 12 && n < 14) return "midi";
+    if (n >= 14 && n < 18) return "apresmidi";
+    if (n >= 18 && n < 22) return "soir";
+    return "nuit";
+  }
+  function jourLocal(d) {
+    const x = d || new Date();
+    return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0");
+  }
+  function ajoutJour(j, n) {
+    const d = new Date(String(j) + "T12:00:00");
+    d.setDate(d.getDate() + Number(n || 0));
+    return jourLocal(d);
+  }
+  function heureCourte(v) {
+    if (!v) return "";
+    if (String(v).length === 10) return "journée";
+    const d = new Date(v);
+    if (isNaN(d.getTime())) return "";
+    return d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  }
+  function dateCourte(v) {
+    if (!v) return "";
+    const d = new Date(String(v).length === 10 ? v + "T12:00:00" : v);
+    if (isNaN(d.getTime())) return String(v);
+    return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+  }
+  function tic() {
+    const d = new Date();
+    $("ck-heure").textContent = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+    const m = momentLocal(d.getHours());
+    document.body.dataset.moment = m;
+    const libelle = { matin: "MATIN", cours: "COURS", midi: "PAUSE", apresmidi: "APRÈS-MIDI", soir: "SOIR", nuit: "NUIT" }[m] || "VEILLE";
+    if (!S.etat) $("ck-moment").textContent = libelle;
+  }
+  function salutation(m) {
+    if (m === "matin") return "Bonjour, Monsieur.";
+    if (m === "midi") return "Bon appétit, Monsieur.";
+    if (m === "apresmidi") return "Bon après-midi, Monsieur.";
+    if (m === "soir") return "Bonsoir, Monsieur.";
+    if (m === "nuit") return "Il est tard, Monsieur.";
+    return "Bonjour, Monsieur.";
+  }
+
+  /* ---------- chargement ---------- */
+
+  async function charger() {
+    try {
+      const d = await api("/dim/etat");
+      S.etat = d;
+      const v = d.veille || {};
+      const e = v.etat || {};
+      document.body.dataset.moment = d.moment || momentLocal(new Date().getHours());
+      $("ck-moment").textContent = ({ matin: "MATIN", cours: "COURS", midi: "PAUSE", apresmidi: "APRÈS-MIDI", soir: "SOIR", nuit: "NUIT" }[d.moment] || "VEILLE");
+      $("ck-salut").textContent = salutation(d.moment);
+      $("ck-brief").textContent = e.brief || "Je veille. Rien à signaler pour l'instant.";
+      $("ck-orb").dataset.humeur = e.humeur || "veille";
+      $("ck-budget").textContent = v.budget ? "attention " + v.budget.utilise + "/" + v.budget.max : "";
+      renderCartes(d);
+      renderVeille(v);
+      renderTuteur(d.tuteur || {});
+      renderConseil(d.conseil);
+      renderLabo(d.organisme || []);
+      S.memoire = d.memoire || { relations: [], faits: [] };
+      renderCarte();
+      renderPresence(d.presence || []);
+      chargerAgenda();
+      if (e.dernier) {
+        $("ck-veille-info").textContent = "dernier passage " + heureCourte(e.dernier);
+      }
+    } catch (err) {
+      if (String(err.message) !== "session") toast(err.message, true);
+    }
+  }
+
+  async function chargerAgenda() {
+    const today = (S.etat && S.etat.today) || jourLocal();
+    try {
+      const d = await api("/espace", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "agenda",
+          debut: today + "T00:00:00.000Z",
+          fin: ajoutJour(today, 1) + "T23:59:59.000Z",
+        }),
+      });
+      S.agenda = d.evenements || [];
+      renderAgenda();
+    } catch (e) {
+      S.agenda = [];
+      renderAgenda(e.message);
+    }
+  }
+
+  /* ---------- cartes ---------- */
+
+  function renderCartes(d) {
+    renderAgenda();
+    const taches = ((d.espace && d.espace.taches) || []).filter((t) => !Number(t.fait));
+    const today = d.today || jourLocal();
+    const dues = taches.filter((t) => t.jour && t.jour <= today).slice(0, 4);
+    const intentions = ((d.veille && d.veille.intentions) || []).filter((i) => i.statut === "active").slice(0, 2);
+    const lignes = [];
+    for (const t of dues) {
+      lignes.push("<li><span class=\"ck-item-txt\"><b>" + esc(t.titre) + "</b><small>"
+        + esc(t.jour === today ? "aujourd'hui" : "en retard · " + dateCourte(t.jour)) + "</small></span></li>");
+    }
+    for (const i of intentions) {
+      lignes.push("<li><span class=\"ck-item-txt\"><b>" + esc(i.texte) + "</b><small>intention"
+        + (i.echeance ? " · " + esc(dateCourte(i.echeance)) : "") + "</small></span></li>");
+    }
+    $("ck-taches").innerHTML = lignes.length ? "<ul>" + lignes.join("") + "</ul>" : "<span class=\"ck-vide\">Rien d'urgent. Tu as de l'air.</span>";
+
+    const comp = (d.tuteur && d.tuteur.competences) || [];
+    const duesComp = comp.filter((c) => !c.prochaine || c.prochaine <= today);
+    $("ck-reviser").innerHTML = duesComp.length
+      ? "<ul>" + duesComp.slice(0, 3).map((c) => "<li><span class=\"ck-item-txt\"><b>" + esc(c.nom)
+        + "</b><small>" + esc(c.matiere || "") + " · niveau " + esc(c.niveau) + "/5</small></span></li>").join("") + "</ul>"
+      : "<span class=\"ck-vide\">Aucune compétence due.</span>";
+
+    const rel = (d.memoire && d.memoire.relations) || [];
+    $("ck-memoire").innerHTML = rel.length
+      ? "<ul>" + rel.slice(0, 3).map((r) => "<li><span class=\"ck-item-txt\"><b>" + esc(r.sujet)
+        + "</b><small>" + esc(r.lien) + " " + esc(r.objet) + "</small></span></li>").join("") + "</ul>"
+      : "<span class=\"ck-vide\">La carte est vide.</span>";
+  }
+
+  function renderAgenda(erreur) {
+    if (!S.agenda) {
+      $("ck-agenda").innerHTML = "<span class=\"ck-vide\">Chargement…</span>";
+      return;
+    }
+    if (!S.agenda.length) {
+      $("ck-agenda").innerHTML = "<span class=\"ck-vide\">" + (erreur ? "Agenda indisponible." : "Rien à l'agenda aujourd'hui.") + "</span>";
+      return;
+    }
+    $("ck-agenda").innerHTML = "<ul>" + S.agenda.slice(0, 4).map((e) => "<li><span class=\"ck-item-txt\"><b>"
+      + esc(e.titre) + "</b><small>" + esc(heureCourte(e.debut)) + (e.lieu ? " · " + esc(e.lieu) : "") + "</small></span></li>").join("") + "</ul>";
+  }
+
+  /* ---------- veille ---------- */
+
+  function renderVeille(v) {
+    const e = v.etat || {};
+    $("ck-veille-brief").textContent = e.brief || "Pas encore de brief. Lance la veille.";
+    $("ck-veille-etat").textContent = e.brief_type ? "· " + e.brief_type : "";
+    const intentions = (v.intentions || []).filter((i) => i.statut === "active");
+    $("ck-intentions-nb").textContent = intentions.length ? intentions.length + " ouverte" + (intentions.length > 1 ? "s" : "") : "";
+    $("ck-intentions").innerHTML = intentions.length
+      ? intentions.map((i) => "<li><span class=\"ck-item-txt\"><b>" + esc(i.texte) + "</b><small>"
+        + (i.echeance ? "échéance " + esc(dateCourte(i.echeance)) : "sans date") + "</small></span>"
+        + "<button class=\"ck-btn ck-btn-ghost\" type=\"button\" data-int-fait=\"" + esc(i.id) + "\">fait</button></li>").join("")
+      : "<li><span class=\"ck-vide\">Aucune intention. Ajoute-en une.</span></li>";
+    const journal = v.journal || [];
+    $("ck-journal").innerHTML = journal.length
+      ? journal.map((j) => "<li><span class=\"ck-item-txt\"><b>" + esc(j.texte) + "</b><small>"
+        + "<span class=\"ck-journal-type\">" + esc(j.type) + "</span> · " + esc(heureCourte(j.quand))
+        + (Number(j.notifie) ? " · envoyé" : "") + "</small></span></li>").join("")
+      : "<li><span class=\"ck-vide\">Le journal est vide.</span></li>";
+  }
+
+  async function lancerVeille() {
+    const b = $("ck-veille");
+    b.disabled = true;
+    b.textContent = "Je regarde…";
+    try {
+      const d = await api("/dim/veille", { method: "POST", body: JSON.stringify({ envoi: false, forcer: true }) });
+      $("ck-brief").textContent = d.brief || "Rien à signaler.";
+      $("ck-veille-brief").textContent = d.brief || "Rien à signaler.";
+      $("ck-veille-info").textContent = d.type === "silence" ? "rien de neuf" : "veille terminée";
+      $("ck-orb").dataset.humeur = d.humeur || "veille";
+      toast(d.envoye ? "Brief envoyé sur Telegram." : "Veille terminée. Brief affiché ici.");
+      await charger();
+    } catch (e) {
+      toast(e.message, true);
+    } finally {
+      b.disabled = false;
+      b.textContent = "Lancer la veille";
+    }
+  }
+
+  /* ---------- carte ---------- */
+
+  function relationsFiltrees() {
+    const q = S.carte.filtre.trim().toLowerCase();
+    const rel = S.memoire.relations || [];
+    if (!q) return rel;
+    return rel.filter((r) => (String(r.sujet) + " " + String(r.objet) + " " + String(r.lien)).toLowerCase().includes(q));
+  }
+
+  function renderCarte() {
+    const rel = relationsFiltrees();
+    const total = (S.memoire.relations || []).length;
+    const faits = (S.memoire.faits || []).length;
+    $("ck-carte-nb").textContent = total + " lien" + (total > 1 ? "s" : "") + " · " + faits + " fait" + (faits > 1 ? "s" : "");
+    $("ck-relations-nb").textContent = rel.length + " affiché" + (rel.length > 1 ? "s" : "");
+    $("ck-relations").innerHTML = rel.length
+      ? rel.slice(0, 40).map((r) => "<li><span class=\"ck-item-txt\"><b>" + esc(r.sujet) + " <span class=\"ck-muted\">"
+        + esc(r.lien) + "</span> " + esc(r.objet) + "</b><small>confiance " + esc(r.confiance || 2) + "/5</small></span>"
+        + "<button class=\"ck-btn ck-btn-ghost\" type=\"button\" data-rel-suppr=\"" + esc(r.id) + "\">×</button></li>").join("")
+      : "<li><span class=\"ck-vide\">Aucun lien pour l'instant.</span></li>";
+    dessinerCarte();
+  }
+
+  function dessinerCarte() {
+    const canvas = $("ck-canvas");
+    const wrap = $("ck-canvas-wrap");
+    if (!canvas || !wrap) return;
+    const rel = relationsFiltrees().slice(0, 30);
+    const noms = [];
+    for (const r of rel) {
+      if (!noms.includes(r.sujet)) noms.push(r.sujet);
+      if (!noms.includes(r.objet)) noms.push(r.objet);
+    }
+    const vide = $("ck-canvas-vide");
+    if (!noms.length) {
+      vide.hidden = false;
+      const ctx0 = canvas.getContext("2d");
+      if (ctx0) ctx0.clearRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
+    vide.hidden = true;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const largeur = Math.max(280, wrap.clientWidth);
+    const hauteur = 380;
+    canvas.width = largeur * dpr;
+    canvas.height = hauteur * dpr;
+    canvas.style.width = largeur + "px";
+    canvas.style.height = hauteur + "px";
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, largeur, hauteur);
+    const cx = largeur / 2;
+    const cy = hauteur / 2;
+    const rayon = Math.min(largeur, hauteur) * 0.34;
+    const positions = {};
+    noms.forEach((n, i) => {
+      const a = -Math.PI / 2 + (i / noms.length) * Math.PI * 2;
+      positions[n] = { x: cx + Math.cos(a) * rayon, y: cy + Math.sin(a) * rayon };
+    });
+    ctx.lineWidth = 1;
+    for (const r of rel) {
+      const a = positions[r.sujet];
+      const b = positions[r.objet];
+      if (!a || !b) continue;
+      ctx.strokeStyle = "rgba(95,230,255,0.22)";
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      ctx.fillStyle = "rgba(126,180,197,0.7)";
+      ctx.font = "9px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(String(r.lien || "").slice(0, 18), mx, my - 3);
+    }
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const n of noms) {
+      const p = positions[n];
+      const actif = S.carte.selection === n;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, actif ? 8 : 5, 0, Math.PI * 2);
+      ctx.fillStyle = actif ? "#ffb347" : "#5fe6ff";
+      ctx.shadowColor = actif ? "#ffb347" : "#5fe6ff";
+      ctx.shadowBlur = actif ? 16 : 8;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = actif ? "#ffe3b3" : "#b7edf7";
+      ctx.font = (actif ? "600 " : "") + "11px system-ui, sans-serif";
+      ctx.fillText(String(n).slice(0, 20), p.x, p.y + 18);
+    }
+    canvas._positions = positions;
+  }
+
+  function selectionCarte(clientX, clientY) {
+    const canvas = $("ck-canvas");
+    if (!canvas || !canvas._positions) return;
+    const r = canvas.getBoundingClientRect();
+    const x = clientX - r.left;
+    const y = clientY - r.top;
+    let choix = "";
+    let meilleur = 26;
+    for (const n of Object.keys(canvas._positions)) {
+      const p = canvas._positions[n];
+      const d = Math.hypot(x - p.x, y - p.y);
+      if (d < meilleur) { meilleur = d; choix = n; }
+    }
+    if (!choix) return;
+    S.carte.selection = choix;
+    const liens = (S.memoire.relations || []).filter((r) => r.sujet === choix || r.objet === choix);
+    $("ck-carte-detail").innerHTML = "<b>" + esc(choix) + "</b> · " + liens.length + " lien" + (liens.length > 1 ? "s" : "")
+      + (liens.length ? "<br />" + liens.slice(0, 6).map((r) => esc(r.sujet + " " + r.lien + " " + r.objet)).join("<br />") : "");
+    dessinerCarte();
+  }
+
+  /* ---------- précepteur ---------- */
+
+  function renderTuteur(t) {
+    const comp = t.competences || [];
+    const dues = t.dues || [];
+    $("ck-tuteur-maitrise").textContent = comp.length
+      ? (t.maitrise || 0) + "% · " + dues.length + " à revoir"
+      : "aucune compétence";
+    $("ck-competences").innerHTML = comp.length
+      ? comp.map((c) => {
+        const pct = Math.round(((Number(c.niveau) || 0) / 5) * 100);
+        return "<div class=\"ck-competence\"><div class=\"ck-competence-top\"><b>" + esc(c.nom)
+          + "</b><small>" + esc(c.matiere || "") + " · " + esc(c.niveau) + "/5</small></div>"
+          + "<div class=\"ck-barre\"><i style=\"width:" + pct + "%\"></i></div>"
+          + "<div class=\"ck-ligne\"><small class=\"ck-muted\">"
+          + (c.prochaine ? "prochaine : " + esc(dateCourte(c.prochaine)) : "jamais révisée")
+          + "</small><button class=\"ck-btn ck-btn-ghost\" type=\"button\" data-comp=\"" + esc(c.id) + "\">Travailler</button></div></div>";
+      }).join("")
+      : "<p class=\"ck-muted\">Aucune compétence. Ajoute-en une à droite.</p>";
+    if (!comp.length) {
+      $("ck-seance-vide").hidden = false;
+      $("ck-question-bloc").hidden = true;
+    }
+  }
+
+  async function commencer(id) {
+    try {
+      $("ck-seance-vide").hidden = true;
+      $("ck-question-bloc").hidden = false;
+      $("ck-question").textContent = "Le précepteur prépare une question…";
+      $("ck-question-etiquette").textContent = "";
+      $("ck-indice").textContent = "";
+      $("ck-reponse").value = "";
+      $("ck-correction").hidden = true;
+      $("ck-auto").hidden = true;
+      const d = await api("/dim/tuteur", { method: "POST", body: JSON.stringify({ op: "question", competence_id: id }) });
+      S.tuteur = { competence: d.competence, question: d.question, indice: d.indice || "", attendu: d.attendu || "", reponse: "", correction: null, note: null };
+      $("ck-seance-comp").textContent = d.competence ? d.competence.nom : "";
+      $("ck-question-etiquette").textContent = d.competence ? (d.competence.matiere || "Général") : "";
+      $("ck-question").textContent = d.question;
+      $("ck-indice").textContent = d.sansIA ? "Pas d'IA pour cette question : réponds avec tes mots." : "";
+      $("ck-reponse").focus();
+    } catch (e) { toast(e.message, true); }
+  }
+
+  function correctionAfficher(d) {
+    const bloc = $("ck-correction");
+    bloc.hidden = false;
+    bloc.classList.toggle("bas", d.auto ? false : Number(d.note) < 3);
+    if (d.auto) {
+      bloc.textContent = d.feedback;
+      $("ck-auto").hidden = false;
+      $("ck-auto-notes").innerHTML = [0, 1, 2, 3, 4, 5].map((n) => "<button type=\"button\" data-note=\"" + n + "\">" + n + "</button>").join("");
+      return;
+    }
+    bloc.textContent = "Note : " + d.note + "/5" + (d.feedback ? "\n\n" + d.feedback : "") + (d.attendu ? "\n\nAttendu : " + d.attendu : "");
+    $("ck-auto").hidden = true;
+    const ligne = document.createElement("div");
+    ligne.className = "ck-ligne";
+    ligne.style.marginTop = "10px";
+    ligne.innerHTML = "<button class=\"ck-btn ck-btn-cy\" type=\"button\" data-note=\"" + d.note + "\">Enregistrer " + d.note + "/5</button>";
+    bloc.appendChild(ligne);
+  }
+
+  async function corriger() {
+    const reponse = $("ck-reponse").value.trim();
+    if (!reponse) { toast("Écris une réponse avant de corriger."); return; }
+    if (!S.tuteur.competence) return;
+    const b = $("ck-corriger");
+    b.disabled = true;
+    b.textContent = "Je corrige…";
+    try {
+      const d = await api("/dim/tuteur", {
+        method: "POST",
+        body: JSON.stringify({
+          op: "corriger", competence_id: S.tuteur.competence.id,
+          question: S.tuteur.question, reponse,
+        }),
+      });
+      S.tuteur.reponse = reponse;
+      S.tuteur.correction = d;
+      correctionAfficher(d);
+    } catch (e) { toast(e.message, true); }
+    finally { b.disabled = false; b.textContent = "Corriger"; }
+  }
+
+  async function enregistrerNote(note) {
+    if (!S.tuteur.competence) return;
+    try {
+      const d = await api("/dim/tuteur", {
+        method: "POST",
+        body: JSON.stringify({
+          op: "repondre", competence_id: S.tuteur.competence.id,
+          question: S.tuteur.question, reponse: S.tuteur.reponse,
+          note: Number(note), feedback: S.tuteur.correction ? S.tuteur.correction.feedback : "",
+        }),
+      });
+      toast("Enregistré. Prochaine révision : " + dateCourte(d.prochaine) + ".");
+      $("ck-question-bloc").hidden = true;
+      $("ck-seance-vide").hidden = false;
+      $("ck-seance-comp").textContent = "";
+      S.tuteur = { competence: null, question: "", indice: "", attendu: "", reponse: "", correction: null, note: null };
+      await charger();
+    } catch (e) { toast(e.message, true); }
+  }
+
+  /* ---------- conseil ---------- */
+
+  function renderConseil(c) {
+    const zone = $("ck-conseil-resultat");
+    if (!c) {
+      zone.innerHTML = "<p class=\"ck-muted\" style=\"margin-top:14px\">Aucun conseil pour l'instant. Pose une question : trois rôles vont répondre, puis JARVIS synthétise.</p>";
+      return;
+    }
+    const avis = c.avis || [];
+    zone.innerHTML = "<div class=\"ck-conseil-grille\">" + avis.map((a) =>
+      "<div class=\"ck-avis\"><h3>" + esc(a.role) + "</h3><p>" + esc(a.texte || "Indisponible.") + "</p></div>").join("")
+      + "</div><div class=\"ck-synthese\"><div class=\"ck-panneau-titre\">Synthèse</div>"
+      + esc(c.synthese || "") + "<div class=\"ck-ligne\" style=\"margin-top:12px\">"
+      + "<button class=\"ck-btn ck-btn-cy\" type=\"button\" id=\"ck-conseil-intention\">Créer une intention</button>"
+      + "<span class=\"ck-muted\">" + esc(c.question || "") + "</span></div></div>";
+    const btn = $("ck-conseil-intention");
+    if (btn) {
+      btn.addEventListener("click", async () => {
+        try {
+          await api("/dim/intention", { method: "POST", body: JSON.stringify({ texte: c.synthese || c.question, echeance: "" }) });
+          toast("Intention ajoutée à la veille.");
+          await charger();
+        } catch (e) { toast(e.message, true); }
+      });
+    }
+  }
+
+  async function convoquer() {
+    const q = $("ck-conseil-question").value.trim();
+    if (!q) { toast("Écris une question."); return; }
+    const b = document.querySelector("#ck-conseil-form button[type=submit]");
+    b.disabled = true;
+    b.textContent = "Le conseil délibère…";
+    $("ck-conseil-info").textContent = "trois avis, puis une synthèse";
+    $("ck-conseil-resultat").innerHTML = "<p class=\"ck-muted\" style=\"margin-top:14px\">Le planificateur, le professeur et l'ingénieur travaillent. Cela peut prendre quelques secondes.</p>";
+    try {
+      const d = await api("/dim/conseil", { method: "POST", body: JSON.stringify({ question: q }) });
+      renderConseil(d);
+      $("ck-conseil-info").textContent = "";
+      toast("Conseil terminé.");
+    } catch (e) {
+      $("ck-conseil-resultat").innerHTML = "<p class=\"ck-muted\" style=\"margin-top:14px\">Le conseil n'a pas pu se réunir : " + esc(e.message) + "</p>";
+      toast(e.message, true);
+    } finally {
+      b.disabled = false;
+      b.textContent = "Convoquer";
+    }
+  }
+
+  /* ---------- labo ---------- */
+
+  function renderLabo(revues) {
+    const zone = $("ck-revue-resultat");
+    const r = (revues || [])[0];
+    if (!r) {
+      zone.innerHTML = "<p class=\"ck-muted\" style=\"margin-top:12px\">Aucune revue. Lance-en une : JARVIS regarde ses sept derniers jours et propose trois améliorations.</p>";
+      return;
+    }
+    zone.innerHTML = "<div class=\"ck-synthese\" style=\"border-color:rgba(95,230,255,.22);background:rgba(95,230,255,.04)\">"
+      + "<div class=\"ck-panneau-titre\">Constat · " + esc(dateCourte(r.quand)) + "</div>"
+      + "<ul class=\"ck-liste\">" + (r.constats || []).map((x) => "<li><span class=\"ck-item-txt\">" + esc(x) + "</span></li>").join("") + "</ul></div>"
+      + "<div class=\"ck-panneau-titre\" style=\"margin-top:16px\">À construire</div>"
+      + (r.propositions || []).map((x) => "<div class=\"ck-proposition\"><p>" + esc(x)
+        + "</p><button class=\"ck-btn ck-btn-cy\" type=\"button\" data-construire=\"" + esc(x) + "\">Construire</button></div>").join("");
+  }
+
+  async function revue() {
+    const b = $("ck-revue");
+    b.disabled = true;
+    b.textContent = "J'observe…";
+    try {
+      const d = await api("/dim/organisme", { method: "POST", body: JSON.stringify({ op: "revue" }) });
+      renderLabo([d]);
+      toast("Revue terminée. Trois propositions.");
+    } catch (e) { toast(e.message, true); }
+    finally { b.disabled = false; b.textContent = "Lancer une revue"; }
+  }
+
+  async function construire(texte) {
+    try {
+      const d = await api("/dim/organisme", { method: "POST", body: JSON.stringify({ op: "construire", texte }) });
+      toast(d.lance ? "Proposition envoyée à l'agent. Regarde le panneau des modifications." : "Proposition créée. Ouvre le panneau des modifications.");
+    } catch (e) { toast(e.message, true); }
+  }
+
+  /* ---------- présence ---------- */
+
+  function appareil() {
+    let id = localStorage.getItem("jarvis_appareil_id");
+    if (!id) {
+      id = "app-" + Math.random().toString(36).slice(2, 10);
+      localStorage.setItem("jarvis_appareil_id", id);
+    }
+    const mobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+    const nom = localStorage.getItem("jarvis_appareil_nom") || (mobile ? "Téléphone" : "PC");
+    return { id, nom };
+  }
+
+  function renderPresence(presences) {
+    const a = appareil();
+    const actifs = (presences || []).filter((p) => p.appareil !== a.id);
+    const noms = [];
+    if ((presences || []).some((p) => p.appareil === a.id)) noms.push(a.nom);
+    for (const p of actifs) noms.push(p.nom);
+    $("ck-presence").textContent = noms.length > 1 ? "présent : " + noms.join(" · ") : "présent ici";
+  }
+
+  async function battement() {
+    try {
+      const a = appareil();
+      await api("/dim/presence", { method: "POST", body: JSON.stringify({ appareil: a.id, nom: a.nom, etat: "cockpit" }) });
+    } catch (e) { /* silencieux */ }
+  }
+
+  /* ---------- focus ---------- */
+
+  function focusAfficher() {
+    const fin = Number(localStorage.getItem("jarvis_focus_fin") || 0);
+    S.focusFin = fin;
+    if (fin > Date.now()) {
+      $("ck-focus-voile").hidden = false;
+      document.body.style.overflow = "hidden";
+      majFocus();
+      clearInterval(S.focusTimer);
+      S.focusTimer = setInterval(majFocus, 1000);
+    } else {
+      localStorage.removeItem("jarvis_focus_fin");
+      $("ck-focus-voile").hidden = true;
+      document.body.style.overflow = "";
+    }
+  }
+
+  function majFocus() {
+    const reste = Math.max(0, S.focusFin - Date.now());
+    const min = Math.floor(reste / 60000);
+    const sec = Math.floor((reste % 60000) / 1000);
+    $("ck-focus-temps").textContent = String(min).padStart(2, "0") + ":" + String(sec).padStart(2, "0");
+    $("ck-focus-msg").textContent = reste > 0 ? "Une seule chose." : "Terminé. Une pause.";
+  }
+
+  function focusDemarrer() {
+    S.focusFin = Date.now() + 25 * 60000;
+    localStorage.setItem("jarvis_focus_fin", String(S.focusFin));
+    $("ck-focus-voile").hidden = false;
+    document.body.style.overflow = "hidden";
+    majFocus();
+    clearInterval(S.focusTimer);
+    S.focusTimer = setInterval(majFocus, 1000);
+  }
+
+  function focusStop() {
+    clearInterval(S.focusTimer);
+    localStorage.removeItem("jarvis_focus_fin");
+    $("ck-focus-voile").hidden = true;
+    document.body.style.overflow = "";
+  }
+
+  /* ---------- événements ---------- */
+
+  document.querySelectorAll(".ck-onglet").forEach((b) => {
+    b.addEventListener("click", () => {
+      document.querySelectorAll(".ck-onglet").forEach((x) => x.classList.remove("actif"));
+      document.querySelectorAll(".ck-vue").forEach((x) => x.classList.remove("actif"));
+      b.classList.add("actif");
+      const vue = $("ck-vue-" + b.dataset.vue);
+      if (vue) vue.classList.add("actif");
+      if (b.dataset.vue === "carte") dessinerCarte();
+    });
+  });
+
+  $("ck-veille").addEventListener("click", lancerVeille);
+  $("ck-veille-encore").addEventListener("click", lancerVeille);
+  $("ck-refresh").addEventListener("click", () => { toast("Je rafraîchis."); charger(); });
+  $("ck-focus").addEventListener("click", focusDemarrer);
+  $("ck-focus-stop").addEventListener("click", focusStop);
+
+  $("ck-intention-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const texte = $("ck-intention-texte").value.trim();
+    if (!texte) return;
+    try {
+      await api("/dim/intention", { method: "POST", body: JSON.stringify({ texte, echeance: $("ck-intention-date").value }) });
+      $("ck-intention-texte").value = "";
+      $("ck-intention-date").value = "";
+      toast("Intention ajoutée.");
+      await charger();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("ck-intentions").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-int-fait]");
+    if (!b) return;
+    try {
+      await api("/dim/intention", { method: "POST", body: JSON.stringify({ op: "maj", id: Number(b.dataset.intFait), statut: "faite" }) });
+      toast("Intention faite.");
+      await charger();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("ck-competence-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const nom = $("ck-competence-nom").value.trim();
+    if (!nom) return;
+    try {
+      await api("/dim/tuteur", { method: "POST", body: JSON.stringify({ op: "ajouter", nom, matiere: $("ck-competence-matiere").value.trim() || "Général" }) });
+      $("ck-competence-nom").value = "";
+      toast("Compétence ajoutée.");
+      await charger();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("ck-competences").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-comp]");
+    if (b) commencer(Number(b.dataset.comp));
+  });
+
+  $("ck-corriger").addEventListener("click", corriger);
+  $("ck-indice-btn").addEventListener("click", () => {
+    $("ck-indice").textContent = S.tuteur.indice || "Pas d'indice pour cette question.";
+  });
+  $("ck-auto-notes").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-note]");
+    if (b) enregistrerNote(Number(b.dataset.note));
+  });
+  $("ck-correction").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-note]");
+    if (b) enregistrerNote(Number(b.dataset.note));
+  });
+
+  $("ck-conseil-form").addEventListener("submit", (e) => { e.preventDefault(); convoquer(); });
+  $("ck-revue").addEventListener("click", revue);
+  $("ck-revue-resultat").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-construire]");
+    if (b) construire(b.dataset.construire);
+  });
+
+  $("ck-lien-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await api("/memoire", {
+        method: "POST",
+        body: JSON.stringify({ type: "relation", sujet: $("ck-lien-sujet").value.trim(), lien: $("ck-lien-type").value.trim(), objet: $("ck-lien-objet").value.trim() }),
+      });
+      $("ck-lien-sujet").value = "";
+      $("ck-lien-objet").value = "";
+      toast("Relation retenue.");
+      const m = await api("/memoire");
+      S.memoire = m;
+      renderCarte();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("ck-relations").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-rel-suppr]");
+    if (!b) return;
+    try {
+      await api("/memoire?relation=" + encodeURIComponent(b.dataset.relSuppr), { method: "DELETE" });
+      toast("Relation supprimée.");
+      const m = await api("/memoire");
+      S.memoire = m;
+      renderCarte();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("ck-carte-recherche").addEventListener("input", (e) => {
+    S.carte.filtre = e.target.value;
+    renderCarte();
+  });
+  $("ck-carte-reset").addEventListener("click", () => {
+    S.carte.filtre = "";
+    $("ck-carte-recherche").value = "";
+    S.carte.selection = "";
+    renderCarte();
+  });
+  $("ck-canvas").addEventListener("click", (e) => selectionCarte(e.clientX, e.clientY));
+  window.addEventListener("resize", () => { clearTimeout(window._ckResize); window._ckResize = setTimeout(dessinerCarte, 150); });
+
+  tic();
+  setInterval(tic, 15000);
+  battement();
+  setInterval(battement, 30000);
+  focusAfficher();
+  charger();
+})();
+</script>
+</body>
+</html>
