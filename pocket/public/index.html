@@ -262,6 +262,11 @@
   .prop-chat pre { max-height: 160px; }
   .acte.ok { color: #9cf0b6; border-color: rgba(120, 240, 170, 0.5); background: rgba(60, 220, 130, 0.1); }
   .acte.no { color: var(--rouge); border-color: rgba(255, 90, 80, 0.4); background: rgba(255, 90, 80, 0.1); }
+  .outil { display: block; width: 100%; text-align: left; border: 1px solid rgba(255, 179, 71, 0.22); border-radius: 10px;
+    background: rgba(24, 18, 8, 0.55); color: var(--texte); padding: 12px 14px; cursor: pointer; font-family: var(--sans); }
+  .outil:hover { border-color: rgba(255, 179, 71, 0.5); }
+  .outil b { display: block; font-size: 13.5px; color: var(--gold); font-weight: 600; }
+  .outil span { display: block; margin-top: 3px; font-size: 11px; color: var(--muted); }
   .prop-vide { text-align: center; color: var(--muted); font-size: 11px; letter-spacing: 0.14em; padding: 26px 0; text-transform: uppercase; }
 
   .acces { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; background: rgba(2, 5, 10, 0.97); backdrop-filter: blur(6px); padding: 24px; }
@@ -487,6 +492,7 @@
     <button class="hud-bouton" id="matiere-bouton" type="button" title="choisir la matière" hidden>Cours</button>
     <button class="hud-bouton" id="gemini-bouton" type="button" title="ouvrir Gemini" hidden>GEMINI</button>
     <button class="hud-bouton" id="gemini-compte" type="button" title="compte Gemini par défaut" hidden>?</button>
+    <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="modifications du code">✓<i id="nb-props" hidden></i></button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <button class="hud-bouton" id="ouvrir-biblio" type="button" title="réponses enregistrées">◫</button>
@@ -587,13 +593,24 @@
       <span style="flex:1 1 auto; font-size:10px; letter-spacing:0.1em; color:var(--muted); line-height:1.6;">
         Oui : l'agent fusionne la PR tout seul. Non : il l'abandonne. Rien à faire sur GitHub.
       </span>
-      <button id="cle-appareil" type="button" title="clé pour ton PC">🔑</button>
       <button id="rafraichir-propositions" type="button" title="rafraîchir">⟳</button>
-      <button id="sante-btn" type="button" title="état du système et mémoire">💚</button>
       <button id="vider-historique-btn" type="button" title="vider l'historique">🗑</button>
-      <button id="brancher-site" type="button" title="brancher un site">🌐</button>
     </div>
     <div class="panneau-liste" id="liste-propositions"></div>
+  </div>
+</div>
+
+<div class="voile" id="outils" hidden>
+  <div class="panneau">
+    <div class="panneau-tete">
+      <b>Outils</b>
+      <button id="fermer-outils" type="button" title="fermer">✕</button>
+    </div>
+    <div class="panneau-liste" style="padding:14px 16px; display:flex; flex-direction:column; gap:10px;">
+      <button class="outil" id="sante-btn" type="button"><b>♥ État du système</b><span>clés, dernière dictée, mémoire et faits retenus</span></button>
+      <button class="outil" id="brancher-site" type="button"><b>🌐 Brancher un site</b><span>ajouter une page à surveiller</span></button>
+      <button class="outil" id="cle-appareil" type="button"><b>🔑 Clé de l'appareil</b><span>code pour relier ton PC</span></button>
+    </div>
   </div>
 </div>
 
@@ -1882,6 +1899,12 @@ const panneauProps = document.getElementById("propositions");
 const listeProps = document.getElementById("liste-propositions");
 const nbProps = document.getElementById("nb-props");
 const URL_PROPS = "/propositions";
+const voileOutils = document.getElementById("outils");
+const boutonOutils = document.getElementById("outils-bouton");
+if (boutonOutils) boutonOutils.addEventListener("click", () => { voileOutils.hidden = false; });
+const fermerOutils = document.getElementById("fermer-outils");
+if (fermerOutils) fermerOutils.addEventListener("click", () => { voileOutils.hidden = true; });
+if (voileOutils) voileOutils.addEventListener("click", (e) => { if (e.target === voileOutils) voileOutils.hidden = true; });
 const boutonSante = document.getElementById("sante-btn");
 if (boutonSante) boutonSante.addEventListener("click", () => window.open("/sante", "_blank"));
 
