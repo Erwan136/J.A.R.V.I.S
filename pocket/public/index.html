@@ -2411,11 +2411,22 @@ async function traiterAudio(blob, but) {
   modeAffichage("pense", "transcription…");
   try {
     const audio = await enBase64(blob);
-    const r = await fetch("stt", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ audio, mime: blob.type || "audio/mp4" }),
-    });
+    const ctrlStt = new AbortController();
+    const gardeStt = setTimeout(() => ctrlStt.abort(), 35000);
+    let r;
+    try {
+      r = await fetch("stt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ audio, mime: blob.type || "audio/mp4" }),
+        signal: ctrlStt.signal,
+      });
+    } catch (e) {
+      if (e && e.name === "AbortError") throw new Error("transcription bloquée après 35 s — réessaie en parlant plus près du micro");
+      throw e;
+    } finally {
+      clearTimeout(gardeStt);
+    }
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.erreur || ("transcription " + r.status));
     let dit = String(d.texte || "").trim();

@@ -126,7 +126,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v68";
+const VERSION = "v69";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -2104,7 +2104,8 @@ async function fetchGemini(env, url, init, useCase, attente) {
   let index = 0;
   const avecCle = (u, c) => (c ? u.replace(/([?&]key=)[^&]*/, "$1" + encodeURIComponent(c)) : u);
   const reessayable = (s) => s === 429 || s === 500 || s === 503 || s === 504;
-  const essaisMax = Math.max(6, 3 + Math.max(0, cles.length - 1) * 2);
+  const rapide = useCase === "transcription";
+  const essaisMax = rapide ? Math.min(3, Math.max(1, cles.length)) : Math.max(6, 3 + Math.max(0, cles.length - 1) * 2);
   let reponse = null;
   for (let essai = 0; essai < essaisMax; essai++) {
     reponse = await client.fetch(avecCle(url, cles[index]), init);
@@ -2122,7 +2123,7 @@ async function fetchGemini(env, url, init, useCase, attente) {
       continue;
     }
     if (!reessayable(reponse.status) || essai >= essaisMax - 1) return reponse;
-    await new Promise((r) => setTimeout(r, essai === 0 ? 700 : 1800));
+    if (!rapide) await new Promise((r) => setTimeout(r, essai === 0 ? 700 : 1800));
   }
   return reponse;
 }
@@ -2438,7 +2439,8 @@ async function transcrireGemini(base64, mime, env, attente) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(corps),
-  });
+    signal: AbortSignal.timeout(20000),
+  }, "transcription", attente);
   const data = await r.json();
   if (!r.ok) throw new Error("Gemini stt " + r.status + " " + JSON.stringify(data).slice(0, 160));
   const cand = (data.candidates || [])[0] || {};
@@ -2471,7 +2473,13 @@ async function transcrireGroq(base64, mime, env) {
 }
 
 // Gemini d'abord ; si la cle Gemini est absente ou saturee (429), on passe par Groq Whisper.
+// Un plafond dur evite qu'une transcription reste pendue une minute dans l'interface.
 async function transcrire(base64, mime, env, attente) {
+  const limite = new Promise((_, rej) => setTimeout(() => rej(new Error("transcription trop lente (plus de 30 s) : reessaie avec un enregistrement plus court")), 30000));
+  return Promise.race([transcrireSansLimite(base64, mime, env, attente), limite]);
+}
+
+async function transcrireSansLimite(base64, mime, env, attente) {
   let erreurGemini = null;
   if (clesGemini(env).length) {
     try {
@@ -3033,7 +3041,9 @@ export default {
         const data = String(o.audio || "").replace(/^data:[^,]+,/, "");
         const mime = String(o.mime || "audio/mp4").split(";")[0];
         if (!data) return json({ erreur: "audio vide" }, 400);
+        const t0 = Date.now();
         const texte = await transcrire(data, mime, env, attente);
+        console.log("stt " + Math.round(data.length / 1024) + " Ko -> " + texte.length + " car. en " + (Date.now() - t0) + " ms");
         return json({ texte });
       } catch (e) {
         return json({ erreur: String((e && e.message) || e) }, 502);
