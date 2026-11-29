@@ -6,9 +6,19 @@ const ROOT = process.env.AGENT_ROOT ? path.resolve(process.env.AGENT_ROOT) : pat
 const POCKET = path.join(ROOT, "pocket");
 const SITE = (process.env.JARVIS_SITE || "https://jarvis-de-poche-trhitj-preview.freebuff.site").replace(/\/+$/, "");
 const CLE = (process.env.JARVIS_CLE || "").trim();
-// Une cle dediee a l'agent evite de subir les 429 du site : c'est le meilleur
-// levier gratuit, une seconde cle AI Studio double le quota.
-const GEM_KEY = (process.env.GEMINI_API_KEY_AGENT || process.env.GEMINI_API_KEY || "").trim();
+// Plusieurs cles Gemini : l'agent bascule de l'une a l'autre des qu'une cle
+// repond 429. Liste separee par des virgules, ou cles numerotees.
+function listeClesGemini() {
+  const brut = [process.env.GEMINI_API_KEYS, process.env.GEMINI_API_KEY_AGENT,
+    process.env.GEMINI_API_KEY_2, process.env.GEMINI_API_KEY]
+    .filter(Boolean).join(",");
+  const vues = new Set();
+  return brut.split(/[\s,;]+/).map((c) => c.trim())
+    .filter((c) => c && !vues.has(c) && (vues.add(c), true));
+}
+const CLES_GEMINI = listeClesGemini();
+let indexCleGemini = 0;
+const GEM_KEY = CLES_GEMINI[0] || "";
 const MODELE = (process.env.AGENT_MODEL || process.env.GEMINI_MODEL || "gemini-3.5-flash").trim();
 const GROQ_KEY = (process.env.GROQ_API_KEY || "").trim();
 // Fournisseur compatible OpenAI : Freebuff (https://freebuff.com/api/v1/paid),
@@ -31,6 +41,8 @@ const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 delete process.env.JARVIS_CLE;
 delete process.env.GEMINI_API_KEY;
 delete process.env.GEMINI_API_KEY_AGENT;
+delete process.env.GEMINI_API_KEY_2;
+delete process.env.GEMINI_API_KEYS;
 delete process.env.GROQ_API_KEY;
 delete process.env.OPENAI_API_KEY;
 delete process.env.GH_TOKEN;
@@ -480,21 +492,22 @@ const CONSIGNE = [
 
 async function appelGemini(contents, modele) {
   const choisi = modele || MODELE;
-  const url = GEM_BASE + "/models/" + encodeURIComponent(choisi)
-    + ":generateContent?key=" + encodeURIComponent(GEM_KEY);
+  const urlAvecCle = () => GEM_BASE + "/models/" + encodeURIComponent(choisi)
+    + ":generateContent?key=" + encodeURIComponent(CLES_GEMINI[indexCleGemini] || GEM_KEY);
   const corps = {
     systemInstruction: { parts: [{ text: CONSIGNE }] },
     contents,
     tools: OUTILS,
     generationConfig: { temperature: 0.2, maxOutputTokens: 8192 },
   };
-  for (let essai = 0; essai < 4; essai++) {
+  const essaisMax = Math.max(4, CLES_GEMINI.length * 2);
+  for (let essai = 0; essai < essaisMax; essai++) {
     const marge = dernierAppel + ESPACEMENT_MS - Date.now();
     if (marge > 0) await dormir(marge);
     dernierAppel = Date.now();
     let r;
     try {
-      r = await fetch(url, {
+      r = await fetch(urlAvecCle(), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(corps),
@@ -505,6 +518,11 @@ async function appelGemini(contents, modele) {
       continue;
     }
     const d = await r.json().catch(() => ({}));
+    if (r.status === 429 && CLES_GEMINI.length > 1) {
+      indexCleGemini = (indexCleGemini + 1) % CLES_GEMINI.length;
+      console.log("Gemini 429 — bascule sur la cle " + (indexCleGemini + 1) + "/" + CLES_GEMINI.length);
+      continue;
+    }
     if (r.status === 429) {
       // Respecter Retry-After quand Google le fournit, sinon attente croissante :
       // basculer tout de suite sur le modele de secours coutait cher en qualite.

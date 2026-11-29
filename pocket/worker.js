@@ -126,7 +126,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v66";
+const VERSION = "v67";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -1011,7 +1011,7 @@ async function amorcerCatalogue(env) {
   }
 }
 
-export { amorcerCatalogue, gmailVider, ressemblance, mecontentement, modelePrincipal };
+export { amorcerCatalogue, gmailVider, ressemblance, mecontentement, modelePrincipal, clesGemini };
 
 async function lireSite(env, nom) {
   const cherche = String(nom || "").trim();
@@ -2077,6 +2077,19 @@ async function executerOutil(nom, args, env, attente) {
 // fonctionnalite (chat, web-search, transcription, diagnostic), pour voir la depense IA de chacune.
 // Sans GRIFFIN_KEY, le SDK rappelle le fetch habituel et rien ne change ; s'il est injoignable,
 // l'appel part directement chez Gemini.
+// Plusieurs cles Gemini possibles : GEMINI_API_KEYS (liste separee par des
+// virgules) et/ou GEMINI_API_KEY_2, GEMINI_API_KEY_3, GEMINI_API_KEY.
+function clesGemini(env) {
+  const brut = [env.GEMINI_API_KEYS, env.GEMINI_API_KEY_2, env.GEMINI_API_KEY_3, env.GEMINI_API_KEY]
+    .filter(Boolean).join(",");
+  const vues = new Set();
+  return brut.split(/[\s,;]+/).map((c) => c.trim()).filter((c) => {
+    if (!c || vues.has(c)) return false;
+    vues.add(c);
+    return true;
+  });
+}
+
 function clientGemini(env, useCase, attente) {
   return {
     fetch: griffin({ key: env.GRIFFIN_KEY, useCase, waitUntil: attente }),
@@ -2087,12 +2100,22 @@ function clientGemini(env, useCase, attente) {
 // deux fois avant d'abandonner, sinon un simple pic casse la conversation.
 async function fetchGemini(env, url, init, useCase, attente) {
   const client = clientGemini(env, useCase || "chat", attente);
+  const cles = clesGemini(env);
+  let index = 0;
+  const avecCle = (u, c) => (c ? u.replace(/([?&]key=)[^&]*/, "$1" + encodeURIComponent(c)) : u);
   const reessayable = (s) => s === 429 || s === 500 || s === 503 || s === 504;
+  const essaisMax = 3 + Math.max(0, cles.length - 1) * 2;
   let reponse = null;
-  for (let essai = 0; essai < 3; essai++) {
-    reponse = await client.fetch(url, init);
-    if (reponse.ok || !reessayable(reponse.status) || essai === 2) return reponse;
+  for (let essai = 0; essai < essaisMax; essai++) {
+    reponse = await client.fetch(avecCle(url, cles[index]), init);
+    if (reponse.ok) return reponse;
     try { await reponse.body.cancel(); } catch (e) {}
+    if (reponse.status === 429 && cles.length > 1) {
+      index = (index + 1) % cles.length;
+      console.log("Gemini 429 — bascule sur la cle " + (index + 1) + "/" + cles.length);
+      continue;
+    }
+    if (!reessayable(reponse.status) || essai >= essaisMax - 1) return reponse;
     await new Promise((r) => setTimeout(r, essai === 0 ? 700 : 1800));
   }
   return reponse;
@@ -2405,8 +2428,7 @@ async function transcrireGemini(base64, mime, env, attente) {
     }],
     generationConfig: { temperature: 0, maxOutputTokens: 200 },
   };
-  const client = clientGemini(env, "transcription", attente);
-  const r = await client.fetch(url, {
+  const r = await fetchGemini(env, url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(corps),
@@ -2445,7 +2467,7 @@ async function transcrireGroq(base64, mime, env) {
 // Gemini d'abord ; si la cle Gemini est absente ou saturee (429), on passe par Groq Whisper.
 async function transcrire(base64, mime, env, attente) {
   let erreurGemini = null;
-  if (env.GEMINI_API_KEY) {
+  if (clesGemini(env).length) {
     try {
       return await transcrireGemini(base64, mime, env, attente);
     } catch (e) {
@@ -2591,7 +2613,8 @@ export default {
       return json({
         ok: true,
         version: VERSION,
-        gemini: !!env.GEMINI_API_KEY,
+        gemini: clesGemini(env).length > 0,
+        clesGemini: clesGemini(env).length,
         groq: !!env.GROQ_API_KEY,
         fish: !!env.FISH_API_KEY,
         voix: !!env.FISH_VOICE_ID,

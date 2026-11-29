@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 
-import { ressemblance, mecontentement, modelePrincipal } from "../worker.js";
+import { ressemblance, mecontentement, modelePrincipal, clesGemini } from "../worker.js";
 import { CATALOGUE as catalogue } from "../catalogue.js";
 
 const ICI = import.meta.dirname;
@@ -47,6 +47,12 @@ test("modelePrincipal : le modele lite n'est jamais choisi comme principal", () 
   assert.equal(modelePrincipal({ GEMINI_MODEL: "gemini-3.5-flash-lite" }), "gemini-3.5-flash");
   assert.equal(modelePrincipal({}), "gemini-3.5-flash");
   assert.equal(modelePrincipal({ GEMINI_MODEL: "gemini-3.5-pro" }), "gemini-3.5-pro");
+});
+
+test("clesGemini : plusieurs cles, dedoublonnees, dans l'ordre", () => {
+  assert.deepEqual(clesGemini({ GEMINI_API_KEYS: "cleA, cleB", GEMINI_API_KEY: "cleC" }), ["cleA", "cleB", "cleC"]);
+  assert.deepEqual(clesGemini({ GEMINI_API_KEYS: "cleA", GEMINI_API_KEY_2: "cleA", GEMINI_API_KEY: "cleB" }), ["cleA", "cleB"]);
+  assert.deepEqual(clesGemini({}), []);
 });
 
 test("catalogue : les sources sont nombreuses et bien formees", () => {
