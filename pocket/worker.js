@@ -126,7 +126,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v78";
+const VERSION = "v79";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -1351,10 +1351,15 @@ async function propositionsTable(env) {
   try {
     await env.DB.prepare("ALTER TABLE propositions ADD COLUMN image TEXT").run();
   } catch (e) { /* deja presente */ }
+  for (const col of ["etape TEXT DEFAULT ''", "progres INTEGER DEFAULT 0", "annule INTEGER DEFAULT 0"]) {
+    try { await env.DB.prepare("ALTER TABLE propositions ADD COLUMN " + col).run(); } catch (e) { /* deja presente */ }
+  }
 }
 
 // Texte exact de la derniere demande de Monsieur, repris dans la proposition
 // pour que l'agent de code ne travaille pas sur une demande deformee.
+let agentEtape = null;
+let derniereTranscription = null;
 let demandeOriginelle = "";
 // Derniere capture jointe a la demande : elle part avec la proposition pour que
 // l'agent de code voie le bug au lieu de le deviner.
@@ -2730,6 +2735,56 @@ export default {
       return json({ modele, mime: "audio/wav", taille: echantillon.length, cles: resultats });
     }
 
+    if (url.pathname === "/progression") {
+      try {
+        const cleP = request.headers.get("X-Token") || url.searchParams.get("k") || "";
+        const attenduP = env.APP_TOKEN || env.SYNC_KEY || env.ECOLODIRECTE_MDP;
+        if (!attenduP || cleP !== attenduP) return json({ erreur: "cle invalide" }, 401);
+        if (!env.DB) return json({ erreur: "pas de base" }, 500);
+        await propositionsTable(env);
+        const idP = Number(url.searchParams.get("id"));
+        if (!idP) return json({ erreur: "id manquant" }, 400);
+        if (request.method === "GET") {
+          const r = await env.DB.prepare("SELECT id, statut, etape, progres, annule FROM propositions WHERE id = ?").bind(idP).first();
+          if (!r) return json({ erreur: "proposition inconnue" }, 404);
+          return json(r);
+        }
+        const b = await request.json().catch(() => ({}));
+        const etape = String(b.etape || "").slice(0, 60);
+        const progres = Math.max(0, Math.min(100, Number(b.progres) || 0));
+        const statut = b.statut ? String(b.statut).slice(0, 30) : null;
+        const maintenant = new Date().toISOString();
+        await env.DB.prepare(
+          "UPDATE propositions SET etape = ?, progres = ?, maj = ?, statut = COALESCE(?, statut) WHERE id = ?",
+        ).bind(etape, progres, maintenant, statut, idP).run();
+        agentEtape = { id: idP, etape, progres, quand: maintenant };
+        return json({ ok: true, id: idP, etape, progres });
+      } catch (e) {
+        return json({ erreur: String((e && e.message) || e) }, 502);
+      }
+    }
+
+    if (url.pathname === "/memoire") {
+      try {
+        if (!env.DB) return json({ erreur: "pas de base" }, 500);
+        if (request.method === "DELETE") {
+          const idM = Number(url.searchParams.get("id"));
+          if (!idM) return json({ erreur: "id manquant" }, 400);
+          await faitsLire(env, 1);
+          await env.DB.prepare("DELETE FROM faits WHERE id = ?").bind(idM).run();
+          return json({ ok: true });
+        }
+        const f = await env.DB.prepare("SELECT id, texte, cree FROM faits ORDER BY id DESC LIMIT 200").all().catch(() => ({ results: [] }));
+        const souv = await env.DB.prepare("SELECT texte, maj FROM souvenirs WHERE id = 1").first().catch(() => null);
+        return json({
+          faits: f.results || [],
+          souvenirs: { longueur: (souv && souv.texte ? String(souv.texte).length : 0), maj: (souv && souv.maj) || "" },
+        });
+      } catch (e) {
+        return json({ erreur: String((e && e.message) || e) }, 502);
+      }
+    }
+
     if (url.pathname === "/health") {
       let google = false;
       try {
@@ -2752,6 +2807,9 @@ export default {
         modele: modelePrincipal(env),
         agentGithub: !!env.GH_AGENT_TOKEN,
         protege: !!env.APP_TOKEN,
+        clesMuettes: clesMuettes.size,
+        derniereTranscription,
+        agentEtape,
       });
     }
 
@@ -3025,12 +3083,12 @@ export default {
         if (request.method === "GET") {
           if (id) {
             const r = await env.DB.prepare(
-              "SELECT id, demande, resume, statut, cible, cree, maj, image FROM propositions WHERE id = ?",
+              "SELECT id, demande, resume, statut, cible, cree, maj, image, etape, progres, annule FROM propositions WHERE id = ?",
             ).bind(id).first();
             return json({ proposition: r || null });
           }
           const r = await env.DB.prepare(
-            "SELECT id, demande, resume, statut, cible, cree, maj FROM propositions ORDER BY id DESC",
+            "SELECT id, demande, resume, statut, cible, cree, maj, etape, progres, annule FROM propositions ORDER BY id DESC",
           ).all();
           return json({ propositions: r.results || [] });
         }
@@ -3039,7 +3097,7 @@ export default {
           const maintenant = new Date().toISOString();
           if (id) {
             const statut = String(b.statut || "");
-            if (!["a_generer", "a_generer_web", "attente", "attente_web", "validee", "validee_web", "refusee", "appliquee"].includes(statut)) {
+            if (!["a_generer", "a_generer_web", "attente", "attente_web", "validee", "validee_web", "refusee", "annulee", "appliquee"].includes(statut)) {
               return json({ erreur: "statut inconnu" }, 400);
             }
             const resume = b.resume ? String(b.resume).slice(0, 4000) : null;
@@ -3156,6 +3214,7 @@ export default {
         if (!data) return json({ erreur: "audio vide" }, 400);
         const t0 = Date.now();
         const texte = await transcrire(data, mime, env, attente);
+        derniereTranscription = { ms: Date.now() - t0, caracteres: texte.length, quand: new Date().toISOString() };
         console.log("stt " + Math.round(data.length / 1024) + " Ko -> " + texte.length + " car. en " + (Date.now() - t0) + " ms");
         return json({ texte });
       } catch (e) {

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JARVIS — état du système</title>
+<style>
+  :root { --fond:#05080d; --or:#ffb347; --cyan:#5fe6ff; --texte:#dfe9f2; --muted:#7d8b9a; --bord:rgba(95,230,255,.16); }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:28px 20px 60px; background:radial-gradient(circle at 50% -10%, #0b1622, var(--fond) 60%); color:var(--texte);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 880px; margin: 0 auto; }
+  h1 { font-size: 13px; letter-spacing: .34em; text-transform: uppercase; color: var(--cyan); font-weight: 600; margin: 0 0 18px; }
+  h2 { font-size: 10px; letter-spacing: .24em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin: 28px 0 10px; }
+  .grille { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .carte { border: 1px solid var(--bord); border-radius: 10px; padding: 14px; background: rgba(12, 22, 32, .6); }
+  .carte b { display: block; font-size: 20px; color: var(--or); font-weight: 600; }
+  .carte span { display: block; margin-top: 4px; font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; gap: 10px; align-items: flex-start; border-bottom: 1px solid rgba(95,230,255,.08); padding: 10px 2px; font-size: 14px; line-height: 1.5; }
+  li span { flex: 1 1 auto; }
+  li small { display: block; margin-top: 3px; font-size: 10px; letter-spacing: .1em; color: var(--muted); }
+  li button { border: 1px solid rgba(255, 90, 90, .35); background: rgba(60, 12, 12, .5); color: #ffb3b3; border-radius: 6px;
+    font-size: 11px; padding: 4px 9px; cursor: pointer; }
+  li button:hover { background: rgba(90, 16, 16, .7); }
+  .vide { color: var(--muted); font-size: 12px; letter-spacing: .1em; padding: 8px 2px; }
+  a { color: var(--cyan); }
+  footer { margin-top: 34px; font-size: 10px; letter-spacing: .16em; color: var(--muted); text-transform: uppercase; }
+</style>
+</head>
+<body>
+<main>
+  <h1>état du système</h1>
+  <div class="grille" id="etat"></div>
+
+  <h2>Ce qu'il retient de toi</h2>
+  <ul id="faits"></ul>
+
+  <h2>Mémoire partagée</h2>
+  <div class="carte" id="souvenirs"></div>
+
+  <footer id="pied">chargement…</footer>
+</main>
+<script>
+const etat = document.getElementById("etat");
+const faits = document.getElementById("faits");
+const souvenirs = document.getElementById("souvenirs");
+const pied = document.getElementById("pied");
+
+function carte(titre, valeur, note) {
+  const d = document.createElement("div");
+  d.className = "carte";
+  const b = document.createElement("b");
+  b.textContent = valeur;
+  const s = document.createElement("span");
+  s.textContent = titre;
+  d.appendChild(b);
+  d.appendChild(s);
+  if (note) {
+    const n = document.createElement("small");
+    n.style.cssText = "display:block;margin-top:6px;font-size:10px;color:#7d8b9a";
+    n.textContent = note;
+    d.appendChild(n);
+  }
+  return d;
+}
+
+function quand(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  return d.toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+
+async function chargerEtat() {
+  const r = await fetch("/health", { cache: "no-store" });
+  const h = await r.json();
+  etat.innerHTML = "";
+  etat.appendChild(carte("version", h.version || "?", h.modele || ""));
+  etat.appendChild(carte("clés Gemini", h.clesGemini || 0, h.clesMuettes ? h.clesMuettes + " écartée(s) cette session" : "toutes disponibles"));
+  etat.appendChild(carte("Gemini", h.gemini ? "prêt" : "absent", h.protege ? "accès protégé" : "accès libre"));
+  const t = h.derniereTranscription;
+  etat.appendChild(carte("dernière dictée", t ? t.ms + " ms" : "—", t ? t.caracteres + " caractères · " + quand(t.quand) : "aucune depuis le démarrage"));
+  const a = h.agentEtape;
+  etat.appendChild(carte("agent", a ? a.progres + " %" : "au repos", a ? a.etape : "aucune préparation en cours"));
+  pied.textContent = "mis à jour " + new Date().toLocaleTimeString("fr-FR");
+}
+
+async function chargerMemoire() {
+  const r = await fetch("/memoire", { cache: "no-store" });
+  const d = await r.json();
+  faits.innerHTML = "";
+  const liste = d.faits || [];
+  if (!liste.length) {
+    const v = document.createElement("div");
+    v.className = "vide";
+    v.textContent = "aucun fait enregistré pour l'instant";
+    faits.appendChild(v);
+  }
+  liste.forEach((f) => {
+    const li = document.createElement("li");
+    const s = document.createElement("span");
+    s.textContent = f.texte;
+    const petit = document.createElement("small");
+    petit.textContent = quand(f.cree);
+    s.appendChild(petit);
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = "oublier";
+    b.onclick = async () => {
+      b.disabled = true;
+      await fetch("/memoire?id=" + encodeURIComponent(f.id), { method: "DELETE" });
+      chargerMemoire();
+    };
+    li.appendChild(s);
+    li.appendChild(b);
+    faits.appendChild(li);
+  });
+  const sv = d.souvenirs || {};
+  souvenirs.textContent = sv.longueur
+    ? sv.longueur + " caractères de mémoire partagée, mis à jour le " + quand(sv.maj)
+    : "mémoire partagée vide";
+}
+
+function rafraichir() {
+  chargerEtat().catch(() => { pied.textContent = "serveur injoignable"; });
+  chargerMemoire().catch(() => {});
+}
+
+rafraichir();
+setInterval(rafraichir, 10000);
+</script>
+</body>
+</html>

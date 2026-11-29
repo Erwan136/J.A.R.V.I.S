@@ -108,6 +108,50 @@ async function jarvis(chemin, options = {}) {
   return d;
 }
 
+async function signaler(id, etape, progres) {
+  try {
+    await jarvis("/progression?id=" + encodeURIComponent(id), {
+      method: "POST",
+      body: JSON.stringify({ etape, progres }),
+    });
+  } catch (e) { /* la progression ne doit jamais faire echouer le run */ }
+}
+
+async function annulee(id) {
+  try {
+    const d = await jarvis("/progression?id=" + encodeURIComponent(id));
+    return !!(d && (d.annule === 1 || d.statut === "annulee"));
+  } catch (e) {
+    return false;
+  }
+}
+
+async function ouvrirPage(args) {
+  const u = String((args || {}).url || "").trim();
+  if (!/^https?:\/\//i.test(u)) return "erreur : url http(s) attendue";
+  const t0 = Date.now();
+  try {
+    const r = await fetch(u, {
+      redirect: "follow",
+      headers: { "User-Agent": "Jarvis-Code-Agent/1.0" },
+      signal: AbortSignal.timeout(12000),
+    });
+    const html = await r.text();
+    const titre = ((/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html) || [])[1] || "").replace(/\s+/g, " ").trim();
+    const texte = html
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&nbsp;/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    return "HTTP " + r.status + " en " + (Date.now() - t0) + " ms\nTitre : " + titre.slice(0, 140)
+      + "\nContenu : " + texte.slice(0, 1500);
+  } catch (e) {
+    return "erreur reseau : " + String((e && e.message) || e).slice(0, 200);
+  }
+}
+
 async function propositions() {
   const d = await jarvis("/propositions");
   return d.propositions || [];
@@ -372,7 +416,7 @@ function executerCommande(args) {
   }
 }
 
-function executerOutil(nom, args) {
+async function executerOutil(nom, args) {
   const a = args || {};
   journal.push(nom + "(" + Object.keys(a).map((k) => k + "=" + apercu(a[k])).join(", ") + ")");
   if (journal.length > 60) journal.shift();
@@ -385,6 +429,7 @@ function executerOutil(nom, args) {
   }
   if (nom === "lire_diff") return lireDiff();
   if (nom === "executer") return executerCommande(args);
+  if (nom === "ouvrir_page") return ouvrirPage(args);
   if (nom === "verifier") return verifierCode();
   if (nom === "chercher_dans_code") return chercherDansCode(args);
   if (nom === "terminer") {
@@ -453,6 +498,15 @@ const OUTILS = [{
           arguments: { type: "ARRAY", items: { type: "STRING" }, description: "arguments exacts, ex. [\"--check\", \"worker.js\"] ou [\"run\", \"build\"]" },
         },
         required: ["programme", "arguments"],
+      },
+    },
+    {
+      name: "ouvrir_page",
+      description: "Ouvre une page web (http/https) et renvoie son code HTTP, son titre et son texte visible. Sert a verifier qu'une route ou une page fonctionne apres ta modification.",
+      parameters: {
+        type: "OBJECT",
+        properties: { url: { type: "STRING", description: "adresse complete, ex. https://jarvis-de-poche-trhitj-preview.freebuff.site/health" } },
+        required: ["url"],
       },
     },
     {
@@ -778,6 +832,11 @@ async function boucleGemini(proposition) {
   const dejaCherche = new Set();
   for (let etape = 0; etape < MAX_ETAPES; etape++) {
     compacter(contents);
+    if (etape > 0 && etape % 2 === 0 && await annulee(proposition.id)) {
+      await majProposition(proposition.id, "annulee", "préparation annulée à ta demande");
+      console.log("::notice::annulee par Monsieur avant l'etape " + (etape + 1));
+      process.exit(0);
+    }
     // Une annotation par etape : on voit avancer le run sans ouvrir les logs.
     console.log("::notice::etape " + (etape + 1) + " - " + Math.round((Date.now() - debut) / 1000)
       + "s - " + (journal.slice(-3).join(" → ") || "demarrage"));
@@ -823,7 +882,7 @@ async function boucleGemini(proposition) {
           + " » : le résultat est plus haut dans la conversation. Ne recommence pas, écris la modification ou termine.";
       } else {
         try {
-          resultat = executerOutil(f.name, args);
+          resultat = await executerOutil(f.name, args);
         } catch (e) {
           resultat = "erreur : " + String(e.message || e).slice(0, 500);
         }
@@ -858,7 +917,7 @@ async function boucleGemini(proposition) {
         }],
       });
     }
-    if (termine) break;
+    if (termine) { await signaler(proposition.id, "prêt à valider", 95); break; }
   }
   if (!termine) {
     const etat = construire();
@@ -869,8 +928,11 @@ async function boucleGemini(proposition) {
 
 async function generer(proposition) {
   const debut = Date.now();
+  await signaler(proposition.id, "analyse du dépôt", 10);
   const branche = preparer(proposition.id);
+  await signaler(proposition.id, "génération du patch", 30);
   const resume = await boucleGemini(proposition);
+  await signaler(proposition.id, "vérification (build, diff)", 75);
   const secondes = Math.round((Date.now() - debut) / 1000);
   // Une annotation publique avec le chrono : on peut mesurer un vrai run sans
   // ouvrir les logs (qui demandent une connexion GitHub).

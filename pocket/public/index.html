@@ -251,6 +251,8 @@
     border-radius: 6px; padding: 10px 12px; max-height: 190px; overflow: auto; margin: 10px 0 0;
   }
   .prop .actes { display: flex; gap: 8px; margin-top: 12px; }
+  .prop .barre { height: 6px; margin-top: 10px; border-radius: 3px; background: rgba(255, 179, 71, 0.14); overflow: hidden; }
+  .prop .barre i { display: block; height: 100%; background: linear-gradient(90deg, var(--gold), #ffe1a8); transition: width 0.5s ease; }
   .prop-groupe { margin: 4px 0 0; padding-top: 10px; border-top: 1px solid rgba(95, 230, 255, 0.09); font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--cy-dim); }
   .prop-groupe:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
   .prop-chat-ligne { width: 100%; max-width: 100%; }
@@ -587,6 +589,7 @@
       </span>
       <button id="cle-appareil" type="button" title="clé pour ton PC">🔑</button>
       <button id="rafraichir-propositions" type="button" title="rafraîchir">⟳</button>
+      <button id="sante-btn" type="button" title="état du système et mémoire">💚</button>
       <button id="vider-historique-btn" type="button" title="vider l'historique">🗑</button>
       <button id="brancher-site" type="button" title="brancher un site">🌐</button>
     </div>
@@ -1395,8 +1398,26 @@ async function jouerBrut(brut) {
   } catch (e) { /* la voix est un bonus */ }
 }
 
+let phraseEnCours = "";
+
 async function jouer(texte) {
-  await jouerBrut(await chargerTts(texte));
+  phraseEnCours = String(texte || "");
+  try {
+    await jouerBrut(await chargerTts(texte));
+  } finally {
+    phraseEnCours = "";
+  }
+}
+
+// Vrai si ce que le micro entend ressemble a la voix de Jarvis elle-meme.
+function echoDeLaVoix(dit) {
+  const sien = sansAccents(phraseEnCours).replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((m) => m.length > 3);
+  if (!sien.length) return false;
+  const mots = sansAccents(dit).replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
+  if (!mots.length) return false;
+  if (mots.length < 2) return true;
+  const communs = mots.filter((m) => sien.includes(m)).length;
+  return communs / mots.length > 0.5;
 }
 
 function couper() {
@@ -1434,6 +1455,12 @@ function demarrerEcouteStop() {
       const mots = t.split(" ").filter(Boolean);
       if (!mots.length || mots.length > 4) continue;
       if (/\b(stop|stoppe|arrete|arretez|silence|tais toi|coupe la voix|coupe le son)\b/.test(t)) {
+        stopperVoix();
+        return;
+      }
+      // Barge-in : Monsieur parle, Jarvis se tait et ecoute (l'echo de sa propre
+      // voix est ignore pour ne pas se couper tout seul).
+      if (mode === "fluide" && mots.length >= 2 && !echoDeLaVoix(t)) {
         stopperVoix();
         return;
       }
@@ -1855,6 +1882,8 @@ const panneauProps = document.getElementById("propositions");
 const listeProps = document.getElementById("liste-propositions");
 const nbProps = document.getElementById("nb-props");
 const URL_PROPS = "/propositions";
+const boutonSante = document.getElementById("sante-btn");
+if (boutonSante) boutonSante.addEventListener("click", () => window.open("/sante.html", "_blank"));
 
 async function propositionsLire() {
   try {
@@ -1896,6 +1925,7 @@ function etatLisible(statut, cible) {
   if (statut === "validee_web") return "validée — l'agent GitHub fusionne";
   if (statut === "appliquee") return cible === "web" ? "fusionnée — déploiement Freebuff à faire" : "appliquée et compilée";
   if (statut === "refusee") return "refusée";
+  if (statut === "annulee") return "préparation annulée";
   return statut || "";
 }
 
@@ -1913,6 +1943,27 @@ function blocProposition(p) {
     const pre = document.createElement("pre");
     pre.textContent = p.resume;
     bloc.appendChild(pre);
+  }
+  if (p.statut === "a_generer" || p.statut === "a_generer_web") {
+    const barre = document.createElement("div");
+    barre.className = "barre";
+    const jauge = document.createElement("i");
+    jauge.style.width = Math.max(4, Math.min(100, Number(p.progres) || 0)) + "%";
+    barre.appendChild(jauge);
+    bloc.appendChild(barre);
+    const suivi = document.createElement("span");
+    suivi.className = "etat";
+    suivi.textContent = (p.etape || "préparation en cours") + " · " + (Number(p.progres) || 0) + " %";
+    bloc.appendChild(suivi);
+    const actesAnnule = document.createElement("div");
+    actesAnnule.className = "actes";
+    actesAnnule.appendChild(boutonActe("Annuler", async (b) => {
+      b.disabled = true;
+      if (!(await decider(p.id, "annulee"))) { b.disabled = false; return; }
+      toast("préparation annulée");
+      dessinerPropositions(await majBadge());
+    }, "no"));
+    bloc.appendChild(actesAnnule);
   }
   if (p.statut === "attente" || p.statut === "attente_web") {
     const actes = document.createElement("div");
