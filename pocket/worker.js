@@ -126,7 +126,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v73";
+const VERSION = "v74";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -2469,7 +2469,7 @@ async function transcrireGemini(base64, mime, env, attente) {
         { inlineData: { mimeType: mime, data: base64 } },
       ],
     }],
-    generationConfig: { temperature: 0, maxOutputTokens: 200 },
+    generationConfig: { temperature: 0, maxOutputTokens: 800, thinkingConfig: { thinkingLevel: "low" } },
   };
   const r = await fetchGemini(env, url, {
     method: "POST",
@@ -2672,7 +2672,7 @@ export default {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               contents: [{ role: "user", parts: [{ text: "Reponds uniquement AUDIO si un fichier audio est joint, RIEN sinon." }, { inlineData: { mimeType: "audio/wav", data: echantillon } }] }],
-              generationConfig: { temperature: 0, maxOutputTokens: 30, thinkingConfig: { thinkingLevel: "low" } },
+              generationConfig: { temperature: 0, maxOutputTokens: 400, thinkingConfig: { thinkingLevel: "low" } },
             }),
             signal: AbortSignal.timeout(9000),
           };
