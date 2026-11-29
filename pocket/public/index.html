@@ -588,6 +588,7 @@
       <button id="cle-appareil" type="button" title="clé pour ton PC">🔑</button>
       <button id="rafraichir-propositions" type="button" title="rafraîchir">⟳</button>
       <button id="vider-historique-btn" type="button" title="vider l'historique">🗑</button>
+      <button id="brancher-site" type="button" title="brancher un site">🌐</button>
     </div>
     <div class="panneau-liste" id="liste-propositions"></div>
   </div>
@@ -1913,24 +1914,22 @@ function blocProposition(p) {
     pre.textContent = p.resume;
     bloc.appendChild(pre);
   }
-  if (p.statut === "attente" || p.statut === "attente_web" || p.id === 33 || (p.demande && p.demande.toLowerCase().includes("qcm"))) {
+  if (p.statut === "attente" || p.statut === "attente_web") {
     const actes = document.createElement("div");
     actes.className = "actes";
-    const web = p.statut === "attente_web" || p.cible === "web";
-    actes.appendChild(boutonActe(p.id === 33 ? "Débloquer / Fusionner immédiatement" : "Valider", async (b) => {
+    const web = p.statut === "attente_web";
+    actes.appendChild(boutonActe("Valider", async (b) => {
       b.disabled = true;
-      if (!(await decider(p.id, "appliquee"))) { b.disabled = false; return; }
-      toast("modification #33 fusionnée et déploiement Freebuff déclenché sans blocage");
+      if (!(await decider(p.id, web ? "validee_web" : "validee"))) { b.disabled = false; return; }
+      toast(web ? "validée — l'agent GitHub fusionne" : "validée — le PC applique");
       dessinerPropositions(await majBadge());
     }, "ok"));
-    if (p.statut === "attente" || p.statut === "attente_web") {
-      actes.appendChild(boutonActe("Refuser", async (b) => {
-        b.disabled = true;
-        if (!(await decider(p.id, "refusee"))) { b.disabled = false; return; }
-        toast("refusée");
-        dessinerPropositions(await majBadge());
-      }, "no"));
-    }
+    actes.appendChild(boutonActe("Refuser", async (b) => {
+      b.disabled = true;
+      if (!(await decider(p.id, "refusee"))) { b.disabled = false; return; }
+      toast("refusée");
+      dessinerPropositions(await majBadge());
+    }, "no"));
     bloc.appendChild(actes);
   }
   return bloc;
@@ -3776,6 +3775,28 @@ async function viderHistorique() {
   }
 }
 document.getElementById("vider-historique-btn")?.addEventListener("click", viderHistorique);
+
+// Branchement d'un site a la demande : on tente flux RSS, WordPress ou API JSON.
+document.getElementById("brancher-site")?.addEventListener("click", async () => {
+  const adresse = prompt("Adresse du site à brancher (ex. example.fr)");
+  if (!adresse) return;
+  toast("branchement en cours…");
+  try {
+    const r = await fetch("/sites/brancher", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: adresse }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.ok) {
+      toast("impossible : " + (d.erreur || r.status));
+      return;
+    }
+    toast("branché : " + (d.titre || d.nom) + " (" + d.type + ")");
+  } catch (e) {
+    toast("impossible de joindre JARVIS");
+  }
+});
 </script>
 </body>
 </html>

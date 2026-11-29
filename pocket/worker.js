@@ -26,6 +26,7 @@ const SYSTEM = [
   "appelle-le des qu'il parle du vent, d'une session, de kite, de windsurf ou de voile la-bas, et ne donne jamais de chiffres inventes.",
   "Les valeurs sont en noeuds et en heure locale : lis-les comme un brief de session (vent etabli, rafales, orientation, houle, moment le plus venté).",
   "Pour le cinema de La Richardais (Emeraude Cinemas), tu as l'outil cinema_richardais : appelle-le des que Monsieur parle des seances ou des films a l'affiche la-bas, et ne dis jamais que le site est inaccessible.",
+  "Quand Monsieur branche un site depuis la barre du haut, tu peux le lire avec l'outil lire_site (nom du site, par exemple lemonde.fr) : sers-t'en des qu'il demande les actus ou les nouveautes de ce site.",
 ].join(" ");
 
 const SYSTEM_Q = [
@@ -63,10 +64,10 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v55";
+const VERSION = "v56";
 
 const CHEMINS_PRIVES = [
-  "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions",
+  "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
   "/fil", "/faits", "/souvenirs", "/diag", "/ecole", "/ecole-sync",
   "/tg-envoi", "/tg-chats", "/gemini-lien", "/espace",
 ];
@@ -650,6 +651,130 @@ async function ecoleLire(env) {
   } catch (e) {
     return null;
   }
+}
+
+/* ---------- sites branches a la demande ---------- */
+
+async function sitesTable(env) {
+  await env.DB.prepare(
+    "CREATE TABLE IF NOT EXISTS sites (id INTEGER PRIMARY KEY AUTOINCREMENT, nom TEXT UNIQUE, url TEXT, type TEXT, endpoint TEXT, titre TEXT, extrait TEXT, cree TEXT)",
+  ).run();
+}
+
+function absolue(base, href) {
+  try { return new URL(href, base).toString(); } catch (e) { return ""; }
+}
+
+function texteDeHtml(html) {
+  return String(html || "")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// Tente de brancher un site : flux RSS annonce, WordPress, API JSON, sinon page HTML.
+async function brancherSite(env, brut) {
+  if (!env.DB) return { ok: false, erreur: "pas de base" };
+  let url = String(brut || "").trim();
+  if (!url) return { ok: false, erreur: "adresse vide" };
+  if (!/^https?:\/\//i.test(url)) url = "https://" + url;
+  let u;
+  try { u = new URL(url); } catch (e) { return { ok: false, erreur: "adresse invalide" }; }
+  const origine = u.origin;
+  const nom = u.hostname.replace(/^www\./, "");
+  const entetes = { "User-Agent": "Mozilla/5.0 (compatible; JARVIS)", Accept: "*/*" };
+  let r;
+  try {
+    r = await fetch(u.toString(), { headers: entetes, redirect: "follow" });
+  } catch (e) {
+    return { ok: false, erreur: "site injoignable : " + String((e && e.message) || e) };
+  }
+  if (!r.ok) return { ok: false, erreur: "le site répond " + r.status };
+  const typeReponse = String(r.headers.get("content-type") || "");
+  const site = { nom, url: u.toString(), type: "html", endpoint: u.toString(), titre: nom, extrait: "" };
+  if (/json/.test(typeReponse)) {
+    const data = await r.json().catch(() => null);
+    site.type = "json";
+    site.extrait = JSON.stringify(data).slice(0, 300);
+  } else {
+    const html = (await r.text()).slice(0, 400000);
+    const titre = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || nom;
+    const description = (html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)/i) || [])[1] || "";
+    site.titre = texteDeHtml(titre).slice(0, 120) || nom;
+    site.extrait = texteDeHtml(description).slice(0, 240);
+    const lienFlux = html.match(/<link[^>]+type=["']application\/(?:rss|atom)\+xml["'][^>]*>/i);
+    if (lienFlux) {
+      const href = (lienFlux[0].match(/href=["']([^"']+)/i) || [])[1];
+      const abs = href ? absolue(url, href.replace(/&amp;/g, "&")) : "";
+      if (abs) { site.type = "rss"; site.endpoint = abs; }
+    }
+    if (site.type === "html") {
+      for (const essai of [origine + "/feed", origine + "/wp-json/wp/v2/posts?per_page=5"]) {
+        try {
+          const t = await fetch(essai, { headers: entetes });
+          if (t.ok) {
+            site.type = /wp-json/.test(essai) ? "wp" : "rss";
+            site.endpoint = essai;
+            break;
+          }
+        } catch (e) { /* on essaie le suivant */ }
+      }
+    }
+  }
+  await sitesTable(env);
+  await env.DB.prepare(
+    "INSERT INTO sites (nom, url, type, endpoint, titre, extrait, cree) VALUES (?, ?, ?, ?, ?, ?, ?) "
+    + "ON CONFLICT(nom) DO UPDATE SET url = excluded.url, type = excluded.type, endpoint = excluded.endpoint, titre = excluded.titre, extrait = excluded.extrait",
+  ).bind(nom, site.url, site.type, site.endpoint, site.titre, site.extrait, new Date().toISOString()).run();
+  return { ok: true, ...site };
+}
+
+async function lireSite(env, nom) {
+  const cherche = String(nom || "").trim();
+  if (!cherche) return "nom de site vide";
+  await sitesTable(env);
+  const r = await env.DB.prepare(
+    "SELECT * FROM sites WHERE nom LIKE ? OR titre LIKE ? ORDER BY id LIMIT 1",
+  ).bind("%" + cherche + "%", "%" + cherche + "%").first();
+  if (!r) {
+    const tous = await env.DB.prepare("SELECT nom FROM sites ORDER BY id").all();
+    const noms = (tous.results || []).map((x) => x.nom).slice(0, 12);
+    return "aucun site branché sous ce nom." + (noms.length ? " Sites disponibles : " + noms.join(", ") : " Aucun site branché pour l'instant.");
+  }
+  let rep;
+  try {
+    rep = await fetch(r.endpoint, { headers: { "User-Agent": "Mozilla/5.0 (compatible; JARVIS)", Accept: "*/*" } });
+  } catch (e) {
+    return "site " + r.nom + " injoignable : " + String((e && e.message) || e);
+  }
+  if (!rep.ok) return "le site " + r.nom + " répond " + rep.status;
+  const typeRep = String(rep.headers.get("content-type") || "");
+  if (r.type === "rss" || /xml/.test(typeRep)) {
+    const txt = (await rep.text()).slice(0, 300000);
+    const items = [...txt.matchAll(/<item[\s\S]*?<\/item>/gi)].slice(0, 8);
+    const lignes = items.map((it) => {
+      const t = texteDeHtml((it[0].match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || "");
+      const l = ((it[0].match(/<link>([\s\S]*?)<\/link>/i) || [])[1] || "").trim();
+      return "- " + (t || "article") + (l ? " (" + l + ")" : "");
+    });
+    return "Derniers contenus de " + r.titre + " :\n" + (lignes.join("\n") || texteDeHtml(txt).slice(0, 1200));
+  }
+  if (r.type === "wp" || r.type === "json") {
+    const d = await rep.json().catch(() => null);
+    if (Array.isArray(d)) {
+      const lignes = d.slice(0, 8).map((x) => {
+        const t = (x && x.title && (x.title.rendered || x.title)) || (x && (x.nom || x.name || x.titre)) || "?";
+        return "- " + String(t).slice(0, 140);
+      });
+      return "Derniers contenus de " + r.titre + " :\n" + lignes.join("\n");
+    }
+    return String(JSON.stringify(d)).slice(0, 2500);
+  }
+  const html = (await rep.text()).slice(0, 300000);
+  return texteDeHtml(html).slice(0, 1800);
 }
 
 // Cinema de La Richardais : les seances viennent de l'API publique CinéOffice
@@ -1243,6 +1368,17 @@ const OUTILS = [{
       },
     },
     {
+      name: "lire_site",
+      description: "Lit le contenu d'un site que Monsieur a branché depuis la barre du haut (flux RSS, WordPress, API JSON ou page). À utiliser dès qu'il demande les nouveautés ou les actus d'un site de sa liste.",
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          nom: { type: "STRING", description: "nom du site branché, par exemple example.fr" },
+        },
+        required: ["nom"],
+      },
+    },
+    {
       name: "cinema_richardais",
       description: "Séances du cinéma Émeraude Cinémas à La Richardais (3 rue des Villes Billy, 35780) : films à l'affiche et horaires. À utiliser dès que Monsieur parle du cinéma de La Richardais, des séances ou des films à voir là-bas.",
       parameters: {
@@ -1507,6 +1643,7 @@ async function executerOutil(nom, args, env, attente) {
     if (nom === "change") return await change(a0.montant, a0.de, a0.vers);
     if (nom === "vent_lancieux") return await ventWindguru(a0.jours);
     if (nom === "cinema_richardais") return await seancesRichardais(a0.jour);
+    if (nom === "lire_site") return await lireSite(env, a0.nom);
   } catch (e) {
     return "erreur " + nom + " : " + String((e && e.message) || e);
   }
@@ -2313,6 +2450,26 @@ export default {
         return json({ ok: true });
       } catch (e) {
         return json({ erreur: String((e && e.message) || e) }, 502);
+      }
+    }
+
+    if (url.pathname === "/sites" && request.method === "GET") {
+      try {
+        await sitesTable(env);
+        const r = await env.DB.prepare("SELECT nom, url, type, titre, cree FROM sites ORDER BY id").all();
+        return json({ sites: r.results || [] });
+      } catch (e) {
+        return json({ erreur: String((e && e.message) || e) }, 502);
+      }
+    }
+
+    if (url.pathname === "/sites/brancher" && request.method === "POST") {
+      try {
+        const b = await request.json().catch(() => ({}));
+        const res = await brancherSite(env, b.url || b.adresse || b.site || "");
+        return json(res, res.ok ? 200 : 400);
+      } catch (e) {
+        return json({ ok: false, erreur: String((e && e.message) || e) }, 400);
       }
     }
 
