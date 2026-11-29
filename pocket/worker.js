@@ -126,7 +126,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v75";
+const VERSION = "v76";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -2656,6 +2656,43 @@ export default {
     if (url.pathname === "/diag-stt") {
       // Diagnostic public : envoie un bip court a chaque cle et rapporte code + duree.
       // Aucune valeur de cle n'est exposee. Limite a un appel par minute.
+      if (url.searchParams.get("formes") === "1") {
+        const audio = wavEssai();
+        const consigne = "Reponds uniquement AUDIO si un fichier audio est joint, RIEN sinon.";
+        const modeles = url.searchParams.get("modele") || "gemini-3.5-flash-lite";
+        const formes = {
+          camel: { inlineData: { mimeType: "audio/wav", data: audio } },
+          snake: { inline_data: { mime_type: "audio/wav", data: audio } },
+          mixte: { inlineData: { mime_type: "audio/wav", data: audio } },
+          texte: null,
+        };
+        const sortie = {};
+        for (const [nom, part] of Object.entries(formes)) {
+          const parties = part ? [{ text: consigne }, part] : [{ text: consigne }];
+          for (const cle of clesGemini(env)) {
+            try {
+              const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/"
+                + modeles + ":generateContent?key=" + cle, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ contents: [{ role: "user", parts: parties }], generationConfig: { temperature: 0, maxOutputTokens: 200 } }),
+                signal: AbortSignal.timeout(9000),
+              });
+              const brut = await r.text();
+              if (r.status === 429) continue;
+              let texte = "";
+              try {
+                texte = ((((JSON.parse(brut).candidates || [])[0] || {}).content || {}).parts || []).map((x) => x.text || "").join(" ").trim();
+              } catch (e) {}
+              sortie[nom] = { code: r.status, texte: texte.slice(0, 60), details: r.ok ? "" : brut.slice(0, 160) };
+              break;
+            } catch (e) {
+              sortie[nom] = { code: 0, details: String((e && e.message) || e).slice(0, 90) };
+            }
+          }
+        }
+        return json({ modele: modeles, formes: sortie });
+      }
       if (Date.now() - dernierDiag < 8000) return json({ erreur: "diagnostic deja lance a l'instant" }, 429);
       dernierDiag = Date.now();
       const echantillon = wavEssai();
