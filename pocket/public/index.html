@@ -1177,7 +1177,6 @@ function elementMessage(m, index) {
     const actes = document.createElement("div");
     actes.className = "actes";
     actes.appendChild(boutonActe("Écouter", () => lireLong(m.texte || "")));
-    actes.appendChild(boutonActe("Copier", () => copier(m.texte || "")));
     actes.appendChild(boutonActe("Enregistrer", (b) => enregistrer(m.texte || "", questionAvant(index), b)));
     carte.appendChild(tete);
     carte.appendChild(corps);
@@ -1254,17 +1253,6 @@ let notesVives = [];
 function piedReponse(p, texte) {
   const d = document.createElement("div");
   d.className = "pied-reponse";
-  if (texte) {
-    const copie = document.createElement("button");
-    copie.type = "button";
-    copie.className = "pied-copie";
-    copie.textContent = "⧉ copier";
-    copie.addEventListener("click", () => {
-      if (!navigator.clipboard) { toast("copie impossible ici"); return; }
-      navigator.clipboard.writeText(String(texte)).then(() => toast("copié")).catch(() => toast("copie impossible"));
-    });
-    d.appendChild(copie);
-  }
   const sources = (p.sources || []).filter((x) => x && x.url);
   if (sources.length) {
     const row = document.createElement("div");
@@ -1282,22 +1270,6 @@ function piedReponse(p, texte) {
     });
     d.appendChild(row);
   }
-  const details = document.createElement("details");
-  const resume = document.createElement("summary");
-  resume.textContent = "pourquoi cette réponse ?";
-  details.appendChild(resume);
-  const ul = document.createElement("ul");
-  const lignes = ["modèle : " + (p.modele || "inconnu")];
-  (p.faits || []).forEach((f) => lignes.push("fait retenu : " + f));
-  if (p.memoire) lignes.push("mémoire partagée : " + p.memoire + " caractères");
-  if (sources.length) lignes.push(sources.length + " source(s) consultée(s)");
-  lignes.forEach((t) => {
-    const li = document.createElement("li");
-    li.textContent = t;
-    ul.appendChild(li);
-  });
-  details.appendChild(ul);
-  d.appendChild(details);
   return d;
 }
 
