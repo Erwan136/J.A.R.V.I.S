@@ -62,7 +62,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v52";
+const VERSION = "v53";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions",
@@ -842,10 +842,7 @@ async function souvenirsLire(env) {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS souvenirs (id INTEGER PRIMARY KEY, texte TEXT, maj TEXT)").run();
     const r = await env.DB.prepare("SELECT texte, maj FROM souvenirs WHERE id = 1").first();
     if (!r || !r.texte) return "";
-    // Allègement mémoire RAM (limite 8 Go) : compression/troncature intelligente des souvenirs essentiels d'Erwan
-    const texteBrut = String(r.texte);
-    const limiteMax = texteBrut.length > 6000 ? 6000 : texteBrut.length;
-    return "Memoire essentielle d'Erwan :\n" + texteBrut.slice(-limiteMax);
+    return "Memoire de l'ordinateur (souvenirs partages) :\n" + String(r.texte).slice(-12000);
   } catch (e) {
     return "";
   }
@@ -856,7 +853,7 @@ async function souvenirsEcrire(env, texte) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS souvenirs (id INTEGER PRIMARY KEY, texte TEXT, maj TEXT)").run();
   await env.DB.prepare(
     "INSERT INTO souvenirs (id, texte, maj) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET texte = excluded.texte, maj = excluded.maj",
-  ).bind(String(texte).slice(0, 10000), new Date().toISOString()).run();
+  ).bind(String(texte).slice(0, 20000), new Date().toISOString()).run();
   return true;
 }
 
