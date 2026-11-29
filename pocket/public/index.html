@@ -1749,6 +1749,22 @@ async function reponseFlux(texte, image, t0, dejaOuvert) {
     rendre();
   };
   modeAffichage("parle", "transmission vocale");
+  let chien = null;
+  let dernierSigne = performance.now();
+  const surveiller = () => {
+    if (chien) clearTimeout(chien);
+    chien = setTimeout(() => {
+      // 45 s sans le moindre morceau de reponse, ou 150 s en tout.
+      if (performance.now() - dernierSigne > 45000 || performance.now() - t0 > 150000) {
+        chien = null;
+        note("trop long, j'ai arrêté. Réessaie.", true);
+        interrompre();
+      } else {
+        surveiller();
+      }
+    }, 5000);
+  };
+  surveiller();
   const lecteur = r.body.getReader();
   const dec = new TextDecoder();
   let tampon = "";
@@ -1772,12 +1788,14 @@ async function reponseFlux(texte, image, t0, dejaOuvert) {
   for (;;) {
     const { done, value } = await lecteur.read();
     if (done) break;
+    dernierSigne = performance.now();
     tampon += dec.decode(value, { stream: true });
     const lignes = tampon.split("\n");
     tampon = lignes.pop() || "";
     lignes.forEach(traiter);
   }
   traiter(tampon);
+  if (chien) clearTimeout(chien);
   complet = complet.trim();
   messages[place].texte = complet;
   if (pourquoiEnCours) messages[place].pourquoi = pourquoiEnCours;
@@ -1789,7 +1807,9 @@ async function reponseFlux(texte, image, t0, dejaOuvert) {
 }
 
 async function parler(texte) {
-  if (occupe) return;
+  // Un nouveau message ne doit jamais etre ignore en silence : s'il y a deja
+  // une reponse en cours, on l'arrete et on traite celui-ci.
+  if (occupe) interrompre();
   const lien = mode === "revisions" ? "" : lienDemande(texte);
   if (lien) {
     try { window.open(lien, "_blank"); } catch (e) { /* le serveur le renverra */ }
@@ -1812,6 +1832,11 @@ async function parler(texte) {
   const t0 = performance.now();
 
   controleur = new AbortController();
+  // Meme en mode question, aucune attente muette de plus de 90 secondes.
+  const minuterie = setTimeout(() => {
+    note("pas de réponse en 90 s, j'ai arrêté. Réessaie.", true);
+    interrompre();
+  }, 90000);
   if (sonActif && !enQuestion()) demarrerEcouteStop();
   try {
     if (!enQuestion()) {
@@ -1851,6 +1876,7 @@ async function parler(texte) {
   } catch (e) {
     if (String(e && e.name) !== "AbortError") note(String(e.message || e), true);
   } finally {
+    clearTimeout(minuterie);
     controleur = null;
     occupe = false;
     envoyer.disabled = false;

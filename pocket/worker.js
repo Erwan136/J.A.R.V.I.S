@@ -127,7 +127,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v100";
+const VERSION = "v101";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -3689,7 +3689,7 @@ export default {
             const rep = ordre.outil === "ouvrir"
               ? (ouvrir
                 ? "J'ouvre " + ouvrir + "."
-                : "Je n'ai pas reconnu « " + texte(String(ordre.args.demande || ""), 60) + " ». Donne-moi l'adresse exacte, par exemple ecoledirecte.com.")
+                : "Je n'ai pas reconnu « " + String(ordre.args.demande || "").slice(0, 60) + " ». Donne-moi l'adresse exacte, par exemple ecoledirecte.com.")
               : await espaceExecuter({ env }, ordre.outil, ordre.args);
             if (rep) {
               await budgetAjouter(env, texte, rep);
