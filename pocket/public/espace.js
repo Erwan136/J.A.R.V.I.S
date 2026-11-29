@@ -307,6 +307,22 @@
   }
 
   /* ---------- aujourd'hui ---------- */
+  function bandeSemaine() {
+    const today = S.data.today || aujourdhui();
+    const lundi = lundiDe(new Date());
+    let h = '<div class="esp-semaine">';
+    for (let i = 0; i < 7; i++) {
+      const d = ajoutJours(lundi, i);
+      const iso = isoJour(d);
+      const nEv = evenementsJour(iso).length;
+      const nT = taches().filter((t) => !t.fait && (t.jour === iso || t.echeance === iso)).length;
+      const detail = [nEv ? nEv + " évt" : "", nT ? nT + " tâche" + (nT > 1 ? "s" : "") : ""].filter(Boolean).join(" · ");
+      h += '<button type="button" class="esp-jour' + (iso === today ? " actif" : "") + '" data-jour-semaine="' + iso + '">'
+        + '<span>' + JOURS_COURTS[d.getDay()] + "</span><b>" + d.getDate() + "</b><small>" + detail + "</small></button>";
+    }
+    return h + "</div>";
+  }
+
   function vueAujourdhui() {
     const today = S.data.today || aujourdhui();
     const duJour = taches().filter((t) => t.jour === today);
@@ -314,7 +330,8 @@
     const evs = evenementsJour(today);
     const enRetard = taches().filter((t) => !t.fait && t.jour && t.jour < today && t.projet_id);
     const actifs = projets().filter((p) => p.statut !== "termine").slice(0, 5);
-    return '<div class="esp-grille">'
+    return bandeSemaine()
+      + '<div class="esp-grille">'
       + '<div class="esp-colonne">'
       + '<section class="esp-carte">'
       + '<div class="esp-carte-tete"><h2>Ma journée</h2><span class="esp-sous-total">' + faites + " / " + duJour.length + "</span></div>"
@@ -333,6 +350,9 @@
       + (evs.length ? '<div class="esp-agenda-liste">' + evs.map((ev) => agendaLigne(ev)).join("") + "</div>" : vide("Agenda libre", "Aucun événement aujourd'hui sur les deux agendas."))
       + '<div class="esp-modale-pied"><button class="esp-bouton" type="button" data-action="ouvrir-calendrier">Voir la semaine</button><button class="esp-bouton" type="button" data-action="cal-event">＋ Événement</button></div>'
       + "</section>"
+      + '<section class="esp-carte"><div class="esp-carte-tete"><h2>À venir (7 jours)</h2></div>'
+      + (aVenir7().length ? '<div class="esp-liste">' + aVenir7().map((t) => tacheHtml(t, { montrerJour: true })).join("") + "</div>" : vide("Rien de prévu", "Aucune tâche datée dans les sept prochains jours."))
+      + "</section>"
       + '<section class="esp-carte"><div class="esp-carte-tete"><h2>Raccourcis</h2></div>'
       + '<div class="esp-liste">'
       + '<button class="esp-resultat" type="button" data-action="nouvelle-note"><span class="esp-r-ico">▤</span><span><b>Nouvelle note</b><small>un carnet, une idée, une recette</small></span></button>'
@@ -340,6 +360,13 @@
       + '<button class="esp-resultat" type="button" data-action="ouvrir-taches"><span class="esp-r-ico">✓</span><span><b>Toutes les tâches</b><small>en retard, à venir, sans date</small></span></button>'
       + "</div></section>"
       + "</div></div>";
+  }
+
+  function aVenir7() {
+    const today = S.data.today || aujourdhui();
+    const fin = isoJour(ajoutJours(dateDepuisJour(today), 7));
+    return taches().filter((t) => !t.fait && t.jour && t.jour > today && t.jour <= fin)
+      .sort((a, b) => String(a.jour).localeCompare(String(b.jour))).slice(0, 8);
   }
 
   function projetLigne(p) {
@@ -1053,13 +1080,23 @@
     if (bouton) bouton.addEventListener("click", ouvrir);
   }
 
+  racine.addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-jour-semaine]");
+    if (!b) return;
+    S.semaine = dateDepuisJour(b.dataset.jourSemaine);
+    S.vue = "calendrier";
+    S.haut = true;
+    chargerAgenda();
+    rendre();
+  });
+
   /* ---------- construction ---------- */
   racine.innerHTML = '<div class="esp-app" id="esp-app">'
     + '<aside class="esp-side">'
     + '<div class="esp-marque"><b>ESPACE</b><small>J.A.R.V.I.S. · personnel</small></div>'
     + '<nav class="esp-nav">'
     + '<button type="button" data-vue="aujourdhui"><span class="esp-ico">◷</span>Aujourd\'hui<span class="esp-compte" id="esp-cpt-jour"></span></button>'
-    + '<button type="button" data-vue="calendrier"><span class="esp-ico">▦</span>Calendrier</button>'
+    + '<button type="button" data-vue="calendrier"><span class="esp-ico">▦</span>Agenda</button>'
     + '<button type="button" data-vue="taches"><span class="esp-ico">✓</span>Tâches<span class="esp-compte" id="esp-cpt-taches"></span></button>'
     + '<button type="button" data-vue="projets"><span class="esp-ico">◇</span>Projets<span class="esp-compte" id="esp-cpt-projets"></span></button>'
     + '<button type="button" data-vue="dossiers"><span class="esp-ico">▤</span>Dossiers<span class="esp-compte" id="esp-cpt-dossiers"></span></button>'

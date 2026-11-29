@@ -29,6 +29,7 @@ const SYSTEM = [
   "Pour Drive, tu vois les noms, types, dates et liens des fichiers, mais pas leur contenu :",
   "ne propose pas de lire un fichier, tu peux seulement le retrouver et donner son lien.",
   "Tu peux agir : creer un rendez-vous, creer une tache, chercher un contact, envoyer un mail",
+  "Regle de rangement : un rendez-vous, un calendrier, un agenda ou une heure precise vont dans l'agenda (creer_evenement). Une chose a faire sans heure fixe va dans les taches (creer_tache). Ne mets jamais un rendez-vous dans les taches.",
   "(uniquement si on te demande explicitement d'envoyer), chercher, lire ou supprimer un mail,",
   "creer un dossier ou ecrire un fichier dans Drive.",
   "Pour un mail, tu le retrouves avec gmail_chercher puis tu le lis avec gmail_lire : ne devine jamais son contenu.",
@@ -126,7 +127,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v82";
+const VERSION = "v83";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -1611,7 +1612,7 @@ const OUTILS = [{
     },
     {
       name: "creer_evenement",
-      description: "Cree un rendez-vous dans l'agenda Google.",
+      description: "Cree un rendez-vous dans l'AGENDA Google Calendar. A utiliser des que Monsieur dit calendrier, agenda, planning, rendez-vous, ou donne une heure precise (ex. demain 15h chez le dentiste). Un rendez-vous ne va jamais dans les taches.",
       parameters: {
         type: "OBJECT",
         properties: {
@@ -1742,12 +1743,12 @@ const OUTILS = [{
     },
     {
       name: "lister_taches",
-      description: "Liste les taches Google Tasks encore a faire.",
+      description: "Liste les taches Google Tasks encore a faire : choses a faire sans heure de rendez-vous. L'agenda, lui, est deja fourni dans le contexte.",
       parameters: { type: "OBJECT", properties: {} },
     },
     {
       name: "creer_tache",
-      description: "Cree une tache dans Google Tasks.",
+      description: "Cree une tache dans Google Tasks : une chose a faire, sans heure de rendez-vous. Ne l'utilise jamais si Monsieur parle de calendrier, d'agenda, de rendez-vous ou d'une heure precise : dans ce cas appelle creer_evenement.",
       parameters: {
         type: "OBJECT",
         properties: {

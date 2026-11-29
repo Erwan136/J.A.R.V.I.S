@@ -370,3 +370,18 @@
   .esp-dossiers { grid-template-columns: 1fr; }
   .esp-cal-tete h2 { font-size: 14px; }
 }
+
+
+/* --- bande de la semaine (vue Aujourd'hui) --- */
+.esp-semaine { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin: 0 0 14px; }
+.esp-jour { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; cursor: pointer;
+  border: 1px solid rgba(95, 230, 255, 0.14); border-radius: 10px; background: rgba(9, 16, 26, 0.7); color: var(--texte, #dfe9f2); }
+.esp-jour:hover { border-color: rgba(95, 230, 255, 0.4); }
+.esp-jour.actif { border-color: rgba(255, 179, 71, 0.65); background: rgba(40, 28, 10, 0.75); }
+.esp-jour span { font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted, #7d8b9a); }
+.esp-jour b { font-size: 16px; color: var(--or, #ffb347); font-weight: 600; }
+.esp-jour small { font-size: 9px; color: var(--muted, #7d8b9a); min-height: 11px; text-align: center; }
+@media (max-width: 720px) {
+  .esp-semaine { grid-template-columns: repeat(7, minmax(38px, 1fr)); overflow-x: auto; }
+  .esp-jour small { display: none; }
+}
