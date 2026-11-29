@@ -126,7 +126,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v69";
+const VERSION = "v70";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -2416,6 +2416,22 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
   return complet.trim() || "Je n'ai pas pu terminer cette action, Monsieur.";
 }
 
+// Bip de 0,5 s en WAV mono 16 kHz, genere en memoire : sert au diagnostic vocal.
+function wavEssai() {
+  const n = 8000;
+  const octets = new Uint8Array(44 + n * 2);
+  const vue = new DataView(octets.buffer);
+  const ecrire = (pos, txt) => { for (let i = 0; i < txt.length; i++) octets[pos + i] = txt.charCodeAt(i); };
+  ecrire(0, "RIFF"); vue.setUint32(4, 36 + n * 2, true); ecrire(8, "WAVEfmt ");
+  vue.setUint32(16, 16, true); vue.setUint16(20, 1, true); vue.setUint16(22, 1, true);
+  vue.setUint32(24, 16000, true); vue.setUint32(28, 32000, true); vue.setUint16(32, 2, true);
+  vue.setUint16(34, 16, true); ecrire(36, "data"); vue.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) vue.setInt16(44 + i * 2, Math.round(6000 * Math.sin((2 * Math.PI * 220 * i) / 16000)), true);
+  let binaire = "";
+  for (let i = 0; i < octets.length; i++) binaire += String.fromCharCode(octets[i]);
+  return btoa(binaire);
+}
+
 async function transcrireGemini(base64, mime, env, attente) {
   const modele = modelePrincipal(env);
   const url = "https://generativelanguage.googleapis.com/v1beta/models/"
@@ -2615,6 +2631,43 @@ export default {
       } catch (e) {
         return json({ erreur: erreurDouce(e) }, 502);
       }
+    }
+
+    if (url.pathname === "/diag-stt") {
+      // Diagnostic public : envoie un bip court a chaque cle et rapporte code + duree.
+      // Aucune valeur de cle n'est exposee. Limite a un appel par minute.
+      const cache = caches.default;
+      const garde = new Request("https://diag.local/stt-" + Math.floor(Date.now() / 60000));
+      if (await cache.match(garde)) return json({ erreur: "diagnostic deja lance cette minute" }, 429);
+      await cache.put(garde, new Response("1", { headers: { "cache-control": "max-age=70" } }));
+      const echantillon = wavEssai();
+      const modele = modelePrincipal(env);
+      const resultats = [];
+      for (const cle of clesGemini(env)) {
+        const t0 = Date.now();
+        try {
+          const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/"
+            + modele + ":generateContent?key=" + cle, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ role: "user", parts: [{ text: "Transcris cet audio." }, { inline_data: { mime_type: "audio/wav", data: echantillon } }] }],
+              generationConfig: { temperature: 0, maxOutputTokens: 200 },
+            }),
+            signal: AbortSignal.timeout(15000),
+          });
+          const brut = await r.text();
+          let texte = "";
+          try {
+            const d = JSON.parse(brut);
+            texte = (((d.candidates || [])[0] || {}).content && ((d.candidates || [])[0].content.parts) || []).map((x) => x.text || "").join(" ").trim();
+          } catch (e) {}
+          resultats.push({ cle: resultats.length + 1, code: r.status, ms: Date.now() - t0, texte: texte.slice(0, 40), extrait: r.ok ? "" : brut.slice(0, 140) });
+        } catch (e) {
+          resultats.push({ cle: resultats.length + 1, code: 0, ms: Date.now() - t0, extrait: String((e && e.message) || e).slice(0, 140) });
+        }
+      }
+      return json({ modele, mime: "audio/wav", taille: echantillon.length, cles: resultats });
     }
 
     if (url.pathname === "/health") {
