@@ -126,7 +126,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v71";
+const VERSION = "v72";
 
 const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
@@ -2656,16 +2656,18 @@ export default {
     if (url.pathname === "/diag-stt") {
       // Diagnostic public : envoie un bip court a chaque cle et rapporte code + duree.
       // Aucune valeur de cle n'est exposee. Limite a un appel par minute.
-      if (Date.now() - dernierDiag < 60000) return json({ erreur: "diagnostic deja lance cette minute" }, 429);
+      if (Date.now() - dernierDiag < 8000) return json({ erreur: "diagnostic deja lance a l'instant" }, 429);
       dernierDiag = Date.now();
       const echantillon = wavEssai();
       const modele = modelePrincipal(env);
+      const brutDemande = url.searchParams.get("brut") === "1";
       const resultats = [];
       for (const cle of clesGemini(env)) {
         const t0 = Date.now();
         try {
-          const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/"
-            + modele + ":generateContent?key=" + cle, {
+          const adresse = "https://generativelanguage.googleapis.com/v1beta/models/"
+            + modele + ":generateContent?key=" + cle;
+          const initDiag = {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -2673,7 +2675,10 @@ export default {
               generationConfig: { temperature: 0, maxOutputTokens: 200 },
             }),
             signal: AbortSignal.timeout(9000),
-          });
+          };
+          const r = brutDemande
+            ? await fetch(adresse, initDiag)
+            : await clientGemini(env, "transcription", null).fetch(adresse, initDiag);
           const brut = await r.text();
           let texte = "";
           try {
