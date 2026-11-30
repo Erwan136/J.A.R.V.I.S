@@ -649,6 +649,7 @@
       <button class="outil" id="cle-appareil" type="button"><b>🔑 Clé de l'appareil</b><span>code pour relier ton PC</span></button>
       <button class="outil" id="outil-export" type="button"><b>⤓ Conversation</b><span>télécharger l'échange en fichier Markdown</span></button>
       <button class="outil" id="outil-ecole" type="button"><b>🏫 Synchroniser l'école</b><span>lancer le relevé depuis ton PC</span></button>
+      <button class="outil" id="outil-qcm" type="button"><b>📝 QCM Interactif</b><span>lancer un questionnaire à choix multiples cliquable</span></button>
     </div>
   </div>
 </div>
@@ -688,6 +689,7 @@ const apercuOte = document.getElementById("apercu-ote");
 const biblio = document.getElementById("biblio");
 const biblioListe = document.getElementById("biblio-liste");
 const biblioRecherche = document.getElementById("biblio-recherche");
+const outilQcm = document.getElementById("outil-qcm");
 
 const acces = document.getElementById("acces");
 const accesTitre = document.getElementById("acces-titre");
@@ -1910,6 +1912,13 @@ async function parler(texte) {
 
   if (!enQuestion()) { if (!autoCoupe && !suiteEnCours) setTimeout(() => ecouter(true), 450); }
   else if (!capture) veiller(500);
+}
+
+if (outilQcm) {
+  outilQcm.addEventListener("click", () => {
+    fermerMenuOutils();
+    parler("Génère un QCM interactif de 3 questions sur le cours en cours avec des boutons cliquables et indique les bonnes réponses.");
+  });
 }
 
 
