@@ -2902,22 +2902,33 @@ async function enregistrerPrefs() {
 }
 
 async function ouvrirQuestionnaire() {
-  if (!voileQuestionnaire) return;
-  voileQuestionnaire.hidden = false;
-  const p = await lirePrefs();
-  const set = (id, valeur) => { const el = document.getElementById(id); if (el) el.value = valeur; };
-  set("q-ton", p.ton);
-  set("q-longueur", p.longueur);
-  set("q-emojis", p.emojis);
-  set("q-suggestions", p.suggestions);
-  set("q-notes", p.notes || "");
-  set("q-accueil", lireDispoAccueil());
-  let espace = "equilibre";
-  try {
-    const d = localStorage.getItem("jarvis-disposition-espace");
-    if (["essentiel", "equilibre", "complet"].includes(d)) espace = d;
-  } catch (e) { /* stockage indisponible */ }
-  set("q-espace", espace);
+  const promptQuestionnaire = "Donne-moi un maximum de propositions pour modifier JARVIS avec plusieurs options (ton, disposition, fonctionnalités, automatismes, raccourcis et style). Présente plusieurs choix précis pour chaque option.";
+  const inputEl = document.getElementById("chat-input") || document.getElementById("saisie") || document.querySelector("#zone-saisie textarea") || document.querySelector("textarea") || document.querySelector("input[type='text']");
+  if (inputEl) {
+    inputEl.value = promptQuestionnaire;
+    inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+    const form = inputEl.closest("form");
+    if (form) {
+      form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+    }
+  }
+  if (voileQuestionnaire) {
+    voileQuestionnaire.hidden = false;
+    const p = await lirePrefs();
+    const set = (id, valeur) => { const el = document.getElementById(id); if (el) el.value = valeur; };
+    set("q-ton", p.ton);
+    set("q-longueur", p.longueur);
+    set("q-emojis", p.emojis);
+    set("q-suggestions", p.suggestions);
+    set("q-notes", p.notes || promptQuestionnaire);
+    set("q-accueil", lireDispoAccueil());
+    let espace = "equilibre";
+    try {
+      const d = localStorage.getItem("jarvis-disposition-espace");
+      if (["essentiel", "equilibre", "complet"].includes(d)) espace = d;
+    } catch (e) { /* stockage indisponible */ }
+    set("q-espace", espace);
+  }
 }
 
 async function appliquerQuestionnaire() {
