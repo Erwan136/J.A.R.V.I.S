@@ -904,9 +904,35 @@
       <button class="outil" id="sante-btn" type="button"><b>♥ État du système</b><span>clés, dernière dictée, mémoire et faits retenus</span></button>
       <button class="outil" id="brancher-site" type="button"><b>🌐 Brancher un site</b><span>ajouter une page à surveiller</span></button>
       <button class="outil" id="cle-appareil" type="button"><b>🔑 Clé de l'appareil</b><span>code pour relier ton PC</span></button>
+      <button class="outil" id="outil-widget" type="button"><b>📱 Widget iPhone</b><span>les données JARVIS sur l'écran d'accueil</span></button>
       <button class="outil" id="outil-export" type="button"><b>⤓ Conversation</b><span>télécharger l'échange en fichier Markdown</span></button>
       <button class="outil" id="outil-ecole" type="button"><b>🏫 Synchroniser l'école</b><span>lancer le relevé depuis ton PC</span></button>
       <button class="outil" id="outil-qcm" type="button"><b>📝 QCM Interactif</b><span>lancer un questionnaire à choix multiples cliquable</span></button>
+    </div>
+  </div>
+</div>
+
+<div class="voile" id="widget-iphone" hidden>
+  <div class="panneau">
+    <div class="panneau-tete">
+      <b>Widget iPhone</b>
+      <button id="fermer-widget" type="button" title="fermer">✕</button>
+    </div>
+    <div class="panneau-liste" style="padding:14px 16px; gap:10px;">
+      <p class="etat" style="margin:0; line-height:1.5;">Un site web ne peut pas créer seul un widget iOS. JARVIS passe par <b>Scriptable</b>, gratuit : le widget affiche tes tâches, ta priorité, ton prochain rendez-vous et tes alertes, puis se rafraîchit toutes les 15 minutes environ.</p>
+      <div><b>1.</b> Installe <a href="https://apps.apple.com/fr/app/scriptable/id1405459188" target="_blank" rel="noopener" style="color:var(--gold);">Scriptable</a> sur l'iPhone.</div>
+      <div><b>2.</b> <button id="widget-generer" type="button" class="esp-bouton principal" style="margin-left:4px;">Créer ma clé et préparer le script</button></div>
+      <div id="widget-cle-bloc" hidden style="padding:7px 0;">
+        <span class="etat">Clé widget (montrée une seule fois) :</span>
+        <code id="widget-cle-valeur" style="font-size:10px; word-break:break-all; user-select:all; color:var(--gold);"></code>
+      </div>
+      <div id="widget-script-bloc" hidden style="padding:3px 0;">
+        <button id="widget-copier" type="button" class="esp-bouton principal">Copier le script</button>
+        <button id="widget-tester" type="button" class="esp-bouton">Tester la connexion</button>
+      </div>
+      <div><b>3.</b> Dans Scriptable : <b>+</b>, colle le script, puis nomme-le <b>JARVIS</b>.</div>
+      <div><b>4.</b> Sur l'écran d'accueil : appui long, <b>+</b>, choisis <b>Scriptable</b>, prends la taille voulue, puis sélectionne le script <b>JARVIS</b>.</div>
+      <p id="widget-message" class="etat" style="margin:0; line-height:1.45;"></p>
     </div>
   </div>
 </div>
@@ -3376,6 +3402,64 @@ document.getElementById("cle-appareil").addEventListener("click", async () => {
   }
 });
 
+
+/* Widget iPhone : Scriptable lit /widget avec une clé d'appareil dédiée. */
+const voileWidget = document.getElementById("widget-iphone");
+const boutonWidget = document.getElementById("outil-widget");
+let scriptWidget = "";
+let cleWidget = "";
+if (boutonWidget && voileWidget) {
+  boutonWidget.addEventListener("click", () => {
+    if (voileOutils) voileOutils.hidden = true;
+    voileWidget.hidden = false;
+  });
+  document.getElementById("fermer-widget").addEventListener("click", () => { voileWidget.hidden = true; });
+  voileWidget.addEventListener("click", (e) => { if (e.target === voileWidget) voileWidget.hidden = true; });
+
+  async function preparerWidget() {
+    const message = document.getElementById("widget-message");
+    message.textContent = "Création de la clé…";
+    try {
+      const r = await fetch("/acces?cle=1", { method: "POST" });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.cle) { message.textContent = d.erreur || "Impossible de créer la clé."; return; }
+      cleWidget = d.cle;
+      document.getElementById("widget-cle-valeur").textContent = cleWidget;
+      document.getElementById("widget-cle-bloc").hidden = false;
+      const s = await fetch("widget-iphone.js", { cache: "no-store" });
+      if (!s.ok) throw new Error("script introuvable");
+      scriptWidget = (await s.text())
+        .split("__JARVIS_URL__").join(location.origin)
+        .split("__JARVIS_CLE__").join(cleWidget);
+      document.getElementById("widget-script-bloc").hidden = false;
+      message.textContent = "Script prêt. Copie-le, puis colle-le dans une nouvelle scriptlet Scriptable.";
+      toast("clé widget créée");
+    } catch (e) {
+      message.textContent = "Échec : " + String((e && e.message) || e);
+    }
+  }
+
+  document.getElementById("widget-generer").addEventListener("click", preparerWidget);
+  document.getElementById("widget-copier").addEventListener("click", () => {
+    if (scriptWidget) copier(scriptWidget);
+    else toast("prépare d'abord le script");
+  });
+  document.getElementById("widget-tester").addEventListener("click", async () => {
+    const message = document.getElementById("widget-message");
+    if (!cleWidget) { message.textContent = "Crée d'abord la clé."; return; }
+    message.textContent = "Test en cours…";
+    try {
+      const r = await fetch("/widget", { headers: { "X-Token": cleWidget }, cache: "no-store" });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) { message.textContent = "Échec : " + (d.erreur || r.status); return; }
+      const t = d.taches || {};
+      message.textContent = "Connexion OK — " + (t.restantes || 0) + " tâche(s) restante(s), "
+        + (t.retard || 0) + " en retard, " + (d.prochain ? "prochain : " + d.prochain.titre : "aucun rendez-vous à venir") + ".";
+    } catch (e) {
+      message.textContent = "Échec : " + String((e && e.message) || e);
+    }
+  });
+}
 
 document.getElementById("ouvrir-biblio").addEventListener("click", ouvrirBiblio);
 document.getElementById("fermer-biblio").addEventListener("click", () => { biblio.hidden = true; });

@@ -207,7 +207,7 @@ const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
   "/fil", "/faits", "/souvenirs", "/diag", "/ecole", "/ecole-sync",
   "/tg-envoi", "/tg-chats", "/gemini-lien", "/espace", "/pouls", "/actions-pc",
-  "/agent-cle", "/memoire", "/dim", "/preferences",
+  "/agent-cle", "/memoire", "/dim", "/preferences", "/widget",
 ];
 
 function lireCookie(request, nom) {
@@ -3665,6 +3665,74 @@ export default {
       try {
         const o = await request.json().catch(() => ({}));
         return json(await espaceAction({ env, jetonGoogle, jetonGoogle2, envoyerTelegram }, o));
+      } catch (e) {
+        return json({ erreur: erreurDouce(e) }, 502);
+      }
+    }
+
+    if (url.pathname === "/widget" && request.method === "GET") {
+      // Vue compacte pour le widget iPhone (Scriptable). Lecture seule :
+      // aucune tâche n'est modifiée ici, contrairement à l'action « etat ».
+      try {
+        await espacePreparer({ env });
+        const now = new Date();
+        const paris = { timeZone: "Europe/Paris" };
+        const today = new Intl.DateTimeFormat("en-CA", { ...paris, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+        const date = new Intl.DateTimeFormat("fr-FR", { ...paris, weekday: "long", day: "numeric", month: "long" }).format(now);
+        const heure = new Intl.DateTimeFormat("fr-FR", { ...paris, hour: "2-digit", minute: "2-digit" }).format(now);
+
+        const [tachesRes, projetsRes, alertesRes] = await Promise.all([
+          env.DB.prepare(
+            "SELECT t.id, t.titre, t.jour, t.fait, t.priorite, t.echeance, p.titre AS projet "
+            + "FROM espace_taches t LEFT JOIN espace_projets p ON p.id = t.projet_id "
+            + "WHERE t.fait = 0 OR (t.fait = 1 AND t.jour = ?) "
+            + "ORDER BY t.fait ASC, t.priorite DESC, t.jour ASC, t.id ASC LIMIT 300",
+          ).bind(today).all(),
+          env.DB.prepare("SELECT COUNT(*) AS n FROM espace_projets WHERE statut <> 'termine'").first(),
+          env.DB.prepare("SELECT texte FROM espace_alertes WHERE fait = 0 ORDER BY id DESC LIMIT 6").all(),
+        ]);
+
+        const taches = (tachesRes && tachesRes.results) || [];
+        const jour = taches.filter((t) => t.jour === today);
+        const restantes = jour.filter((t) => !t.fait);
+        const faites = jour.filter((t) => t.fait);
+        const retard = taches.filter((t) => !t.fait && t.jour && t.jour < today);
+        const tri = (a, b) => (Number(b.priorite) || 0) - (Number(a.priorite) || 0) || Number(a.id) - Number(b.id);
+        const priorite = restantes.slice().sort(tri)[0] || retard.slice().sort(tri)[0] || taches.find((t) => !t.fait) || null;
+        const liste = [...restantes, ...retard].slice(0, 6).map((t) => ({
+          titre: t.titre, projet: t.projet || "", priorite: Number(t.priorite) || 0,
+        }));
+
+        const agenda = await espaceAction(
+          { env, jetonGoogle, jetonGoogle2 },
+          { action: "agenda", debut: now.toISOString(), fin: new Date(now.getTime() + 7 * 86400000).toISOString() },
+        );
+        const evenements = (agenda.evenements || []).filter((e) => {
+          if (!e.debut) return false;
+          if (e.journee) return e.debut >= today;
+          return new Date(e.debut).getTime() >= now.getTime() - 30 * 60000;
+        }).slice(0, 8);
+        const prochain = evenements[0] || null;
+        const jourEvenements = evenements.filter((e) => String(e.debut).slice(0, 10) === today).slice(0, 4).map((e) => ({
+          titre: e.titre, debut: e.debut, journee: !!e.journee, lieu: e.lieu || "",
+        }));
+
+        const corps = {
+          ok: true, version: 1, maj: now.toISOString(), today, date, heure,
+          taches: {
+            total: jour.length, faites: faites.length, restantes: restantes.length,
+            retard: retard.length, projets: Number((projetsRes && projetsRes.n) || 0),
+            priorite: priorite ? { titre: priorite.titre, projet: priorite.projet || "", priorite: Number(priorite.priorite) || 0 } : null,
+            liste,
+          },
+          prochain: prochain ? { titre: prochain.titre, debut: prochain.debut, journee: !!prochain.journee, lieu: prochain.lieu || "" } : null,
+          evenements: jourEvenements,
+          alertes: ((alertesRes && alertesRes.results) || []).map((a) => a.texte).filter(Boolean),
+        };
+        return new Response(JSON.stringify(corps), {
+          status: 200,
+          headers: { "Content-Type": "application/json; charset=utf-8", ...CORS, "Cache-Control": "no-store" },
+        });
       } catch (e) {
         return json({ erreur: erreurDouce(e) }, 502);
       }
