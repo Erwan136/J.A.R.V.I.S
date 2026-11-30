@@ -45,7 +45,7 @@
       liste.push({ id: x.id, col: ["gauche", "droite", "plein"].includes(x.col) ? x.col : "gauche", visible: x.visible !== false });
     });
     BLOCS_PERSO.forEach((b) => {
-      if (!vus.has(b.id)) liste.push({ id: b.id, col: b.col, visible: true });
+      if (!vus.has(b.id)) liste.push({ id: b.id, col: b.col, visible: false });
     });
     return liste;
   }
