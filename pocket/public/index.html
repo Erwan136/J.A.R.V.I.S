@@ -932,6 +932,17 @@
       </div>
       <div><b>3.</b> Dans Scriptable : <b>+</b>, colle le script, puis nomme-le <b>JARVIS</b>.</div>
       <div><b>4.</b> Sur l'écran d'accueil : appui long, <b>+</b>, choisis <b>Scriptable</b>, prends la taille voulue, puis sélectionne le script <b>JARVIS</b>.</div>
+      <div id="widget-boutons-bloc" style="border-top:1px solid rgba(255,179,71,.18); padding-top:10px; display:flex; flex-direction:column; gap:7px;">
+        <b>Boutons du widget</b>
+        <p class="etat" style="margin:0; line-height:1.45;">Choisis jusqu’à 6 boutons. Sur un widget moyen, les 4 premiers s’affichent ; sur un grand, les 6.</p>
+        <div id="widget-boutons-liste" style="display:flex; flex-direction:column; gap:5px;"></div>
+        <button id="widget-boutons-enregistrer" type="button" class="esp-bouton principal" style="align-self:flex-start;">Enregistrer les boutons</button>
+        <span id="widget-boutons-message" class="etat"></span>
+        <details style="margin-top:2px;"><summary class="etat" style="cursor:pointer;">Bouton Écoute : le raccourci iOS</summary>
+          <p class="etat" style="margin:6px 0; line-height:1.45;">iOS interdit à un widget d’ouvrir le micro tout seul. Le bouton lance le raccourci <b>JARVIS Écoute</b>, qui dicte la phrase et l’envoie à JARVIS sans ouvrir JARVIS.</p>
+          <p class="etat" style="margin:6px 0; line-height:1.45;">Dans Raccourcis : crée <b>JARVIS Écoute</b>, ajoute <b>Dicter du texte</b>, puis <b>Obtenir le contenu de l’URL</b> en POST JSON sur l’adresse de JARVIS + <code>/ask</code>, avec <code>texte</code> = texte dicté et <code>canal</code> = <code>telephone</code>, et l’en-tête <code>X-Token</code> = ta clé. Ajoute <b>Obtenir la valeur du dictionnaire</b> pour <code>reponse</code>, puis <b>Énoncer le texte</b>.</p>
+        </details>
+      </div>
       <p id="widget-message" class="etat" style="margin:0; line-height:1.45;"></p>
     </div>
   </div>
@@ -3412,9 +3423,49 @@ if (boutonWidget && voileWidget) {
   boutonWidget.addEventListener("click", () => {
     if (voileOutils) voileOutils.hidden = true;
     voileWidget.hidden = false;
+    chargerBoutonsWidget();
   });
   document.getElementById("fermer-widget").addEventListener("click", () => { voileWidget.hidden = true; });
   voileWidget.addEventListener("click", (e) => { if (e.target === voileWidget) voileWidget.hidden = true; });
+
+  let actionsWidget = [];
+  let boutonsWidget = [];
+
+  function dessinerBoutonsWidget() {
+    const liste = document.getElementById("widget-boutons-liste");
+    if (!liste) return;
+    const choisis = new Set(boutonsWidget);
+    liste.innerHTML = actionsWidget.map((a) => '<label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--texte);cursor:pointer;">'
+      + '<input type="checkbox" data-widget-bouton="' + a.id + '"' + (choisis.has(a.id) ? " checked" : "") + ' />'
+      + "<span>" + a.icone + " " + a.nom + "</span></label>").join("");
+    liste.querySelectorAll("input[data-widget-bouton]").forEach((cb) => {
+      cb.addEventListener("change", () => {
+        const coches = [...liste.querySelectorAll("input[data-widget-bouton]:checked")];
+        if (coches.length > 6) {
+          cb.checked = false;
+          document.getElementById("widget-boutons-message").textContent = "Six boutons maximum.";
+        } else {
+          document.getElementById("widget-boutons-message").textContent = coches.length + " bouton(s) sélectionné(s).";
+        }
+      });
+    });
+  }
+
+  async function chargerBoutonsWidget() {
+    const message = document.getElementById("widget-boutons-message");
+    if (!message) return;
+    try {
+      const r = await fetch("/widget-boutons", { cache: "no-store" });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(d.erreur || ("refus " + r.status));
+      actionsWidget = d.actions || [];
+      boutonsWidget = d.boutons || [];
+      dessinerBoutonsWidget();
+      message.textContent = "";
+    } catch (e) {
+      message.textContent = "Boutons indisponibles : " + String((e && e.message) || e);
+    }
+  }
 
   async function preparerWidget() {
     const message = document.getElementById("widget-message");
@@ -3440,6 +3491,26 @@ if (boutonWidget && voileWidget) {
   }
 
   document.getElementById("widget-generer").addEventListener("click", preparerWidget);
+  document.getElementById("widget-boutons-enregistrer").addEventListener("click", async () => {
+    const message = document.getElementById("widget-boutons-message");
+    const ids = [...document.querySelectorAll("input[data-widget-bouton]:checked")].map((x) => x.dataset.widgetBouton);
+    if (!ids.length) { message.textContent = "Choisis au moins un bouton."; return; }
+    message.textContent = "Enregistrement…";
+    try {
+      const r = await fetch("/widget-boutons", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ boutons: ids }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(d.erreur || ("refus " + r.status));
+      boutonsWidget = d.boutons || ids;
+      message.textContent = "Boutons enregistrés. Le widget les prendra au prochain rafraîchissement.";
+      toast("boutons du widget enregistrés");
+    } catch (e) {
+      message.textContent = "Enregistrement impossible : " + String((e && e.message) || e);
+    }
+  });
   document.getElementById("widget-copier").addEventListener("click", () => {
     if (scriptWidget) copier(scriptWidget);
     else toast("prépare d'abord le script");
@@ -5282,6 +5353,34 @@ document.getElementById("acces-form").addEventListener("submit", (e) => {
   envoyerAcces();
 });
 
+function appliquerLienProfond() {
+  const p = new URLSearchParams(location.search);
+  const modeLien = p.get("mode");
+  if (modeLien === "conversation" || modeLien === "fluide") {
+    changerMode("fluide", false);
+    setTimeout(() => { try { champ.focus(); } catch (e) { /* champ absent */ } }, 350);
+  } else if (modeLien === "revisions") {
+    changerMode("revisions", false);
+  }
+  if (p.get("vue") === "espace") {
+    const section = p.get("section") || "aujourdhui";
+    const action = p.get("action") || "";
+    const photo = p.get("photo") === "1";
+    let essais = 0;
+    const minuteur = setInterval(() => {
+      if (typeof window.ouvrirEspaceVue === "function") {
+        clearInterval(minuteur);
+        window.ouvrirEspaceVue(section, action, photo);
+      } else if (++essais > 30) {
+        clearInterval(minuteur);
+      }
+    }, 100);
+  }
+  if (p.toString()) {
+    try { history.replaceState(null, "", location.pathname); } catch (e) { /* historique indisponible */ }
+  }
+}
+
 let demarre = false;
 function demarrer() {
   if (demarre) return;
@@ -5291,6 +5390,7 @@ function demarrer() {
   historique();
   if (mode === "revisions") chargerRevision(matiereRev);
   majBadge();
+  appliquerLienProfond();
   setInterval(majBadge, 15000);
   if (enQuestion()) veiller(900);
 }
@@ -5321,7 +5421,7 @@ verifierAcces();
   } catch (e) { /* navigation privee */ }
 })();
 </script>
-<script src="espace.js?v=133"></script>
+<script src="espace.js?v=134"></script>
 <script>
 async function viderHistorique() {
   if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;

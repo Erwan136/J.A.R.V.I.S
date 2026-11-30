@@ -191,6 +191,53 @@ function consignePreferences(p) {
     + (pref.notes ? " Consignes libres de Monsieur : " + pref.notes : "");
 }
 
+const WIDGET_ACTIONS = [
+  { id: "ecoute", nom: "Écoute", icone: "🎙", url: "shortcuts://run-shortcut?name=JARVIS%20%C3%89coute" },
+  { id: "conversation", nom: "Conversation", icone: "💬", chemin: "/?mode=conversation" },
+  { id: "espace", nom: "Mon espace", icone: "▦", chemin: "/?vue=espace" },
+  { id: "tache", nom: "Nouvelle tâche", icone: "＋", chemin: "/?vue=espace&action=nouvelle-tache" },
+  { id: "photo", nom: "Photo école", icone: "📷", chemin: "/?vue=espace&action=nouvelle-tache&photo=1" },
+  { id: "agenda", nom: "Agenda", icone: "◷", chemin: "/?vue=espace&section=calendrier" },
+  { id: "revisions", nom: "Révisions", icone: "🎓", chemin: "/?mode=revisions" },
+];
+const WIDGET_BOUTONS_DEFAUT = ["ecoute", "conversation", "espace", "tache"];
+
+function widgetBoutonsNettoyer(v) {
+  const connus = new Set(WIDGET_ACTIONS.map((a) => a.id));
+  const vus = new Set();
+  const liste = [];
+  (Array.isArray(v) ? v : []).forEach((id) => {
+    if (!connus.has(id) || vus.has(id) || liste.length >= 6) return;
+    vus.add(id);
+    liste.push(id);
+  });
+  return liste.length ? liste : WIDGET_BOUTONS_DEFAUT.slice();
+}
+
+async function widgetBoutonsLire(env) {
+  if (!env || !env.DB) return WIDGET_BOUTONS_DEFAUT.slice();
+  try {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT)").run();
+    const r = await env.DB.prepare("SELECT valeur FROM reglages WHERE cle = 'widget_boutons'").first();
+    if (!r || !r.valeur) return WIDGET_BOUTONS_DEFAUT.slice();
+    return widgetBoutonsNettoyer(JSON.parse(r.valeur));
+  } catch (e) {
+    return WIDGET_BOUTONS_DEFAUT.slice();
+  }
+}
+
+function widgetBoutonsPublic(ids, base) {
+  const origine = String(base || "").replace(/\/$/, "");
+  return widgetBoutonsNettoyer(ids).map((id) => {
+    const a = WIDGET_ACTIONS.find((x) => x.id === id);
+    if (!a) return null;
+    return {
+      id: a.id, nom: a.nom, icone: a.icone,
+      url: a.url || (origine + a.chemin),
+    };
+  }).filter(Boolean);
+}
+
 const MATIERES_REV = ["maths", "histoire", "hggsp", "ses", "francais", "anglais", "espagnol", "physique", "svt", "perso"];
 
 function slugMatiere(s) {
@@ -207,7 +254,7 @@ const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
   "/fil", "/faits", "/souvenirs", "/diag", "/ecole", "/ecole-sync",
   "/tg-envoi", "/tg-chats", "/gemini-lien", "/espace", "/pouls", "/actions-pc",
-  "/agent-cle", "/memoire", "/dim", "/preferences", "/widget",
+  "/agent-cle", "/memoire", "/dim", "/preferences", "/widget", "/widget-boutons",
 ];
 
 function lireCookie(request, nom) {
@@ -3670,6 +3717,31 @@ export default {
       }
     }
 
+    if (url.pathname === "/widget-boutons") {
+      try {
+        if (request.method === "GET") {
+          const choisis = await widgetBoutonsLire(env);
+          return json({
+            ok: true,
+            actions: WIDGET_ACTIONS.map((a) => ({ id: a.id, nom: a.nom, icone: a.icone })),
+            boutons: choisis,
+          });
+        }
+        if (request.method === "POST") {
+          const o = await request.json().catch(() => ({}));
+          const choisis = widgetBoutonsNettoyer(o.boutons);
+          await env.DB.prepare("CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT)").run();
+          await env.DB.prepare(
+            "INSERT INTO reglages (cle, valeur) VALUES ('widget_boutons', ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur",
+          ).bind(JSON.stringify(choisis)).run();
+          return json({ ok: true, boutons: choisis });
+        }
+        return json({ erreur: "méthode inconnue" }, 405);
+      } catch (e) {
+        return json({ erreur: erreurDouce(e) }, 502);
+      }
+    }
+
     if (url.pathname === "/widget" && request.method === "GET") {
       // Vue compacte pour le widget iPhone (Scriptable). Lecture seule :
       // aucune tâche n'est modifiée ici, contrairement à l'action « etat ».
@@ -3719,6 +3791,7 @@ export default {
 
         const corps = {
           ok: true, version: 1, maj: now.toISOString(), today, date, heure,
+          boutons: widgetBoutonsPublic(await widgetBoutonsLire(env), url.origin),
           taches: {
             total: jour.length, faites: faites.length, restantes: restantes.length,
             retard: retard.length, projets: Number((projetsRes && projetsRes.n) || 0),

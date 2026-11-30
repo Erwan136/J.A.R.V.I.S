@@ -1104,6 +1104,48 @@
     return '<option value="">Aucun</option>' + projets().map((p) => '<option value="' + p.id + '"' + (Number(sel) === Number(p.id) ? " selected" : "") + ">" + e(p.titre) + "</option>").join("");
   }
 
+  function ouvrirPhotoDevoirs() {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.style.display = "none";
+    input.onchange = async () => {
+      const f = input.files && input.files[0];
+      input.remove();
+      if (!f) return;
+      if (!/^image\//.test(f.type)) { dire("Ce fichier n'est pas une image."); return; }
+      if (f.size > 7 * 1024 * 1024) { dire("Photo trop lourde (7 Mo maximum)."); return; }
+      dire("Je lis la photo et je prépare les tâches…", 90000);
+      try {
+        const dataUrl = await new Promise((resolve, reject) => {
+          const lecteur = new FileReader();
+          lecteur.onload = () => resolve(String(lecteur.result || ""));
+          lecteur.onerror = () => reject(new Error("photo illisible"));
+          lecteur.readAsDataURL(f);
+        });
+        const base64 = String(dataUrl).split(",")[1] || "";
+        const r = await fetch("/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            texte: "Voici une photo de devoirs, souvent issue d'EcoleDirecte. Lis-la et crée directement dans mon espace les tâches correspondant aux devoirs visibles, avec la date ou l'échéance indiquée. Utilise l'outil de création de tâche. Ne duplique pas un devoir déjà présent. Réponds en une phrase. Aujourd'hui : " + (S.data.today || aujourdhui()) + ".",
+            image: { mime: f.type || "image/jpeg", data: base64 },
+            canal: "telephone",
+          }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.erreur || ("refus " + r.status));
+        fermerModale();
+        dire("Photo lue. " + court(d.reponse || "Les devoirs ont été ajoutés à tes tâches.", 220), 12000);
+        await charger(true);
+      } catch (err) {
+        dire("Lecture impossible : " + String((err && err.message) || err), 7000);
+      }
+    };
+    document.body.appendChild(input);
+    input.click();
+  }
+
   function ouvrirTache(t, jourDefaut) {
     const existe = !!(t && t.id);
     const x = t || {
@@ -1120,6 +1162,7 @@
       + '<div class="esp-champ"><label>Priorité</label><select id="et-priorite"><option value="0"' + (!Number(x.priorite) ? " selected" : "") + '>Normale</option><option value="1"' + (Number(x.priorite) ? " selected" : "") + '>Importante</option></select></div></div>'
       + '<div class="esp-champ"><label>Rappel</label><input type="datetime-local" id="et-rappel" value="' + attr(valeurDateHeure(x.rappel)) + '" /></div>'
       + '<div class="esp-modale-pied"><button class="esp-bouton principal" type="submit">Enregistrer</button>'
+      + '<button class="esp-bouton" type="button" data-maction="photo-devoirs">📷 Photo école</button>'
       + (existe ? '<button class="esp-bouton danger" type="button" data-maction="suppr-tache" data-id="' + x.id + '">Supprimer</button>' : "")
       + '<button class="esp-bouton" type="button" data-fermer>Annuler</button></div></form>');
     const f = $("esp-form-tache");
@@ -1794,6 +1837,10 @@
         if (!b) return;
         const a = b.dataset.maction;
         const id = Number(b.dataset.id) || 0;
+        if (a === "photo-devoirs") {
+          ouvrirPhotoDevoirs();
+          return;
+        }
         if (a === "suppr-tache") {
           if (!window.confirm("Supprimer cette tâche ?")) return;
           try { await api("tache", { op: "suppr", id }); fermerModale(); dire("Tâche supprimée."); await charger(true); }
@@ -1887,4 +1934,21 @@
   brancher();
   demarrerRappels();
   window.ouvrirEspace = ouvrir;
+  window.ouvrirEspaceVue = function (section, action, photo) {
+    ouvrir();
+    if (["aujourdhui", "calendrier", "taches", "projets", "dossiers", "objectifs", "reglages"].includes(section)) {
+      S.vue = section;
+      S.vuePrecedente = "aujourdhui";
+      S.haut = true;
+      if (section === "calendrier") chargerAgenda();
+      rendre();
+    }
+    if (action === "nouvelle-tache") {
+      setTimeout(() => ouvrirTache(null, S.data.today || aujourdhui()), 280);
+      if (photo) setTimeout(() => {
+        const b = document.querySelector('[data-maction="photo-devoirs"]');
+        if (b) b.scrollIntoView({ block: "center" });
+      }, 600);
+    }
+  };
 })();

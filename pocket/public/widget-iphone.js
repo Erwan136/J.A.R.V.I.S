@@ -60,6 +60,30 @@ function entete(w, d) {
   ajouterTexte(s, d.heure || "", 9, DOUX, false, 1);
 }
 
+function bouton(parent, b) {
+  const s = parent.addStack();
+  s.layoutHorizontally();
+  s.centerAlignContent();
+  s.setPadding(4, 6, 4, 6);
+  s.backgroundColor = CARTE;
+  s.cornerRadius = 6;
+  if (b.url) s.url = b.url;
+  ajouterTexte(s, (b.icone ? b.icone + " " : "") + b.nom, 7.5, TEXTE, true, 1);
+  return s;
+}
+
+function rangeeBoutons(parent, d, max) {
+  const liste = (d.boutons || []).slice(0, max || 4);
+  if (!liste.length) return;
+  const row = parent.addStack();
+  row.layoutHorizontally();
+  row.spacing = 3;
+  for (let i = 0; i < liste.length; i++) {
+    bouton(row, liste[i]);
+    if (i < liste.length - 1) row.addSpacer(2);
+  }
+}
+
 function separateur(w) {
   w.addSpacer(5);
   const trait = w.addStack();
@@ -93,6 +117,8 @@ function petit(w, d) {
 function moyen(w, d) {
   const t = d.taches || {};
   const p = t.priorite;
+  w.addSpacer(5);
+  rangeeBoutons(w, d, 4);
   w.addSpacer(7);
   const cols = w.addStack();
   cols.layoutHorizontally();
@@ -106,12 +132,12 @@ function moyen(w, d) {
   const gros = gauche.addStack();
   gros.layoutHorizontally();
   gros.centerAlignContent();
-  ajouterTexte(gros, nombre(t.restantes), 30, OR, true, 1);
-  ajouterTexte(gros, " restantes", 10, DOUX, false, 1);
-  ajouterTexte(gauche, nombre(t.faites) + "/" + nombre(t.total) + " faites", 9, DOUX, false, 1);
-  gauche.addSpacer(7);
+  ajouterTexte(gros, nombre(t.restantes), 24, OR, true, 1);
+  ajouterTexte(gros, " restantes", 9, DOUX, false, 1);
+  ajouterTexte(gauche, nombre(t.faites) + "/" + nombre(t.total) + " faites", 8, DOUX, false, 1);
+  gauche.addSpacer(4);
   ajouterTexte(gauche, "PRIORITÉ", 8, DOUX, true, 1);
-  ajouterTexte(gauche, p ? p.titre : "Rien de prévu", 11, p ? TEXTE : DOUX, true, 3);
+  ajouterTexte(gauche, p ? p.titre : "Rien de prévu", 10, p ? TEXTE : DOUX, true, 2);
   if (p && p.projet) ajouterTexte(gauche, p.projet, 9, OR, false, 1);
 
   const droite = cols.addStack();
@@ -121,11 +147,11 @@ function moyen(w, d) {
   ajouterTexte(droite, "PROCHAIN", 8, DOUX, true, 1);
   const e = d.prochain;
   ajouterTexte(droite, e ? moment(e) : "—", 11, OR, true, 1);
-  ajouterTexte(droite, e ? e.titre : "Aucun événement", 10, e ? TEXTE : DOUX, false, 3);
-  droite.addSpacer(7);
+  ajouterTexte(droite, e ? e.titre : "Aucun événement", 9, e ? TEXTE : DOUX, false, 2);
+  droite.addSpacer(4);
   ajouterTexte(droite, "ALERTES", 8, DOUX, true, 1);
   const a = (d.alertes || [])[0];
-  ajouterTexte(droite, a || "Rien à signaler", 9, a ? TEXTE : DOUX, false, 3);
+  ajouterTexte(droite, a || "Rien à signaler", 8, a ? TEXTE : DOUX, false, 2);
 
   w.addSpacer();
   const bas = w.addStack();
@@ -142,9 +168,20 @@ function moyen(w, d) {
 function grand(w, d) {
   const t = d.taches || {};
   const p = t.priorite;
-  w.addSpacer(6);
+  const listeBoutons = (d.boutons || []).slice(0, 6);
+  w.addSpacer(5);
+  for (let i = 0; i < listeBoutons.length; i += 3) {
+    const row = w.addStack();
+    row.layoutHorizontally();
+    row.spacing = 3;
+    listeBoutons.slice(i, i + 3).forEach((b, j) => {
+      bouton(row, b);
+      if (j < 2) row.addSpacer(2);
+    });
+    w.addSpacer(4);
+  }
   ajouterTexte(w, d.date || "", 9, DOUX, false, 1);
-  w.addSpacer(8);
+  w.addSpacer(7);
 
   const stats = w.addStack();
   stats.layoutHorizontally();
@@ -234,7 +271,7 @@ try {
   const w = new ListWidget();
   w.backgroundColor = FOND;
   w.setPadding(14, 14, 14, 14);
-  w.url = BASE;
+  w.url = (d.boutons && d.boutons[0] && d.boutons[0].url) || BASE;
   entete(w, d);
 
   const famille = config.widgetFamily || "medium";
