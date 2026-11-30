@@ -18,6 +18,7 @@ export const CONSIGNE_ESPACE = " Tu disposes aussi de son ESPACE personnel (tach
   + " quand il demande de noter, ranger, planifier ou retenir une chose a faire, utilise les outils espace_*"
   + " et execute directement, sans demander confirmation."
   + " Tu peux aussi AGIR SUR SON PC WINDOWS avec l'outil action_pc : ouvrir un site, ouvrir un dossier,"
+  + " ouvrir une application autorisee (navigateur, bureautique, Spotify, Discord, calculatrice, explorateur),"
   + " faire une capture d'ecran, verrouiller, eteindre. Tu ne l'executes pas toi-meme : tu appelles action_pc,"
   + " l'action apparait dans son espace ; il la confirme si elle est sensible, sinon le petit agent local"
   + " (agent_pc.py) l'execute a son prochain passage."
@@ -98,8 +99,8 @@ export const ESPACE_OUTILS = [
     parameters: {
       type: "OBJECT",
       properties: {
-        action: { type: "STRING", enum: ["ouvrir_url", "ouvrir_dossier", "capture_ecran", "verrouiller", "eteindre", "annuler_extinction"] },
-        cible: { type: "STRING", description: "URL complete pour ouvrir_url, chemin pour ouvrir_dossier, sinon vide" },
+        action: { type: "STRING", enum: ["ouvrir_url", "ouvrir_dossier", "ouvrir_app", "capture_ecran", "verrouiller", "eteindre", "annuler_extinction"] },
+        cible: { type: "STRING", description: "URL pour ouvrir_url, chemin pour ouvrir_dossier, nom court pour ouvrir_app (chrome, edge, firefox, word, excel, powerpoint, notepad, calculatrice, explorateur, parametres, spotify, discord, vscode, photos), sinon vide" },
       },
       required: ["action"],
     },
@@ -901,6 +902,17 @@ const SITES_CONNUS = {
   pronote: "https://www.index-education.com/fr/logiciel-gestion-vie-scolaire.php",
 };
 
+// Applications locales autorisees. La liste est fermee : le serveur ne transmet
+// jamais une commande libre a l'agent PC, seulement un de ces noms courts.
+const APPS_PC = {
+  chrome: "chrome", edge: "edge", firefox: "firefox",
+  word: "word", excel: "excel", powerpoint: "powerpoint",
+  notepad: "notepad", blocnotes: "notepad", bloc: "notepad",
+  calculatrice: "calculatrice", explorateur: "explorateur",
+  parametres: "parametres", spotify: "spotify", discord: "discord",
+  vscode: "vscode", photos: "photos",
+};
+
 /* Forme comparable : sans accents, sans espaces ni ponctuation.
    « École Directe », « ecole direct », « ECOLE-DIRECTE » et « ecoledirecte »
    donnent tous la meme chose. */
@@ -931,6 +943,14 @@ export function commandeDirecte(entree) {
     if (sans === avant) break;
   }
 
+  // Applications locales : « ouvre l'application chrome » ne doit pas etre
+  // confondu avec un site inconnu. L'agent PC a sa propre liste blanche.
+  const mA = /^(?:ouvre|ouvrir|lance|demarre|démarre)\s+(?:l['’]?|la\s+)?(?:application|app|logiciel)\s+(.+)$/i.exec(sans);
+  if (mA) {
+    const slug = compacter(mA[1]);
+    if (APPS_PC[slug]) return { outil: "action_pc", args: { action: "ouvrir_app", cible: APPS_PC[slug] } };
+  }
+
   // « ouvre X » : c'est la page qui s'en charge, sans agent ni fichier.
   const m = /^(?:ouvre|ouvrir|lance|va sur|acc[eè]de [aà]|go to)\s+(.+)$/i.exec(sans);
   if (m) {
@@ -941,6 +961,7 @@ export function commandeDirecte(entree) {
     const cible = demande
       .replace(/^(?:le site\s+(?:de\s+|d')?|la page\s+(?:de\s+|d')?|le site web\s+(?:de\s+|d')?)/i, "")
       .trim();
+    if (APPS_PC[compacter(cible)]) return { outil: "action_pc", args: { action: "ouvrir_app", cible: APPS_PC[compacter(cible)] } };
     if (/^https?:\/\/[^\s]+$/i.test(cible)) return { outil: "ouvrir", args: { url: cible } };
     if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(\/[^\s]*)?$/i.test(cible)) return { outil: "ouvrir", args: { url: "https://" + cible } };
     const connu = siteConnu(cible);
@@ -981,7 +1002,7 @@ export function intentionLocale(entree) {
     .replace(/^(?:jarvis|buffy)\s+/, "")
     .replace(/\s+(?:jarvis|buffy)$/, "");
   if (/^(?:ca va|comment ca va|comment vas tu|comment allez vous|tu vas bien|vous allez bien|la forme)$/.test(nu)) return "etat";
-  if (/^(?:tu es la|es tu la|tu m entends|tu me recois|t es la|tu es present)$/.test(nu)) return "presence";
+  if (/^(?:tu es la|es tu la|tu m entends|tu me recois|t es la|tu es present)(?: javis| jarvis| buffy)?$/.test(nu)) return "presence";
   if (/^(?:merci|merci beaucoup|merci bien|nickel merci|super merci|impeccable merci|merci a toi)$/.test(nu)) return "merci";
   if (/^(?:qui es tu|tu es qui|tu es qui toi|presente toi|comment tu t appelles|comment t appelles tu|c est quoi ton nom|ton nom)$/.test(nu)) return "identite";
   if (/^(?:que peux tu faire|qu est ce que tu peux faire|tu peux faire quoi|tes capacites|quelles sont tes capacites|mode d emploi)$/.test(nu)) return "capacites";
@@ -1018,8 +1039,8 @@ export function reponseLocale(intention, date) {
     "Tout est en ordre de mon côté, Monsieur. Je vous écoute.",
   ]);
   if (intention === "presence") return varier([
-    "Oui, Monsieur, je suis là.",
-    "Je vous entends, Monsieur.",
+    "Cinq sur cinq, Monsieur.",
+    "Oui, Monsieur, je vous entends.",
     "Présent, Monsieur. Je vous écoute.",
   ]);
   if (intention === "merci") return varier([
@@ -1052,6 +1073,7 @@ export function reponseLocale(intention, date) {
 const PC_ACTIONS = {
   ouvrir_url: { danger: false },
   ouvrir_dossier: { danger: false },
+  ouvrir_app: { danger: false },
   capture_ecran: { danger: false },
   verrouiller: { danger: true },
   eteindre: { danger: true },
@@ -1062,6 +1084,11 @@ function pcValider(action, cible) {
   const a = texte(action, 40);
   if (!PC_ACTIONS[a]) throw new Error("action PC inconnue : " + a);
   const c = texte(cible, 500);
+  if (a === "ouvrir_app") {
+    const slug = compacter(c);
+    if (!APPS_PC[slug]) throw new Error("application non autorisée : " + c);
+    return { action: a, cible: APPS_PC[slug], danger: false };
+  }
   if (a === "ouvrir_url") {
     if (!/^https?:\/\/[^\s]+$/i.test(c)) throw new Error("URL http(s) attendue");
   }

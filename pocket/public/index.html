@@ -2,15 +2,16 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
 <meta name="theme-color" content="#04070d" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <meta name="apple-mobile-web-app-title" content="JARVIS" />
 <meta name="mobile-web-app-capable" content="yes" />
 <title>J.A.R.V.I.S.</title>
-<link rel="apple-touch-icon" sizes="180x180" href="icons/icone-180.png" />
-<link rel="icon" type="image/png" href="icons/favicon-64.png" />
+<link rel="apple-touch-icon" sizes="180x180" href="icons/logo-jarvis-180.png" />
+<link rel="icon" type="image/png" sizes="192x192" href="icons/logo-jarvis-192.png" />
+<link rel="icon" type="image/png" sizes="64x64" href="icons/logo-jarvis-64.png" />
 <link rel="manifest" href="manifest.webmanifest" />
 <style>
   :root {
@@ -27,7 +28,8 @@
     --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { height: 100%; }
+  html, body { height: 100%; width: 100%; max-width: 100%; }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   body {
     margin: 0; background: var(--bg); color: var(--txt);
     font-family: var(--mono); letter-spacing: 0.02em; overflow: hidden;
@@ -36,13 +38,16 @@
       radial-gradient(ellipse 60% 40% at 50% 110%, rgba(255, 179, 71, 0.07), transparent 70%),
       repeating-linear-gradient(0deg, rgba(95, 230, 255, 0.035) 0 1px, transparent 1px 46px),
       repeating-linear-gradient(90deg, rgba(95, 230, 255, 0.035) 0 1px, transparent 1px 46px);
-    display: flex; flex-direction: column; height: 100dvh;
+    display: flex; flex-direction: column;
+    /* hauteur suivie par visualViewport : la barre d'adresse et le clavier
+       iOS ne peuvent plus couper le bas de l'ecran */
+    height: var(--hauteur-app, 100dvh);
   }
   [hidden] { display: none !important; }
 
   header {
     display: flex; align-items: center; justify-content: space-between;
-    padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+    padding: calc(10px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 10px calc(16px + env(safe-area-inset-left));
     border-bottom: 1px solid var(--line);
     background: linear-gradient(180deg, rgba(95, 230, 255, 0.06), transparent);
     position: relative;
@@ -73,6 +78,16 @@
     font-size: 9px; font-weight: 600; min-width: 14px; height: 14px; border-radius: 7px; padding: 0 3px;
     display: grid; place-items: center; letter-spacing: 0;
   }
+  body.dispo-compact #statut, body.dispo-compact .barre-mode { display: none; }
+  body.dispo-focus > header { display: none; }
+  #disposition-flottant {
+    display: none; position: fixed; z-index: 80;
+    top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right));
+    width: 34px; height: 34px; border-radius: 40%; border: 1px solid var(--line);
+    background: rgba(6, 12, 20, 0.9); color: var(--cy); font-size: 16px;
+  }
+  body.dispo-focus #disposition-flottant { display: grid; place-items: center; }
+  .dispo-aide { margin: 0 0 4px; font-size: 11px; line-height: 1.55; color: var(--muted); letter-spacing: 0.04em; }
 
   .reacteur { display: none; }
   .reacteur .anneau { position: absolute; border-radius: 50%; border: 1px solid rgba(95, 230, 255, 0.22); }
@@ -116,6 +131,55 @@
   }
   .mode.actif { color: var(--cy); border-color: rgba(95, 230, 255, 0.55); background: rgba(95, 230, 255, 0.1); box-shadow: inset 0 0 18px rgba(95, 230, 255, 0.12); }
   .mode[data-mode="fluide"].actif { color: var(--gold); border-color: rgba(255, 179, 71, 0.55); background: rgba(255, 179, 71, 0.1); box-shadow: inset 0 0 18px rgba(255, 179, 71, 0.12); }
+  .mode-pilote { color: var(--gold); border-color: rgba(255, 179, 71, 0.3); }
+  .mode-pilote.actif { color: #071019; border-color: var(--gold); background: var(--gold); box-shadow: 0 0 18px rgba(255, 179, 71, 0.28); }
+  .pilote-panneau { width: min(780px, 96vw); }
+  .pilote-corps { overflow-y: auto; padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 14px; }
+  .pilote-commande { display: flex; gap: 8px; }
+  .pilote-commande input, .pilote-ligne input {
+    flex: 1 1 auto; min-width: 0; padding: 11px 12px; border: 1px solid rgba(95, 230, 255, 0.22);
+    border-radius: 8px; background: #0a121d; color: var(--txt); font: inherit; font-size: 13px;
+  }
+  .pilote-commande input::placeholder, .pilote-ligne input::placeholder { color: var(--muted); }
+  .pilote-commande button, .pilote-ligne button {
+    height: 40px; min-width: 40px; padding: 0 13px; border-radius: 8px; border: 1px solid rgba(255, 179, 71, 0.45);
+    background: rgba(255, 179, 71, 0.1); color: var(--gold); font: 600 10px var(--mono); letter-spacing: .08em; cursor: pointer;
+  }
+  .pilote-grille { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .pilote-action {
+    min-height: 92px; padding: 12px; text-align: left; border: 1px solid rgba(95, 230, 255, 0.14);
+    border-radius: 9px; background: rgba(9, 16, 26, 0.9); color: var(--txt); font-family: var(--sans); cursor: pointer;
+    display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  }
+  .pilote-action:hover { border-color: rgba(95, 230, 255, 0.42); background: rgba(12, 24, 38, 0.95); }
+  .pilote-action span { font-size: 20px; line-height: 1; }
+  .pilote-action b { font-size: 12px; color: var(--cy); font-weight: 600; }
+  .pilote-action small { font-size: 10px; line-height: 1.35; color: var(--muted); }
+  .pilote-section { display: flex; flex-direction: column; gap: 7px; }
+  .pilote-section h3 { margin: 0; font: 600 9px var(--mono); letter-spacing: .18em; color: var(--gold); text-transform: uppercase; }
+  .pilote-puces { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pilote-puces button {
+    padding: 7px 10px; border: 1px solid var(--line); border-radius: 999px; background: rgba(6, 12, 20, 0.8);
+    color: var(--txt); font: 11px var(--sans); cursor: pointer;
+  }
+  .pilote-puces button:hover { border-color: rgba(95, 230, 255, 0.42); color: var(--cy); }
+  .pilote-aide { margin: 0; font-size: 10px; line-height: 1.45; color: var(--muted); }
+  .pilote-ligne { display: flex; gap: 8px; }
+  .pilote-sortie { margin: 0 16px 16px; padding: 12px; border: 1px solid rgba(95, 230, 255, 0.18); border-radius: 8px;
+    background: rgba(9, 16, 26, 0.92); color: var(--txt); font: 12px/1.55 var(--sans); white-space: pre-wrap; max-height: 30dvh; overflow-y: auto; }
+  .pilote-pc { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); }
+  .pilote-pc-ligne { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pilote-pc-ligne b { color: var(--txt); font-weight: 500; }
+  .pilote-pc-ligne .ok { color: #86e0b6; }
+  .pilote-pc-ligne .ko { color: #e0a45a; }
+  @media (max-width: 620px) {
+    .barre-mode { gap: 5px; padding: 0 8px 8px; }
+    .mode { font-size: 8px; letter-spacing: .08em; }
+    .pilote-grille { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .pilote-action { min-height: 82px; padding: 10px; }
+    .pilote-action b { font-size: 11px; }
+    .pilote-panneau { width: 100%; max-height: 92dvh; }
+  }
   .voix-question {
     flex: 0 0 auto; height: 46px; min-width: 46px; padding: 0 8px; font-size: 9px; letter-spacing: 0.06em;
     border: 1px solid rgba(95, 230, 255, 0.45); background: rgba(95, 230, 255, 0.1);
@@ -209,7 +273,7 @@
   .vignette { margin-top: 8px; max-width: 240px; border-radius: 8px; overflow: hidden; border: 1px solid rgba(255, 179, 71, 0.3); }
   .vignette img { display: block; width: 100%; height: auto; }
 
-  form { flex: 0 0 auto; display: flex; gap: 8px; align-items: center; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: linear-gradient(0deg, rgba(95, 230, 255, 0.05), transparent); }
+  form { flex: 0 0 auto; display: flex; gap: 8px; align-items: center; padding: 10px calc(12px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); border-top: 1px solid var(--line); background: linear-gradient(0deg, rgba(95, 230, 255, 0.05), transparent); }
   .champ { flex: 1 1 auto; display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 3px; background: rgba(6, 12, 20, 0.9); padding: 0 10px; }
   .champ span { color: var(--cy-dim); font-size: 13px; }
   input[type="text"], input[type="search"] { flex: 1 1 auto; background: none; border: 0; outline: none; color: var(--txt); font-family: var(--mono); font-size: 16px; padding: 13px 0; letter-spacing: 0.02em; width: 100%; }
@@ -231,6 +295,7 @@
 
   /* ---------- bibliothèque ---------- */
   .voile { position: fixed; inset: 0; background: rgba(2, 5, 10, 0.82); backdrop-filter: blur(4px); z-index: 40; display: flex; flex-direction: column; }
+  .voile[hidden] { display: none !important; }
   .panneau { margin: auto; width: min(680px, 96vw); max-height: 88dvh; display: flex; flex-direction: column; background: #070d16; border: 1px solid rgba(95, 230, 255, 0.22); border-radius: 12px; overflow: hidden; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6); }
   .panneau-tete { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
   .panneau-tete b { font-size: 10px; letter-spacing: 0.24em; color: var(--cy); font-weight: 500; text-transform: uppercase; }
@@ -260,6 +325,20 @@
   .prop-suivi.ok { color: #86e0b6; }
   .prop-suivi.ko { color: #e0a45a; }
   .prop-suivi a { color: var(--cy); text-decoration: underline; }
+  .pref-ligne { display: flex; flex-direction: column; gap: 6px; }
+  .pref-ligne > span { font-size: 9.5px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
+  .pref-ligne select, .pref-ligne textarea {
+    width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 8px;
+    border: 1px solid rgba(95, 230, 255, 0.22); background: #0a121d; color: var(--txt);
+    font: inherit; font-size: 13px;
+  }
+  .pref-ligne select:focus, .pref-ligne textarea:focus { outline: none; border-color: var(--cy); box-shadow: 0 0 0 2px rgba(95, 230, 255, 0.12); }
+  .pref-ligne textarea { min-height: 92px; resize: vertical; line-height: 1.5; }
+  .pref-section { font-size: 9.5px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--gold); margin-top: 4px; }
+  .pref-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+  .pref-actions button { height: 38px; padding: 0 16px; border-radius: 8px; border: 1px solid rgba(95, 230, 255, 0.28); background: rgba(95, 230, 255, 0.08); color: var(--txt); font: inherit; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; }
+  .pref-actions button.principal { background: var(--cy); color: #041018; border-color: var(--cy); font-weight: 700; }
+  .pref-etat { font-size: 10px; color: var(--muted); }
   .prop pre {
     white-space: pre-wrap; word-break: break-word; font-family: var(--mono); font-size: 11.5px; line-height: 1.5;
     color: #cfe6f2; background: rgba(3, 8, 14, 0.85); border: 1px solid rgba(95, 230, 255, 0.12);
@@ -284,11 +363,11 @@
   .pied-reponse details { font-size: 11px; color: var(--muted); }
   .pied-reponse summary { cursor: pointer; letter-spacing: 0.06em; }
   .pied-reponse ul { margin: 6px 0 0; padding-left: 16px; display: flex; flex-direction: column; gap: 3px; }
-  .outil { display: block; width: 100%; text-align: left; border: 1px solid rgba(255, 179, 71, 0.22); border-radius: 10px;
-    background: rgba(24, 18, 8, 0.55); color: var(--texte); padding: 12px 14px; cursor: pointer; font-family: var(--sans); }
+  .outil { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; width: 100%; min-height: 46px; text-align: left; border: 1px solid rgba(255, 179, 71, 0.22); border-radius: 10px;
+    background: rgba(24, 18, 8, 0.55); color: var(--texte); padding: 8px 14px; cursor: pointer; font-family: var(--sans); }
   .outil:hover { border-color: rgba(255, 179, 71, 0.5); }
-  .outil b { display: block; font-size: 13.5px; color: var(--gold); font-weight: 600; }
-  .outil span { display: block; margin-top: 3px; font-size: 11px; color: var(--muted); }
+  .outil b { display: block; width: 100%; text-align: left; font-size: 13.5px; color: var(--gold); font-weight: 600; }
+  .outil span { display: block; width: 100%; text-align: left; margin-top: 3px; font-size: 11px; color: var(--muted); }
   .prop-vide { text-align: center; color: var(--muted); font-size: 11px; letter-spacing: 0.14em; padding: 26px 0; text-transform: uppercase; }
 
   .acces { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; background: rgba(2, 5, 10, 0.97); backdrop-filter: blur(6px); padding: 24px; }
@@ -497,10 +576,85 @@
 .prop .etapes .etape.faite{color:#86e0b6;border-color:#2c5044;background:#12241d}
 .prop .etat.lent{color:#e0a45a}
 .pied-copie{border:0;background:transparent;color:inherit;opacity:.6;font:inherit;font-size:11px;cursor:pointer;padding:0 8px 0 0;text-decoration:underline}
+
+  /* ---------- robustesse : texte long et petits écrans ---------- */
+  .bulle, .md, .carte, .prop, .sauve, .sauve-q, .demande-etat,
+  .panneau-tete b, .acces h1, .acces p, .outil b, .outil span,
+  .prop .prop-demande, .prop pre, .prop b, .gtete b, .gitem b,
+  .gcorps .md, .pied-reponse details, .pied-reponse ul, .md a, .md code {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .ligne, .carte, .bulle, .md, .prop, .sauve, .panneau, .panneau-liste,
+  .panneau-tete, .panneau-barre, .demande-agent, .carte-tete, .actes,
+  .sauve-actes, .gbarre, .gsujetbar, .gdetailbar, .gcoller, .gitem, .gtxt,
+  .gcorps, .gliste, .acces .boite, .acces form { min-width: 0; }
+  .ligne, .bulle, .carte { max-width: 100%; }
+  .carte-tete, .actes, .sauve-actes, .prop .actes, .gbarre, .gdetailbar { flex-wrap: wrap; }
+  .carte-tete > * { min-width: 0; }
+  .panneau-liste { overflow-x: hidden; }
+  .acces { overflow-y: auto; }
+  .acces .boite { max-height: calc(100dvh - 24px); overflow-y: auto; }
+  /* le formulaire de connexion est vertical : le libellé long ne peut plus sortir */
+  .acces form { flex-direction: column; align-items: stretch; gap: 10px; padding: 0; border: 0; background: none; }
+  .acces button { margin-top: 0; }
+  .gbarre input { flex: 1 1 170px; }
+
+  @media (max-width: 720px) {
+    header { flex-wrap: wrap; row-gap: 7px; padding: calc(8px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 8px calc(12px + env(safe-area-inset-left)); }
+    .marque { flex: 1 1 auto; min-width: 0; font-size: 13px; letter-spacing: .22em; }
+    .marque small { font-size: 8px; letter-spacing: .12em; }
+    .hud-droite { flex: 1 1 100%; flex-wrap: nowrap; justify-content: flex-start; gap: 6px; max-width: 100%; font-size: 9px; letter-spacing: .08em; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+    .hud-droite::-webkit-scrollbar { display: none; }
+    .hud-droite .etat-pastille { margin-left: 0; white-space: nowrap; }
+    .hud-droite #horloge { display: none; }
+    .hud-bouton { flex: 0 0 auto; height: 27px; min-width: 27px; padding: 0 6px; font-size: 12px; }
+    #veille-bouton { width: auto; min-width: 27px; max-width: 82px; padding: 0 5px; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .barre-mode { gap: 6px; padding: 0 10px 7px; }
+    .mode { font-size: 8.5px; letter-spacing: .1em; height: 32px; }
+    .fil { padding: 6px 10px 14px; gap: 10px; }
+    .bulle { font-size: 15px; padding: 10px 12px; }
+    .fil.doc { padding: 10px 10px 22px; }
+    .carte { padding: 14px 12px 12px; border-radius: 10px; }
+    .md { font-size: 15px; }
+    .md h1 { font-size: 19px; }
+    .md h2 { font-size: 17px; }
+    .md h3 { font-size: 15px; }
+    .md pre { padding: 10px; }
+    form { gap: 6px; padding: 8px calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left)); }
+    .champ { padding: 0 8px; }
+    button { height: 42px; min-width: 42px; }
+    .voix-question { height: 42px; min-width: 42px; font-size: 8px; padding: 0 5px; }
+    .apercu { padding: 6px 10px 0; }
+    .panneau { width: 100%; max-height: 92dvh; border-radius: 10px; }
+    .panneau-tete { padding: 11px 12px; }
+    .panneau-barre, .demande-agent { padding: 8px 10px; }
+    .demande-etat { padding: 0 10px 8px; }
+    .panneau-liste { padding: 10px 10px 16px; }
+    .acces { padding: 12px; }
+    .acces .boite { padding: 20px 16px; width: 100%; }
+    .acces h1 { font-size: 11px; letter-spacing: .2em; }
+    .acces button { font-size: 11px; letter-spacing: .12em; }
+    .gbarre { padding: 8px 10px; gap: 6px; }
+    .gbarre button { height: 34px; min-width: 34px; }
+    .gtete { padding-left: 10px; padding-right: 10px; }
+    .gcorps { padding: 10px 12px 24px; }
+    .gcoller { padding: 10px 10px 16px; }
+    .gsujetbar { padding: 0 10px 8px; }
+    .gdetailbar { gap: 6px; }
+  }
+  @media (max-width: 380px) {
+    .hud-droite { gap: 4px; }
+    .hud-bouton { height: 25px; min-width: 25px; font-size: 11px; }
+    .mode { font-size: 8px; letter-spacing: .05em; }
+    #voix-question { font-size: 7px; }
+    .md { font-size: 14.5px; }
+  }
 </style>
-<link rel="stylesheet" href="espace.css?v=44.0" />
+<link rel="stylesheet" href="espace.css?v=123" />
 </head>
 <body>
+<button id="disposition-flottant" type="button" title="mise en page de l'accueil">☷</button>
 <div class="acces" id="acces" hidden>
   <div class="boite">
     <h1 id="acces-titre">ACCÈS RESTREINT</h1>
@@ -514,7 +668,7 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v42 &middot; interface mobile</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v132 &middot; interface mobile</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="veille-bouton" type="button" title="écoute de « hey jarvis » coupée">👂</button>
     <button class="hud-bouton" id="matiere-bouton" type="button" title="choisir la matière" hidden>Cours</button>
@@ -523,9 +677,10 @@
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
     <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="demander une modification de JARVIS">✎<i id="nb-props" hidden></i></button>
-    <button class="hud-bouton" id="questionnaire-bouton" type="button" title="lancer le questionnaire de configuration et nouveautés">📋</button>
+    <button class="hud-bouton" id="questionnaire-bouton" type="button" title="questionnaire de configuration">📋</button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <button class="hud-bouton" id="espace-reset-bouton" type="button" title="réaménager mon espace de zéro">🧹</button>
+    <button class="hud-bouton" id="disposition-bouton" type="button" title="changer la mise en page de l'accueil">☷</button>
     <button class="hud-bouton" id="ouvrir-biblio" type="button" title="réponses enregistrées">◫</button>
     <button class="hud-bouton" id="export-conv" type="button" title="télécharger la conversation en fichier">⤓</button>
     <button class="hud-bouton" id="relire" type="button" title="relire la dernière réponse">🔊</button>
@@ -589,11 +744,94 @@
   <button class="mode" data-mode="questions">QUESTIONS</button>
   <button class="mode" data-mode="fluide">CONVERSATION</button>
   <button class="mode" data-mode="revisions">RÉVISIONS</button>
+  <button class="mode mode-pilote" id="pilote-bouton" type="button" aria-haspopup="dialog" title="pilote : actions, applications, sites, écran">PILOTE</button>
 </div>
 
 <main class="fil" id="fil">
   <div class="vide" id="vide"><b>Aucun échange</b>parle ou écris</div>
 </main>
+
+<div class="voile" id="pilote" hidden>
+  <div class="panneau pilote-panneau" role="dialog" aria-modal="true" aria-labelledby="pilote-titre">
+    <div class="panneau-tete">
+      <b id="pilote-titre">Pilote JARVIS</b>
+      <button id="fermer-pilote" type="button" title="fermer">✕</button>
+    </div>
+    <div class="pilote-corps">
+      <form class="pilote-commande" id="pilote-commande">
+        <input id="pilote-demande" type="text" autocomplete="off" placeholder="Demande à JARVIS…" />
+        <button type="submit" title="envoyer">➤</button>
+      </form>
+      <div class="pilote-grille">
+        <button class="pilote-action" type="button" data-pilote="ecran"><span>🖥</span><b>Voir mon écran</b><small>partage un écran, je l'analyse</small></button>
+        <button class="pilote-action" type="button" data-pilote="brief"><span>☀</span><b>Brief du jour</b><small>école, tâches, priorités</small></button>
+        <button class="pilote-action" type="button" data-pilote="jour"><span>📅</span><b>Ma journée</b><small>brief et tâches à faire</small></button>
+        <button class="pilote-action" type="button" data-pilote="verrou"><span>🔒</span><b>Verrouiller le PC</b><small>action immédiate</small></button>
+      </div>
+      <div class="pilote-section">
+        <h3>Ma vie</h3>
+        <div class="pilote-puces">
+          <button type="button" data-demande="Montre-moi mes mails non lus et résume-les en trois points.">Mails non lus</button>
+          <button type="button" data-demande="Qu'est-ce que j'ai dans mon agenda aujourd'hui et demain ?">Agenda</button>
+          <button type="button" data-demande="Résume ma journée : agenda, tâches et priorités.">Résumé du jour</button>
+          <button type="button" data-demande="Montre-moi mes fichiers récents dans Drive.">Drive récent</button>
+          <button type="button" data-demande="Fais-moi la revue du soir : ce qui est fait, ce qui reste, et les priorités de demain.">Revue du soir</button>
+          <button type="button" data-pilote="espace">Mon espace</button>
+          <button type="button" data-pilote="cockpit">Cockpit</button>
+        </div>
+      </div>
+      <div class="pilote-section">
+        <h3>Applications</h3>
+        <div class="pilote-puces">
+          <button type="button" data-app="chrome">Chrome</button>
+          <button type="button" data-app="edge">Edge</button>
+          <button type="button" data-app="word">Word</button>
+          <button type="button" data-app="excel">Excel</button>
+          <button type="button" data-app="spotify">Spotify</button>
+          <button type="button" data-app="discord">Discord</button>
+          <button type="button" data-app="calculatrice">Calculatrice</button>
+          <button type="button" data-app="notepad">Bloc-notes</button>
+          <button type="button" data-app="explorateur">Explorateur</button>
+          <button type="button" data-app="parametres">Paramètres</button>
+        </div>
+        <p class="pilote-aide">Nécessite l'agent PC allumé sur Windows. Les applications hors de cette liste restent bloquées.</p>
+      </div>
+      <div class="pilote-section">
+        <h3>Sites rapides</h3>
+        <div class="pilote-puces">
+          <button type="button" data-site="https://www.ecoledirecte.com">ÉcoleDirecte</button>
+          <button type="button" data-site="https://www.google.com">Google</button>
+          <button type="button" data-site="https://www.youtube.com">YouTube</button>
+          <button type="button" data-site="https://mail.google.com">Gmail</button>
+          <button type="button" data-site="https://web.whatsapp.com">WhatsApp</button>
+          <button type="button" data-site="https://drive.google.com">Drive</button>
+          <button type="button" data-site="https://calendar.google.com">Agenda</button>
+          <button type="button" data-site="https://www.pronote.com">Pronote</button>
+        </div>
+        <form class="pilote-ligne" id="pilote-site-form">
+          <input id="pilote-site" type="text" autocomplete="off" placeholder="ouvrir une adresse : https://…" />
+          <button type="submit">Ouvrir</button>
+        </form>
+      </div>
+      <div class="pilote-section">
+        <h3>Chercher / noter</h3>
+        <form class="pilote-ligne" id="pilote-cherche-form">
+          <input id="pilote-cherche" type="text" autocomplete="off" placeholder="chercher sur le web…" />
+          <button type="submit">Chercher</button>
+        </form>
+        <form class="pilote-ligne" id="pilote-note-form">
+          <input id="pilote-note" type="text" autocomplete="off" placeholder="note rapide dans mon espace…" />
+          <button type="submit">Noter</button>
+        </form>
+      </div>
+      <div class="pilote-section">
+        <h3>Sur ton PC</h3>
+        <div class="pilote-pc" id="pilote-pc">Chargement…</div>
+      </div>
+    </div>
+    <div class="pilote-sortie" id="pilote-sortie" hidden></div>
+  </div>
+</div>
 
 <div class="apercu" id="apercu">
   <img id="apercu-img" alt="photo jointe" />
@@ -629,12 +867,28 @@
     <div class="demande-etat" id="demande-agent-etat"></div>
     <div class="panneau-barre">
       <span style="flex:1 1 auto; font-size:10px; letter-spacing:0.1em; color:var(--muted); line-height:1.6;">
-        L'agent prépare la modification depuis ta demande. Oui : il fusionne. « Déployer sur Cloudflare » publie la version fusionnée ; la preview Freebuff reste un environnement séparé.
+        L'agent GitHub fusionne la modification dans le dépôt. « Déployer sur Cloudflare » lance le workflow de publication directe. La preview Freebuff reste un environnement séparé : ce bouton ne la met pas à jour.
       </span>
       <button id="rafraichir-propositions" type="button" title="rafraîchir">⟳</button>
       <button id="vider-historique-btn" type="button" title="vider l'historique">🗑</button>
     </div>
     <div class="panneau-liste" id="liste-propositions"></div>
+  </div>
+</div>
+
+<div class="voile" id="disposition" hidden>
+  <div class="panneau">
+    <div class="panneau-tete">
+      <b>Mise en page de l'accueil</b>
+      <button id="fermer-disposition" type="button" title="fermer">✕</button>
+    </div>
+    <div class="panneau-liste" style="padding:14px 16px; display:flex; flex-direction:column; gap:8px;">
+      <p class="dispo-aide">Choisis la densité de l'écran d'accueil. Le mode Focus masque la barre du haut : le bouton ☷ reste disponible en haut à droite.</p>
+      <button class="outil" type="button" data-dispo="confort"><b>Confort</b><span>tout est visible, la mise en page actuelle</span></button>
+      <button class="outil" type="button" data-dispo="compact"><b>Compact</b><span>masque les modes et la ligne de statut</span></button>
+      <button class="outil" type="button" data-dispo="focus"><b>Focus</b><span>masque la barre du haut et les modes, pour écrire</span></button>
+      <button class="outil" type="button" data-dispo="reset"><b>Réinitialiser</b><span>revenir à la mise en page Confort</span></button>
+    </div>
   </div>
 </div>
 
@@ -645,12 +899,122 @@
       <button id="fermer-outils" type="button" title="fermer">✕</button>
     </div>
     <div class="panneau-liste" style="padding:14px 16px; display:flex; flex-direction:column; gap:10px;">
+      <button class="outil" id="outil-prefs" type="button"><b>🗣 Préférences de réponse</b><span>ton, longueur, émojis, consignes libres</span></button>
+      <button class="outil" id="outil-questionnaire" type="button"><b>📋 Questionnaire</b><span>régler JARVIS et la mise en page de ton espace</span></button>
       <button class="outil" id="sante-btn" type="button"><b>♥ État du système</b><span>clés, dernière dictée, mémoire et faits retenus</span></button>
       <button class="outil" id="brancher-site" type="button"><b>🌐 Brancher un site</b><span>ajouter une page à surveiller</span></button>
       <button class="outil" id="cle-appareil" type="button"><b>🔑 Clé de l'appareil</b><span>code pour relier ton PC</span></button>
       <button class="outil" id="outil-export" type="button"><b>⤓ Conversation</b><span>télécharger l'échange en fichier Markdown</span></button>
       <button class="outil" id="outil-ecole" type="button"><b>🏫 Synchroniser l'école</b><span>lancer le relevé depuis ton PC</span></button>
       <button class="outil" id="outil-qcm" type="button"><b>📝 QCM Interactif</b><span>lancer un questionnaire à choix multiples cliquable</span></button>
+    </div>
+  </div>
+</div>
+
+<div class="voile" id="prefs-reponse" hidden>
+  <div class="panneau">
+    <div class="panneau-tete">
+      <b>Préférences de réponse</b>
+      <button id="fermer-prefs" type="button" title="fermer">✕</button>
+    </div>
+    <div class="panneau-liste">
+      <p style="margin:0;color:var(--muted);font-size:11px;line-height:1.6;">Ces réglages s'appliquent à toutes tes conversations, sur l'application comme sur Telegram.</p>
+      <label class="pref-ligne"><span>Ton</span>
+        <select id="pref-ton">
+          <option value="majordome">Majordome — posé, discret, pince-sans-rire</option>
+          <option value="direct">Direct — franc, sans détour</option>
+          <option value="chaleureux">Chaleureux — simple et encourageant</option>
+        </select>
+      </label>
+      <label class="pref-ligne"><span>Longueur</span>
+        <select id="pref-longueur">
+          <option value="courte">Courte — une phrase ou deux</option>
+          <option value="equilibree">Équilibrée — selon la question</option>
+          <option value="detaillee">Détaillée — contexte, étapes, exemples</option>
+        </select>
+      </label>
+      <label class="pref-ligne"><span>Émojis</span>
+        <select id="pref-emojis">
+          <option value="non">Jamais</option>
+          <option value="sobre">Très peu</option>
+          <option value="oui">Oui, avec modération</option>
+        </select>
+      </label>
+      <label class="pref-ligne"><span>Suggestions</span>
+        <select id="pref-suggestions">
+          <option value="oui">Oui — une suite utile quand elle existe</option>
+          <option value="non">Non — réponds seulement</option>
+        </select>
+      </label>
+      <label class="pref-ligne"><span>Consignes libres</span>
+        <textarea id="pref-notes" maxlength="800" placeholder="Ex. : tutoie-moi, évite les tableaux, cite toujours tes sources…"></textarea>
+      </label>
+      <div class="pref-actions">
+        <button class="principal" id="pref-enregistrer" type="button">Enregistrer</button>
+        <span class="pref-etat" id="pref-etat"></span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="voile" id="questionnaire" hidden>
+  <div class="panneau">
+    <div class="panneau-tete">
+      <b>Questionnaire JARVIS</b>
+      <button id="fermer-questionnaire" type="button" title="fermer">✕</button>
+    </div>
+    <div class="panneau-liste">
+      <p style="margin:0;color:var(--muted);font-size:11px;line-height:1.6;">Quelques réponses rapides pour régler JARVIS et ton espace. Tu pourras tout changer plus tard.</p>
+      <div class="pref-section">Comment je te parle</div>
+      <label class="pref-ligne"><span>Ton</span>
+        <select id="q-ton">
+          <option value="majordome">Majordome</option>
+          <option value="direct">Direct</option>
+          <option value="chaleureux">Chaleureux</option>
+        </select>
+      </label>
+      <label class="pref-ligne"><span>Longueur des réponses</span>
+        <select id="q-longueur">
+          <option value="courte">Courte</option>
+          <option value="equilibree">Équilibrée</option>
+          <option value="detaillee">Détaillée</option>
+        </select>
+      </label>
+      <label class="pref-ligne"><span>Émojis</span>
+        <select id="q-emojis">
+          <option value="non">Jamais</option>
+          <option value="sobre">Très peu</option>
+          <option value="oui">Oui, avec modération</option>
+        </select>
+      </label>
+      <label class="pref-ligne"><span>Suggestions</span>
+        <select id="q-suggestions">
+          <option value="oui">Oui</option>
+          <option value="non">Non</option>
+        </select>
+      </label>
+      <div class="pref-section">Mon organisation</div>
+      <label class="pref-ligne"><span>Mise en page de l'accueil</span>
+        <select id="q-accueil">
+          <option value="confort">Confort — tout est visible</option>
+          <option value="compact">Compact — plus de place</option>
+          <option value="focus">Focus — sans distractions</option>
+        </select>
+      </label>
+      <label class="pref-ligne"><span>Mise en page de l'espace</span>
+        <select id="q-espace">
+          <option value="essentiel">Essentiel — priorité, jour, agenda</option>
+          <option value="equilibre">Équilibré — l'essentiel + projets</option>
+          <option value="complet">Complet — toutes les cartes</option>
+        </select>
+      </label>
+      <label class="pref-ligne"><span>Ce que tu veux ajouter ou changer</span>
+        <textarea id="q-notes" maxlength="800" placeholder="Ex. : je veux un bouton pour..., je n'aime pas..., ajoute..."></textarea>
+      </label>
+      <div class="pref-actions">
+        <button class="principal" id="questionnaire-appliquer" type="button">Appliquer</button>
+        <span class="pref-etat" id="questionnaire-etat"></span>
+      </div>
     </div>
   </div>
 </div>
@@ -698,6 +1062,40 @@ const accesTexte = document.getElementById("acces-texte");
 const accesMdp = document.getElementById("acces-mdp");
 const accesErreur = document.getElementById("acces-erreur");
 const accesValider = document.getElementById("acces-valider");
+
+/* iOS Safari : la barre d'adresse et le clavier reduisent la zone visible.
+   On suit visualViewport pour que le bas de l'application reste visible. */
+(function () {
+  function majHauteur() {
+    const vv = window.visualViewport;
+    const h = vv && vv.height ? vv.height : window.innerHeight;
+    if (!h) return;
+    document.documentElement.style.setProperty("--hauteur-app", Math.round(h) + "px");
+  }
+  majHauteur();
+  if (window.visualViewport) {
+    visualViewport.addEventListener("resize", majHauteur, { passive: true });
+    visualViewport.addEventListener("scroll", majHauteur, { passive: true });
+  }
+  window.addEventListener("resize", majHauteur);
+  window.addEventListener("orientationchange", () => setTimeout(majHauteur, 250));
+})();
+
+// Aucun appel ordinaire ne doit rester bloque indefiniment. Les flux SSE,
+// la dictee, les documents, l'audio et la synthese ont leurs propres limites :
+// on les laisse tels quels pour ne pas couper un long traitement.
+const fetchNatif = window.fetch.bind(window);
+window.fetch = function (url, options) {
+  const u = String(typeof url === "string" ? url : (url && url.url) || "");
+  const o = options || {};
+  if (o.signal || /(fmt=flux|\/stt|\/document|\/tts|\/gemini-lien|\/resume)/.test(u)) {
+    return fetchNatif(url, o);
+  }
+  const ctrl = new AbortController();
+  const delai = /\/acces/.test(u) ? 12000 : 30000;
+  const garde = setTimeout(() => ctrl.abort(), delai);
+  return fetchNatif(url, Object.assign({}, o, { signal: ctrl.signal })).finally(() => clearTimeout(garde));
+};
 
 const jeton = new URLSearchParams(location.search).get("t") || "";
 const MEMO_MODE = "jarvis_mode";
@@ -1217,6 +1615,82 @@ function boutonActe(libelle, action, classe) {
   return b;
 }
 
+function afficherSuivi(el, texte, genre, url) {
+  el.hidden = false;
+  el.className = "prop-suivi" + (genre ? " " + genre : "");
+  el.textContent = texte;
+  if (url) {
+    const a = document.createElement("a");
+    a.href = String(url);
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.textContent = "voir le run";
+    el.appendChild(document.createTextNode(" · "));
+    el.appendChild(a);
+  }
+}
+
+const suiviDeploiements = new Map();
+
+function majSuiviDeploiement(id, texte, genre, url, actif) {
+  const cle = Number(id);
+  suiviDeploiements.set(cle, { texte, genre: genre || "", url: url || "", actif: !!actif });
+  document.querySelectorAll('[data-suivi="' + cle + '"]').forEach((el) => {
+    const s = suiviDeploiements.get(cle);
+    if (s) afficherSuivi(el, s.texte, s.genre, s.url);
+  });
+}
+
+async function suivreDeploiement(p, bouton, depuis, exclure) {
+  const debut = Date.now();
+  const limite = 15 * 60 * 1000;
+  while (Date.now() - debut < limite) {
+    let d;
+    try {
+      const q = new URLSearchParams();
+      if (depuis) q.set("depuis", depuis);
+      if (exclure) q.set("exclure", String(exclure));
+      const r = await fetch(URL_DEPLOIEMENT + (q.toString() ? "?" + q.toString() : ""), { cache: "no-store" });
+      d = await r.json().catch(() => ({}));
+      if (!r.ok || d.ok === false) throw new Error(d.erreur || ("refus " + r.status));
+    } catch (e) {
+      majSuiviDeploiement(p.id, "Suivi interrompu : " + String((e && e.message) || e), "ko", "", false);
+      if (bouton && bouton.isConnected) bouton.disabled = false;
+      return;
+    }
+    if (d.en_attente || !d.run) {
+      majSuiviDeploiement(p.id, "GitHub n'a pas encore démarré le workflow…", "", "", true);
+    } else {
+      const actif = d.run.statut !== "completed";
+      const texte = actif
+        ? "Déploiement " + (d.run.statut === "queued" ? "en attente" : "en cours") + "…"
+        : d.deploye === true
+          ? "Déployé sur Cloudflare (preview Freebuff séparée)."
+          : (d.raison || "Le workflow est terminé sans publication.");
+      majSuiviDeploiement(p.id, texte, d.deploye === true ? "ok" : (actif ? "" : "ko"), d.run.url, actif);
+      if (!actif) {
+        if (d.deploye === true) {
+          toast("déployé sur Cloudflare");
+          const marque = await decider(p.id, "en_ligne", "Déploiement Cloudflare terminé : la version Cloudflare est à jour ; la preview Freebuff reste à redéployer.");
+          if (marque) {
+            suiviDeploiements.delete(Number(p.id));
+            dessinerPropositions(await majBadge());
+          } else {
+            toast("déployé, mais proposition non marquée");
+            if (bouton && bouton.isConnected) bouton.disabled = false;
+          }
+        } else if (bouton && bouton.isConnected) {
+          bouton.disabled = false;
+        }
+        return;
+      }
+    }
+    await new Promise((r) => setTimeout(r, 5000));
+  }
+  majSuiviDeploiement(p.id, "Suivi arrêté après 15 min — ouvre le run GitHub.", "ko", "", false);
+  if (bouton && bouton.isConnected) bouton.disabled = false;
+}
+
 function afficherPropositionsChat() {
   if (!propositionsChat.length) return;
   propositionsChat.forEach((p) => {
@@ -1269,6 +1743,7 @@ let notesVives = [];
 function piedReponse(p, texte) {
   const d = document.createElement("div");
   d.className = "pied-reponse";
+  p = p || {};
   const sources = (p.sources || []).filter((x) => x && x.url);
   if (sources.length) {
     const row = document.createElement("div");
@@ -1305,7 +1780,7 @@ function rendre() {
   messages.forEach((m, i) => {
     const el = elementMessage(m, i);
     fil.appendChild(el);
-    if (m.qui !== "moi" && m.pourquoi) el.appendChild(piedReponse(m.pourquoi, m.texte));
+    if (m.qui !== "moi") el.appendChild(piedReponse(m.pourquoi, m.texte));
   });
   afficherPropositionsChat();
   enBas();
@@ -1316,7 +1791,14 @@ function ajouter(qui, texte, iso, image) {
   rendre();
 }
 
+let derniereNote = "";
+let derniereNoteAt = 0;
 function note(texte, estErreur) {
+  const cle = (estErreur ? "!" : "") + texte;
+  const t = Date.now();
+  if (cle === derniereNote && t - derniereNoteAt < 4000) return;
+  derniereNote = cle;
+  derniereNoteAt = t;
   const n = document.createElement("div");
   n.className = "note" + (estErreur ? " err" : "");
   n.textContent = texte;
@@ -1667,13 +2149,13 @@ function voixContinue() {
 let resumeJusqua = 0;
 
 async function resumerSiBesoin() {
-  if (messages.length < 24 || messages.length - resumeJusqua < 16) return;
+  if (messages.length < 20 || messages.length - resumeJusqua < 12) return;
   resumeJusqua = messages.length;
   try {
     const r = await fetch("/resume", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Token": jeton },
-      body: JSON.stringify({ messages: messages.slice(-40).map((m) => ({ qui: m.qui, texte: m.texte })) }),
+      body: JSON.stringify({ messages: messages.slice(-60).map((m) => ({ qui: m.qui, texte: m.texte })) }),
     });
     const d = await r.json().catch(() => ({}));
     if (d && d.ok) note("mémoire mise à jour");
@@ -2027,6 +2509,191 @@ fichier.addEventListener("change", () => {
   lecteurFichier.readAsDataURL(f);
 });
 
+/* ---------- pilote : actions rapides, applications, sites, ecran ---------- */
+const voilePilote = document.getElementById("pilote");
+const boutonPilote = document.getElementById("pilote-bouton");
+const sortiePilote = document.getElementById("pilote-sortie");
+
+function fermerPilote() {
+  if (!voilePilote) return;
+  voilePilote.hidden = true;
+  if (boutonPilote) boutonPilote.classList.remove("actif");
+}
+
+function ouvrirPilote() {
+  if (!voilePilote) return;
+  voilePilote.hidden = false;
+  if (boutonPilote) boutonPilote.classList.add("actif");
+  const champ = document.getElementById("pilote-demande");
+  if (champ) setTimeout(() => champ.focus(), 60);
+  pilotePc();
+}
+
+async function piloteBrief() {
+  if (!sortiePilote) return;
+  sortiePilote.hidden = false;
+  sortiePilote.textContent = "Je prépare le brief…";
+  try {
+    const r = await fetch("brief?simple=1", { cache: "no-store" });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.erreur || ("erreur " + r.status));
+    sortiePilote.textContent = String(d.texte || "Rien de particulier aujourd'hui.").trim();
+    sortiePilote.scrollTop = 0;
+  } catch (e) {
+    sortiePilote.textContent = "Brief indisponible : " + String((e && e.message) || e);
+  }
+}
+
+async function pilotePc() {
+  const el = document.getElementById("pilote-pc");
+  if (!el) return;
+  el.textContent = "Chargement…";
+  try {
+    const r = await fetch("espace", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "pc" }),
+      cache: "no-store",
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.erreur || ("erreur " + r.status));
+    const noms = {
+      ouvrir_url: "Ouvrir un site", ouvrir_dossier: "Ouvrir un dossier", ouvrir_app: "Ouvrir une application",
+      capture_ecran: "Capture d'écran", verrouiller: "Verrouiller", eteindre: "Éteindre", annuler_extinction: "Annuler l'extinction",
+    };
+    const actions = (d.actions || []).slice(0, 5);
+    el.textContent = "";
+    if (!actions.length) { el.textContent = "Aucune action récente. L'agent PC attend sur Windows."; return; }
+    for (const a of actions) {
+      const ligne = document.createElement("div");
+      ligne.className = "pilote-pc-ligne";
+      const etat = a.statut === "faite" ? "✓" : a.statut === "erreur" ? "!" : a.statut === "en_cours" ? "…" : a.statut === "annulee" ? "×" : "○";
+      ligne.textContent = etat + " " + (noms[a.action] || a.action) + (a.args ? " · " + String(a.args).slice(0, 80) : "");
+      el.appendChild(ligne);
+    }
+  } catch (e) {
+    el.textContent = "Agent PC : " + String((e && e.message) || e);
+  }
+}
+
+function ouvrirLienPilote(url) {
+  let u = String(url || "").trim();
+  if (!/^https?:\/\//i.test(u)) u = "https://" + u;
+  if (!/^https?:\/\/[^\s]+$/i.test(u)) { note("adresse invalide", true); return; }
+  const f = window.open(u, "_blank", "noopener");
+  if (!f) location.href = u;
+  fermerPilote();
+}
+
+async function capturerEcranPilote() {
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== "function") {
+    note("La capture d'écran n'est pas disponible sur cet appareil. Utilise l'agent PC.", true);
+    return;
+  }
+  let flux = null;
+  try {
+    flux = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 1 }, audio: false });
+    const piste = flux.getVideoTracks()[0];
+    if (!piste) throw new Error("aucun écran partagé");
+    const video = document.createElement("video");
+    video.muted = true;
+    video.playsInline = true;
+    video.srcObject = flux;
+    await video.play().catch(() => {});
+    await new Promise((res) => {
+      if (video.videoWidth) return res();
+      video.onloadedmetadata = res;
+      setTimeout(res, 1200);
+    });
+    if (!video.videoWidth) throw new Error("écran non prêt");
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+    joint = { mime: "image/jpeg", base64: dataUrl.split(",")[1] || "", dataUrl };
+    majApercu();
+    fermerPilote();
+    note("écran capturé — j'envoie l'analyse");
+    parler("Regarde mon écran. Décris ce que je fais et dis-moi ce qui mérite mon attention.");
+  } catch (e) {
+    if (e && (e.name === "AbortError" || e.name === "NotAllowedError")) note("capture annulée");
+    else note("capture impossible : " + String((e && e.message) || e), true);
+  } finally {
+    if (flux) flux.getTracks().forEach((t) => t.stop());
+  }
+}
+
+if (boutonPilote) boutonPilote.addEventListener("click", ouvrirPilote);
+if (voilePilote) {
+  const fermer = document.getElementById("fermer-pilote");
+  if (fermer) fermer.addEventListener("click", fermerPilote);
+  voilePilote.addEventListener("click", (e) => { if (e.target === voilePilote) fermerPilote(); });
+  voilePilote.querySelectorAll("[data-pilote]").forEach((b) => b.addEventListener("click", () => {
+    const quoi = b.dataset.pilote;
+    if (quoi === "ecran") return capturerEcranPilote();
+    if (quoi === "brief" || quoi === "jour") return piloteBrief();
+    if (quoi === "verrou") { fermerPilote(); parler("Verrouille mon PC"); }
+    if (quoi === "espace") { fermerPilote(); const b = document.getElementById("espace-bouton"); if (b) b.click(); }
+    if (quoi === "cockpit") { window.open("/cockpit", "_blank", "noopener"); fermerPilote(); }
+  }));
+  voilePilote.querySelectorAll("[data-demande]").forEach((b) => b.addEventListener("click", () => {
+    const demande = b.dataset.demande;
+    if (!demande) return;
+    fermerPilote();
+    parler(demande);
+  }));
+  voilePilote.querySelectorAll("[data-app]").forEach((b) => b.addEventListener("click", () => {
+    const app = b.dataset.app;
+    fermerPilote();
+    parler("Ouvre l'application " + app);
+  }));
+  voilePilote.querySelectorAll("[data-site]").forEach((b) => b.addEventListener("click", () => {
+    ouvrirLienPilote(b.dataset.site);
+  }));
+  const commande = document.getElementById("pilote-commande");
+  if (commande) commande.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const champ = document.getElementById("pilote-demande");
+    const t = champ ? champ.value.trim() : "";
+    if (!t) return;
+    fermerPilote();
+    parler(t);
+  });
+  const siteForm = document.getElementById("pilote-site-form");
+  if (siteForm) siteForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const champ = document.getElementById("pilote-site");
+    ouvrirLienPilote(champ ? champ.value : "");
+  });
+  const chercheForm = document.getElementById("pilote-cherche-form");
+  if (chercheForm) chercheForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const champ = document.getElementById("pilote-cherche");
+    const q = champ ? champ.value.trim() : "";
+    if (!q) return;
+    fermerPilote();
+    parler("Cherche sur le web : " + q);
+  });
+  const noteForm = document.getElementById("pilote-note-form");
+  if (noteForm) noteForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const champ = document.getElementById("pilote-note");
+    const q = champ ? champ.value.trim() : "";
+    if (!q) return;
+    fermerPilote();
+    parler("Note dans mon espace : " + q);
+  });
+}
+
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && String(e.key || "").toLowerCase() === "k") {
+    e.preventDefault();
+    if (voilePilote && voilePilote.hidden) ouvrirPilote(); else fermerPilote();
+  }
+  if (e.key === "Escape" && voilePilote && !voilePilote.hidden) fermerPilote();
+});
+
 /* ---------- bibliothèque ---------- */
 async function lireBiblio(q) {
   try {
@@ -2125,6 +2792,192 @@ if (voileOutils) voileOutils.addEventListener("click", (e) => { if (e.target ===
 const boutonSante = document.getElementById("sante-btn");
 if (boutonSante) boutonSante.addEventListener("click", () => window.open("/sante", "_blank"));
 
+/* Mise en page de l'accueil : trois densités, mémorisées sur l'appareil. */
+const voileDisposition = document.getElementById("disposition");
+const boutonDisposition = document.getElementById("disposition-bouton");
+const boutonDispositionFlottant = document.getElementById("disposition-flottant");
+const fermerDisposition = document.getElementById("fermer-disposition");
+const CLE_DISPO_ACCUEIL = "jarvis-disposition-accueil";
+const voilePrefs = document.getElementById("prefs-reponse");
+const voileQuestionnaire = document.getElementById("questionnaire");
+const PREF_DEFAUT = { ton: "majordome", longueur: "equilibree", emojis: "sobre", suggestions: "oui", notes: "" };
+
+function appliquerDispoAccueil(mode) {
+  const m = ["confort", "compact", "focus"].includes(mode) ? mode : "confort";
+  document.body.classList.toggle("dispo-compact", m === "compact");
+  document.body.classList.toggle("dispo-focus", m === "focus");
+  try { localStorage.setItem(CLE_DISPO_ACCUEIL, m); } catch (e) { /* stockage indisponible */ }
+  if (voileDisposition) voileDisposition.hidden = true;
+  toast(m === "focus" ? "mode focus" : m === "compact" ? "mode compact" : "mise en page confort");
+}
+
+function lireDispoAccueil() {
+  try {
+    const v = localStorage.getItem(CLE_DISPO_ACCUEIL);
+    if (["confort", "compact", "focus"].includes(v)) return v;
+  } catch (e) { /* stockage indisponible */ }
+  return "confort";
+}
+
+function ouvrirDisposition() {
+  if (!voileDisposition) return;
+  voileDisposition.hidden = false;
+}
+
+if (boutonDisposition) boutonDisposition.addEventListener("click", ouvrirDisposition);
+if (boutonDispositionFlottant) boutonDispositionFlottant.addEventListener("click", ouvrirDisposition);
+if (fermerDisposition) fermerDisposition.addEventListener("click", () => { voileDisposition.hidden = true; });
+if (voileDisposition) {
+  voileDisposition.addEventListener("click", (e) => {
+    if (e.target === voileDisposition) { voileDisposition.hidden = true; return; }
+    const b = e.target.closest("[data-dispo]");
+    if (!b) return;
+    appliquerDispoAccueil(b.dataset.dispo === "reset" ? "confort" : b.dataset.dispo);
+  });
+}
+const dispoInitiale = lireDispoAccueil();
+document.body.classList.toggle("dispo-compact", dispoInitiale === "compact");
+document.body.classList.toggle("dispo-focus", dispoInitiale === "focus");
+
+/* Préférences de réponse : stockées côté serveur, injectées dans la consigne. */
+function remplirPrefs(p) {
+  const v = { ...PREF_DEFAUT, ...(p || {}) };
+  const set = (id, valeur) => { const el = document.getElementById(id); if (el) el.value = valeur; };
+  set("pref-ton", v.ton);
+  set("pref-longueur", v.longueur);
+  set("pref-emojis", v.emojis);
+  set("pref-suggestions", v.suggestions);
+  set("pref-notes", v.notes || "");
+}
+
+async function lirePrefs() {
+  try {
+    const r = await fetch("/preferences", { cache: "no-store" });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.erreur || ("refus " + r.status));
+    return { ...PREF_DEFAUT, ...(d.preferences || {}) };
+  } catch (e) {
+    return { ...PREF_DEFAUT };
+  }
+}
+
+async function ouvrirPrefs() {
+  if (!voilePrefs) return;
+  voilePrefs.hidden = false;
+  const etat = document.getElementById("pref-etat");
+  if (etat) etat.textContent = "chargement…";
+  const p = await lirePrefs();
+  remplirPrefs(p);
+  if (etat) etat.textContent = "";
+}
+
+async function enregistrerPrefs() {
+  const etat = document.getElementById("pref-etat");
+  const bouton = document.getElementById("pref-enregistrer");
+  const p = {
+    ton: document.getElementById("pref-ton")?.value,
+    longueur: document.getElementById("pref-longueur")?.value,
+    emojis: document.getElementById("pref-emojis")?.value,
+    suggestions: document.getElementById("pref-suggestions")?.value,
+    notes: document.getElementById("pref-notes")?.value || "",
+  };
+  if (bouton) bouton.disabled = true;
+  if (etat) etat.textContent = "enregistrement…";
+  try {
+    const r = await fetch("/preferences", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(p),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.erreur || ("refus " + r.status));
+    remplirPrefs(d.preferences || p);
+    if (voilePrefs) voilePrefs.hidden = true;
+    toast("préférences enregistrées");
+  } catch (e) {
+    if (etat) etat.textContent = "non enregistré : " + String((e && e.message) || e);
+  } finally {
+    if (bouton) bouton.disabled = false;
+  }
+}
+
+async function ouvrirQuestionnaire() {
+  if (!voileQuestionnaire) return;
+  voileQuestionnaire.hidden = false;
+  const p = await lirePrefs();
+  const set = (id, valeur) => { const el = document.getElementById(id); if (el) el.value = valeur; };
+  set("q-ton", p.ton);
+  set("q-longueur", p.longueur);
+  set("q-emojis", p.emojis);
+  set("q-suggestions", p.suggestions);
+  set("q-notes", p.notes || "");
+  set("q-accueil", lireDispoAccueil());
+  let espace = "equilibre";
+  try {
+    const d = localStorage.getItem("jarvis-disposition-espace");
+    if (["essentiel", "equilibre", "complet"].includes(d)) espace = d;
+  } catch (e) { /* stockage indisponible */ }
+  set("q-espace", espace);
+}
+
+async function appliquerQuestionnaire() {
+  const etat = document.getElementById("questionnaire-etat");
+  const bouton = document.getElementById("questionnaire-appliquer");
+  const p = {
+    ton: document.getElementById("q-ton")?.value,
+    longueur: document.getElementById("q-longueur")?.value,
+    emojis: document.getElementById("q-emojis")?.value,
+    suggestions: document.getElementById("q-suggestions")?.value,
+    notes: document.getElementById("q-notes")?.value || "",
+  };
+  const accueil = document.getElementById("q-accueil")?.value || "confort";
+  const espace = document.getElementById("q-espace")?.value || "equilibre";
+  if (bouton) bouton.disabled = true;
+  if (etat) etat.textContent = "application…";
+  try {
+    const r = await fetch("/preferences", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(p),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.erreur || ("refus " + r.status));
+    appliquerDispoAccueil(accueil);
+    try { localStorage.setItem("jarvis-disposition-espace", espace); } catch (e) { /* stockage indisponible */ }
+    window.dispatchEvent(new CustomEvent("jarvis-disposition-espace", { detail: espace }));
+    if (voileQuestionnaire) voileQuestionnaire.hidden = true;
+    toast("questionnaire appliqué");
+  } catch (e) {
+    if (etat) etat.textContent = "non appliqué : " + String((e && e.message) || e);
+  } finally {
+    if (bouton) bouton.disabled = false;
+  }
+}
+
+const boutonPrefs = document.getElementById("prefs-reponse-bouton");
+if (boutonPrefs) boutonPrefs.addEventListener("click", ouvrirPrefs);
+const boutonQuestionnaire = document.getElementById("questionnaire-bouton");
+if (boutonQuestionnaire) boutonQuestionnaire.addEventListener("click", ouvrirQuestionnaire);
+const outilPrefs = document.getElementById("outil-prefs");
+if (outilPrefs) outilPrefs.addEventListener("click", () => { voileOutils.hidden = true; ouvrirPrefs(); });
+const outilQuestionnaire = document.getElementById("outil-questionnaire");
+if (outilQuestionnaire) outilQuestionnaire.addEventListener("click", () => { voileOutils.hidden = true; ouvrirQuestionnaire(); });
+for (const [voile, fermer] of [[voilePrefs, "fermer-prefs"], [voileQuestionnaire, "fermer-questionnaire"]]) {
+  if (!voile) continue;
+  const f = document.getElementById(fermer);
+  if (f) f.addEventListener("click", () => { voile.hidden = true; });
+  voile.addEventListener("click", (e) => { if (e.target === voile) voile.hidden = true; });
+}
+const prefEnregistrer = document.getElementById("pref-enregistrer");
+if (prefEnregistrer) prefEnregistrer.addEventListener("click", enregistrerPrefs);
+const questionnaireAppliquer = document.getElementById("questionnaire-appliquer");
+if (questionnaireAppliquer) questionnaireAppliquer.addEventListener("click", appliquerQuestionnaire);
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (voilePrefs && !voilePrefs.hidden) voilePrefs.hidden = true;
+  if (voileQuestionnaire && !voileQuestionnaire.hidden) voileQuestionnaire.hidden = true;
+});
+
 async function propositionsLire() {
   try {
     const r = await fetch(URL_PROPS, { cache: "no-store" });
@@ -2140,21 +2993,29 @@ function quand(iso) {
   return d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" }) + " " + heure(iso);
 }
 
+let badgeEnCours = false;
 async function majBadge() {
-  const liste = await propositionsLire();
-  if (!liste) return [];
-  const n = liste.filter((p) => ["attente", "attente_web", "a_generer", "a_generer_web"].includes(p.statut)).length;
-  nbProps.textContent = String(n);
-  nbProps.hidden = n === 0;
-  const attente = liste.filter((p) => p.statut === "attente" || p.statut === "attente_web");
-  const signature = attente.map((p) => p.id + ":" + (p.maj || "") + ":" + (p.resume || "")).join("|");
-  if (signature !== propositionsSignature) {
-    propositionsSignature = signature;
-    propositionsChat = attente;
-    rendre();
+  if (badgeEnCours) return [];
+  badgeEnCours = true;
+  try {
+    const liste = await propositionsLire();
+    if (!liste) return [];
+    const n = liste.filter((p) => ["attente", "attente_web", "a_generer", "a_generer_web"].includes(p.statut)
+    || (p.statut === "appliquee" && p.cible === "web")).length;
+    nbProps.textContent = String(n);
+    nbProps.hidden = n === 0;
+    const attente = liste.filter((p) => p.statut === "attente" || p.statut === "attente_web");
+    const signature = attente.map((p) => p.id + ":" + (p.maj || "") + ":" + (p.resume || "")).join("|");
+    if (signature !== propositionsSignature) {
+      propositionsSignature = signature;
+      propositionsChat = attente;
+      rendre();
+    }
+    if (!panneauProps.hidden) dessinerPropositions(liste);
+    return liste;
+  } finally {
+    badgeEnCours = false;
   }
-  if (!panneauProps.hidden) dessinerPropositions(liste);
-  return liste;
 }
 
 function afficherSuivi(el, texte, genre, url) {
@@ -2240,7 +3101,7 @@ function etatLisible(statut, cible) {
   if (statut === "validee") return "validée — le PC va l'appliquer";
   if (statut === "validee_web") return "validée — l'agent GitHub fusionne";
   if (statut === "appliquee") return cible === "web" ? "fusionnée sur GitHub — à déployer sur Cloudflare" : "appliquée et compilée";
-  if (statut === "en_ligne") return "en ligne";
+  if (statut === "en_ligne") return "en ligne sur Cloudflare";
   if (statut === "refusee") return "refusée";
   if (statut === "annulee") return "préparation annulée";
   return statut || "";
@@ -2258,7 +3119,10 @@ function blocProposition(p) {
   bloc.appendChild(etat);
   if (p.resume) {
     const pre = document.createElement("pre");
-    pre.textContent = p.resume;
+    const ancien = String(p.resume || "");
+    pre.textContent = p.statut === "en_ligne" && /l'application est à jour/i.test(ancien)
+      ? "Déploiement Cloudflare terminé. La preview Freebuff est mise à jour séparément : vérifie la version affichée en haut de la page."
+      : ancien;
     bloc.appendChild(pre);
   }
   if (p.statut === "a_generer" || p.statut === "a_generer_web") {
@@ -2370,7 +3234,7 @@ function blocProposition(p) {
     }, "ok");
     if (etatSuivi && etatSuivi.actif) boutonDeployer.disabled = true;
     actes.appendChild(boutonDeployer);
-    actes.appendChild(boutonActe("Marquer en ligne", async (b) => {
+    actes.appendChild(boutonActe("Marquer en ligne (Cloudflare)", async (b) => {
       b.disabled = true;
       if (!(await decider(p.id, "en_ligne"))) { b.disabled = false; return; }
       toast("marquée en ligne");
@@ -2409,7 +3273,7 @@ function dessinerPropositions(liste) {
     aValider.forEach((p) => listeProps.appendChild(blocProposition(p)));
   }
   if (aDeployer.length) {
-    groupe("À déployer (" + aDeployer.length + ")");
+    groupe("À mettre en ligne (" + aDeployer.length + ")");
     aDeployer.forEach((p) => listeProps.appendChild(blocProposition(p)));
   }
   if (enPreparation.length) {
@@ -2417,7 +3281,7 @@ function dessinerPropositions(liste) {
     enPreparation.forEach((p) => listeProps.appendChild(blocProposition(p)));
   }
   if (enLigne.length) {
-    groupe("En ligne (" + enLigne.length + ")");
+    groupe("En ligne sur Cloudflare (" + enLigne.length + ")");
     enLigne.forEach((p) => listeProps.appendChild(blocProposition(p)));
   }
   if (historique.length) {
@@ -2434,7 +3298,7 @@ async function decider(id, statut, resume) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         statut,
-        ...(statut === "en_ligne" ? { resume: resume || "Marquée en ligne manuellement." } : {}),
+        ...(statut === "en_ligne" ? { resume: resume || "Marquée en ligne sur Cloudflare manuellement." } : {}),
       }),
     });
     if (!r.ok) throw new Error("refus " + r.status);
@@ -3090,7 +3954,9 @@ function exporterConversation() {
 document.getElementById("export-conv")?.addEventListener("click", exporterConversation);
 
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => { navigator.serviceWorker.register("/sw.js").catch(() => {}); });
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").then((r) => r.update()).catch(() => {});
+  });
 }
 
 document.getElementById("outil-export")?.addEventListener("click", () => { exporterConversation(); });
@@ -4248,6 +5114,10 @@ async function gDepuisLien(lien) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ url: lien }),
+    signal: (function () {
+      if (window.AbortSignal && typeof AbortSignal.timeout === "function") return AbortSignal.timeout(60000);
+      const c = new AbortController(); setTimeout(() => c.abort(), 60000); return c.signal;
+    })(),
   });
   const d = await r.json().catch(() => ({}));
   if (!r.ok || !d.ok) throw new Error(d.erreur || ("lecture " + r.status));
@@ -4381,7 +5251,7 @@ verifierAcces();
   } catch (e) { /* navigation privee */ }
 })();
 </script>
-<script src="espace.js?v=44.0"></script>
+<script src="espace.js?v=132"></script>
 <script>
 async function viderHistorique() {
   if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;

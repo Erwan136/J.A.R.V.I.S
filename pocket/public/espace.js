@@ -16,8 +16,21 @@
     objectifs: [], jalons: [], alertes: [], journal: [], pc: [],
     semaine: lundiDe(new Date()), ecole: null, agenda: [], agendaCle: "", agendaCharge: false, agendaErreurs: [], agendaComptes: {},
     filtre: "jour", projet: null, dossier: null, requete: "", haut: true,
-    vus: new Set(), envoi: 0,
+    vus: new Set(), envoi: 0, dispo: "equilibre",
   };
+  try {
+    const d = localStorage.getItem("jarvis-disposition-espace");
+    if (["essentiel", "equilibre", "complet"].includes(d)) S.dispo = d;
+  } catch (err) { /* stockage indisponible */ }
+
+  // Le questionnaire de l'accueil peut changer la disposition de l'espace
+  // sans fermer puis rouvrir l'espace.
+  window.addEventListener("jarvis-disposition-espace", (ev) => {
+    const d = ev && ev.detail;
+    if (!["essentiel", "equilibre", "complet"].includes(d)) return;
+    S.dispo = d;
+    if (S.ouvert) rendre();
+  });
 
   /* ---------- dates et petits outils ---------- */
   function lundiDe(d) {
@@ -105,6 +118,12 @@
   }
 
   /* ---------- accès données ---------- */
+  function delai(ms) {
+    if (window.AbortSignal && typeof AbortSignal.timeout === "function") return AbortSignal.timeout(ms);
+    const c = new AbortController();
+    setTimeout(() => c.abort(), ms);
+    return c.signal;
+  }
   async function api(action, data) {
     let r;
     try {
@@ -112,6 +131,7 @@
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(Object.assign({ action }, data || {})),
+        signal: delai(30000),
       });
     } catch (e) {
       if (action === "tache" && data && data.op === "creer") {
@@ -245,7 +265,7 @@
     document.body.classList.add("espace-ouvert");
     rendre();
     if (!S.charge) charger();
-    fetch("/health", { cache: "no-store" }).then((r) => r.json()).then((d) => { S.ecole = d.ecoleSync || null; if (S.ouvert) rendre(); }).catch(() => {});
+    fetch("/health", { cache: "no-store", signal: delai(15000) }).then((r) => r.json()).then((d) => { S.ecole = d.ecoleSync || null; if (S.ouvert) rendre(); }).catch(() => {});
     if (S.agendaCle !== isoJour(S.semaine)) chargerAgenda(true);
     demarrerRappels();
     verifierRappels();
@@ -258,6 +278,7 @@
     S.ouvert = false;
     document.body.classList.remove("espace-ouvert");
     fermerModale();
+    fermerDispoEspace();
   }
 
   /* ---------- rendu ---------- */
@@ -340,6 +361,29 @@
     return '<div class="esp-vide"><b>' + e(titre) + "</b>" + e(texte || "") + "</div>";
   }
 
+  const DISPOS_ESPACE = [
+    { id: "essentiel", nom: "Essentiel", texte: "priorité, tâches du jour, agenda et alertes" },
+    { id: "equilibre", nom: "Équilibré", texte: "l'essentiel + projets, plan et école ; les outils sont repliés" },
+    { id: "complet", nom: "Complet", texte: "toutes les cartes : suivi, PC, échéances et raccourcis" },
+  ];
+
+  function ouvrirDispoEspace() {
+    const p = $("esp-disposition");
+    if (!p) return;
+    p.hidden = false;
+    p.innerHTML = '<div class="esp-disposition-carte">'
+      + '<div class="esp-disposition-tete"><b>Mise en page de l\'espace</b><button type="button" data-action="dispo-fermer" title="fermer">✕</button></div>'
+      + '<p>Choisis ce que tu veux voir en arrivant. Le choix est gardé sur cet appareil.</p>'
+      + '<div class="esp-dispo-choix">'
+      + DISPOS_ESPACE.map((d) => '<button type="button" data-action="dispo-espace" data-dispo="' + d.id + '" class="' + (S.dispo === d.id ? "actif" : "") + '"><b>' + e(d.nom) + '</b><small>' + e(d.texte) + "</small></button>").join("")
+      + "</div></div>";
+  }
+
+  function fermerDispoEspace() {
+    const p = $("esp-disposition");
+    if (p) { p.hidden = true; p.innerHTML = ""; }
+  }
+
   /* ---------- aujourd'hui ---------- */
   function bandeSemaine() {
     const today = S.data.today || aujourdhui();
@@ -363,13 +407,14 @@
     if (!ouvertes.length) return "";
     const rang = (t) => (t.jour && t.jour < today ? 0 : t.jour === today ? 1 : t.echeance && t.echeance <= today ? 1 : 2);
     const t = ouvertes.slice().sort((a, b) => rang(a) - rang(b) || (Number(b.priorite) || 0) - (Number(a.priorite) || 0))[0];
-    return '<section class="esp-carte"><div class="esp-carte-tete"><h2>Prochaine action</h2><span class="esp-sous-total">la plus urgente</span></div>'
+    return '<section class="esp-carte"><div class="esp-carte-tete"><h2>Priorité du jour</h2><span class="esp-sous-total">la plus urgente</span></div>'
       + '<div class="esp-liste">' + tacheHtml(t, { montrerJour: true }) + "</div></section>";
   }
 
   const PC_NOMS = {
-    ouvrir_url: "Ouvrir un site", ouvrir_dossier: "Ouvrir un dossier", capture_ecran: "Capture d'écran",
-    verrouiller: "Verrouiller le PC", eteindre: "Éteindre le PC", annuler_extinction: "Annuler l'extinction",
+    ouvrir_url: "Ouvrir un site", ouvrir_dossier: "Ouvrir un dossier", ouvrir_app: "Ouvrir une application",
+    capture_ecran: "Capture d'écran", verrouiller: "Verrouiller le PC", eteindre: "Éteindre le PC",
+    annuler_extinction: "Annuler l'extinction",
   };
 
   function cartePC() {
@@ -435,14 +480,14 @@
   }
 
   function carteEcole() {
-    const e = S.ecole;
+    const ecole = S.ecole;
     let texte;
     let alerte = false;
-    if (!e || !e.maj) {
+    if (!ecole || !ecole.maj) {
       texte = "aucune synchronisation";
       alerte = true;
     } else {
-      const age = (Date.now() - new Date(e.maj).getTime()) / 3600000;
+      const age = (Date.now() - new Date(ecole.maj).getTime()) / 3600000;
       texte = age < 24 ? "synchronisé il y a " + Math.max(1, Math.round(age)) + " h" : "dernière synchro il y a " + Math.round(age / 24) + " j";
       alerte = age > 48;
     }
@@ -469,6 +514,49 @@
       + '<button class="esp-tuile" type="button" data-action="tuile" data-vue="calendrier"><small>Événements</small><b>' + (S.agendaCharge ? "…" : evs.length) + '</b><span class="esp-jauge"><i style="width:' + (evs.length ? "100" : "0") + '%;background:var(--esp-bleu)"></i></span></button>'
       + '<button class="esp-tuile" type="button" data-action="tuile" data-vue="projets"><small>Projets en cours</small><b>' + actifs.length + '</b><span class="esp-jauge"><i style="width:' + (actifs.length ? "100" : "0") + '%;background:var(--esp-ambre)"></i></span></button>'
       + "</div>";
+    const blocJour = '<section class="esp-carte">'
+      + '<div class="esp-carte-tete"><h2>Tâches du jour</h2><span class="esp-sous-total">' + faites + " / " + duJour.length + '</span><button class="esp-bouton petit" type="button" data-action="bilan" title="résumé de la journée">Bilan</button><button class="esp-bouton petit" type="button" data-action="importer-doc" title="lire une photo de document (facture, courrier, convocation)">▣</button></div>'
+      + '<div class="esp-ajout-ligne"><input id="esp-nouvelle-tache" maxlength="300" placeholder="Ex. dentiste jeudi 15h, rendre le dossier vendredi…" autocomplete="off" /><button class="esp-bouton" data-action="dictee" data-cible="esp-nouvelle-tache" type="button" title="dicter">🎤</button><button class="esp-bouton principal" data-action="ajout-tache-jour" type="button">Ajouter</button></div>'
+      + '<div class="esp-liste">' + (duJour.length ? duJour.map((t) => tacheHtml(t, { montrerJour: false })).join("") : vide("Rien pour aujourd'hui", "Écris une tâche ci-dessus, ou dis à JARVIS « ajoute une tâche… ».")) + "</div>"
+      + '<input type="file" id="esp-doc-input" accept="image/*" capture="environment" hidden />'
+      + "</section>";
+    const blocRetard = enRetard.length ? '<section class="esp-carte"><div class="esp-carte-tete"><h2>En retard</h2><span class="esp-sous-total">' + enRetard.length + "</span></div><div class=\"esp-liste\">" + enRetard.map((t) => tacheHtml(t, { montrerJour: true })).join("") + "</div></section>" : "";
+    const blocProjets = '<section class="esp-carte">'
+      + '<div class="esp-carte-tete"><h2>Projets en cours</h2><button class="esp-mini-icone" data-action="nouveau-projet" type="button" title="nouveau projet">＋</button></div>'
+      + (actifs.length ? '<div class="esp-liste">' + actifs.slice(0, 5).map(projetLigne).join("") + "</div>" : vide("Aucun projet", "Crée un projet pour suivre une démarche, un achat ou un entraînement."))
+      + "</section>";
+    const blocAgenda = '<section class="esp-carte">'
+      + '<div class="esp-carte-tete"><h2>Agenda</h2><span class="esp-sous-total">' + (S.agendaCharge ? "…" : evs.length + " événement(s)") + "</span></div>"
+      + (evs.length ? '<div class="esp-agenda-liste">' + evs.map((ev) => agendaLigne(ev)).join("") + "</div>" : vide("Agenda libre", "Aucun événement aujourd'hui sur les deux agendas."))
+      + '<div class="esp-modale-pied"><button class="esp-bouton" type="button" data-action="ouvrir-calendrier">Voir la semaine</button><button class="esp-bouton" type="button" data-action="cal-event">＋ Événement</button></div>'
+      + "</section>";
+    const blocAvenir = '<section class="esp-carte"><div class="esp-carte-tete"><h2>À venir (7 jours)</h2></div>'
+      + (aVenir7().length ? '<div class="esp-liste">' + aVenir7().map((t) => tacheHtml(t, { montrerJour: true })).join("") + "</div>" : vide("Rien de prévu", "Aucune tâche datée dans les sept prochains jours."))
+      + "</section>";
+    const blocRaccourcis = '<section class="esp-carte"><div class="esp-carte-tete"><h2>Raccourcis</h2></div>'
+      + '<div class="esp-liste">'
+      + '<button class="esp-resultat" type="button" data-action="nouvelle-note"><span class="esp-r-ico">▤</span><span><b>Nouvelle note</b><small>un carnet, une idée, une recette</small></span></button>'
+      + '<button class="esp-resultat" type="button" data-action="nouveau-dossier"><span class="esp-r-ico">▦</span><span><b>Nouveau dossier</b><small>achat, sport, administration…</small></span></button>'
+      + '<button class="esp-resultat" type="button" data-action="ouvrir-taches"><span class="esp-r-ico">✓</span><span><b>Toutes les tâches</b><small>en retard, à venir, sans date</small></span></button>'
+      + "</div></section>";
+    const blocOutils = '<details class="esp-carte esp-repli"><summary>À venir et outils<span class="esp-sous-total">7 jours · PC · raccourcis</span></summary><div class="esp-colonne">' + blocAvenir + cartePC() + blocRaccourcis + "</div></details>";
+    const piedDispo = '<div class="esp-dispo-pied"><button class="esp-bouton petit" type="button" data-action="dispo-ouvrir">☷ Changer la mise en page</button></div>';
+
+    if (S.dispo === "essentiel") {
+      return bandeSemaine() + tuiles
+        + '<div class="esp-grille">'
+        + '<div class="esp-colonne">' + prochaineAction() + blocJour + blocRetard + "</div>"
+        + '<div class="esp-colonne">' + carteAlertes() + blocAgenda + "</div>"
+        + "</div>" + piedDispo;
+    }
+    if (S.dispo === "equilibre") {
+      return bandeSemaine() + tuiles
+        + '<div class="esp-grille">'
+        + '<div class="esp-colonne">' + prochaineAction() + blocJour + blocRetard + blocProjets + "</div>"
+        + '<div class="esp-colonne">' + carteAlertes() + blocAgenda + cartePlan() + carteEcole() + "</div>"
+        + "</div>" + blocOutils + piedDispo;
+    }
+
     return bandeSemaine()
       + tuiles
       + '<div class="esp-grille">'
@@ -572,7 +660,7 @@
         morceaux.push('<button class="esp-evenement esp-evenement-tache" type="button" data-action="tache-editer" data-id="' + t.id + '"><b>tâche</b>' + e(t.titre) + "</button>");
       });
       morceaux.push('<button class="esp-jour-ajout" type="button" data-action="jour-ajout" data-date="' + j + '">＋</button>');
-      jours.push('<div class="esp-jour' + (j === today ? " est-aujourdhui" : "") + '"><header><b>' + JOURS_COURTS[d.getDay()] + "</b><span>" + d.getDate() + "</span></header><div class=\"esp-jour-corps\">" + morceaux.join("") + "</div></div>");
+      jours.push('<div class="esp-jour-cal' + (j === today ? " est-aujourdhui" : "") + '"><header><b>' + JOURS_COURTS[d.getDay()] + "</b><span>" + d.getDate() + "</span></header><div class=\"esp-jour-corps\">" + morceaux.join("") + "</div></div>");
     }
     const erreurs = S.agendaErreurs.length ? '<div class="esp-vide" style="text-align:left;padding:8px 2px">Agenda partiel : ' + e(S.agendaErreurs.join(" · ")) + "</div>" : "";
     const ecoleAbsente = S.agendaComptes && S.agendaComptes.ecole === false
@@ -585,7 +673,7 @@
       + '<div class="esp-legende"><span><i class="esp-point"></i>perso</span><span><i class="esp-point ecole"></i>école</span><span><i class="esp-point" style="background:#b7791f"></i>tâches</span><span style="margin-left:auto">' + (S.agendaCharge ? "chargement…" : "") + "</span></div>"
       + erreurs
       + ecoleAbsente
-      + '<div class="esp-semaine">' + jours.join("") + "</div>";
+      + '<div class="esp-semaine-cal">' + jours.join("") + "</div>";
   }
 
   /* ---------- tâches ---------- */
@@ -885,6 +973,7 @@
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ audio: url, mime: audio.type || "audio/wav" }),
+        signal: delai(45000),
       });
       const d = await r.json().catch(() => ({}));
       if (!d.texte) { dire(d.erreur || "je n'ai pas compris"); return; }
@@ -1002,6 +1091,7 @@
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ image, mime: "image/jpeg" }),
+        signal: delai(60000),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || d.erreur) { dire(d.erreur || "lecture impossible", 7000); return; }
@@ -1371,6 +1461,7 @@
       }
       if (ev.target.closest("#esp-menu")) { $("esp-app").classList.toggle("side-ouvert"); return; }
       if (ev.target.closest("#esp-backdrop")) { $("esp-app").classList.remove("side-ouvert"); return; }
+      if (ev.target.id === "esp-disposition") { fermerDispoEspace(); return; }
       if (ev.target.closest("#esp-fermer")) { fermer(); return; }
       if (ev.target.closest("#esp-ajout")) { ouvrirTache(null, undefined); return; }
 
@@ -1502,6 +1593,16 @@
       } else if (a === "google-taches") {
         try { dire("Import de Google Tasks…"); const d = await api("google_taches"); dire((d.importees || 0) + " tâche(s) importée(s)."); await charger(true); }
         catch (err) { dire("Import impossible : " + err.message); }
+      } else if (a === "dispo-ouvrir") {
+        ouvrirDispoEspace();
+      } else if (a === "dispo-fermer") {
+        fermerDispoEspace();
+      } else if (a === "dispo-espace") {
+        S.dispo = ["essentiel", "equilibre", "complet"].includes(b.dataset.dispo) ? b.dataset.dispo : "equilibre";
+        try { localStorage.setItem("jarvis-disposition-espace", S.dispo); } catch (err) { /* stockage indisponible */ }
+        fermerDispoEspace();
+        S.haut = true;
+        rendre();
       } else if (a === "recharger") {
         await charger(); await chargerAgenda(true); dire("Espace rechargé.");
       }
@@ -1635,8 +1736,10 @@
     + '<div class="esp-titre"><h1 id="esp-titre">Aujourd\'hui</h1><p id="esp-sous-titre"></p></div>'
     + '<div class="esp-actions"><label class="esp-recherche"><span>⌕</span><input id="esp-recherche" type="search" placeholder="Rechercher…" autocomplete="off" /></label>'
     + '<button class="esp-ajout" id="esp-ajout" type="button"><span>＋</span><span class="esp-texte-ajout">Ajouter</span></button>'
+    + '<button class="esp-icone" id="esp-disposition-bouton" type="button" data-action="dispo-ouvrir" title="mise en page de l\'espace">☷</button>'
     + '<button class="esp-icone" id="esp-fermer" type="button" title="fermer">✕</button></div></header>'
     + '<main class="esp-vue" id="esp-vue"></main></section></div>'
+    + '<div class="esp-disposition" id="esp-disposition" hidden></div>'
     + '<div class="esp-modale" id="esp-modale" hidden></div>'
     + '<div class="esp-toast" id="esp-toast" hidden></div>';
 

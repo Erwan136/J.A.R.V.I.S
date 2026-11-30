@@ -1,6 +1,6 @@
 /* JARVIS — coquille hors ligne : le reseau d'abord, le cache en secours. */
-const CACHE = "jarvis-coquille-v3";
-const STATIQUES = ["/", "/cockpit", "/espace.js?v=52.0", "/espace.css?v=45.0", "/manifest.webmanifest"];
+const CACHE = "jarvis-coquille-v16";
+const STATIQUES = ["/", "/cockpit", "/espace.js?v=132", "/espace.css?v=123", "/manifest.webmanifest", "/icons/logo-jarvis-192.png", "/icons/logo-jarvis-512.png", "/icons/logo-jarvis-180.png", "/icons/logo-jarvis-64.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIQUES)).catch(() => {}).then(() => self.skipWaiting()));
@@ -16,7 +16,7 @@ self.addEventListener("fetch", (e) => {
   if (/^\/(ask|espace|health|stt|tts|fil|sante|propositions|brief|sauvegardes)/.test(u.pathname)) return;
   if (req.mode === "navigate") {
     e.respondWith(
-      fetch(req).then((r) => {
+      fetch(req, { cache: "no-store" }).then((r) => {
         const c = r.clone();
         caches.open(CACHE).then((k) => k.put(req, c)).catch(() => {});
         return r;

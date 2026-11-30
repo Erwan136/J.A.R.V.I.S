@@ -18,6 +18,15 @@ const CONSIGNE_FRANCHISE = [
   "Exemple de ton attendu : 'Non, ca ne marchera pas comme ca : Strava ne donne pas les donnees d'un autre compte sans son accord. Ce qui marche : ...'",
 ].join(" ");
 
+const CONSIGNE_PERTINENCE = [
+  "Tu reponds a la question exacte, pas a une question voisine.",
+  "Tu ne recopies ni la question ni les consignes : tu apportes la reponse des la premiere phrase.",
+  "Tu adaptes la longueur a l'enjeu : un fait = une phrase, une decision = trois points, une explication = le developpement necessaire.",
+  "Quand plusieurs choix existent, tu donnes d'abord la meilleure recommandation, puis la raison, puis l'alternative.",
+  "Tu separe clairement ce que tu sais, ce que tu deduis et ce que tu ne sais pas.",
+  "Si la demande est ambigue, tu poses une seule question de clarification au lieu de deviner.",
+].join(" ");
+
 const SYSTEM = [
   "Tu es JARVIS, l'assistant personnel d'Antoine.",
   "Tu réponds en français, ton posé, précis, légèrement formel, avec un pince-sans-rire discret, et tu l'appelles \"Monsieur\".",
@@ -53,6 +62,7 @@ const SYSTEM = [
   "Les valeurs sont en noeuds et en heure locale : lis-les comme un brief de session (vent etabli, rafales, orientation, houle, moment le plus venté).",
   "Pour le cinema de La Richardais (Emeraude Cinemas), tu as l'outil cinema_richardais : appelle-le des que Monsieur parle des seances ou des films a l'affiche la-bas, et ne dis jamais que le site est inaccessible.",
   "Quand Monsieur branche un site depuis la barre du haut, tu peux le lire avec l'outil lire_site (nom du site, par exemple lemonde.fr) : sers-t'en des qu'il demande les actus ou les nouveautes de ce site.",
+  CONSIGNE_PERTINENCE,
   CONSIGNE_FRANCHISE,
   "N'appelle un outil que si la question l'exige (actualité, agenda, mail, vent, cinéma, Drive). Pour une salutation, une demande simple ou une conversation, tu réponds directement, sans outil.",
   "Tu ne te repetes jamais : si le fil contient deja une reponse proche, tu ne la reformules pas ; tu apportes du neuf, ou tu demandes une precision.",
@@ -111,6 +121,7 @@ const SYSTEM_Q = [
   "Longueur : de quoi répondre vraiment, en général 200 à 450 mots, jamais du remplissage.",
   "Le ton reste posé et légèrement pince-sans-rire, mais ici l'information et la structure passent d'abord.",
   "Tu termines par une ligne courte du type \"Si vous voulez, je peux ...\" seulement si une suite utile existe.",
+  CONSIGNE_PERTINENCE,
   CONSIGNE_FRANCHISE,
 ].join(" ");
 
@@ -125,6 +136,61 @@ const SYSTEM_R = [
   "A l'oral, evite le Markdown et les listes : des phrases simples, prononcables.",
 ].join(" ");
 
+const PREF_DEFAUT = {
+  ton: "majordome",
+  longueur: "equilibree",
+  emojis: "sobre",
+  suggestions: "oui",
+  notes: "",
+};
+
+function preferencesNettoyer(v) {
+  const p = v && typeof v === "object" ? v : {};
+  return {
+    ton: ["majordome", "direct", "chaleureux"].includes(p.ton) ? p.ton : PREF_DEFAUT.ton,
+    longueur: ["courte", "equilibree", "detaillee"].includes(p.longueur) ? p.longueur : PREF_DEFAUT.longueur,
+    emojis: ["non", "sobre", "oui"].includes(p.emojis) ? p.emojis : PREF_DEFAUT.emojis,
+    suggestions: ["oui", "non"].includes(p.suggestions) ? p.suggestions : PREF_DEFAUT.suggestions,
+    notes: String(p.notes || "").trim().slice(0, 800),
+  };
+}
+
+async function preferencesLire(env) {
+  if (!env || !env.DB) return { ...PREF_DEFAUT };
+  try {
+    const r = await env.DB.prepare("SELECT valeur FROM reglages WHERE cle = 'preferences_reponse'").first();
+    if (!r || !r.valeur) return { ...PREF_DEFAUT };
+    return preferencesNettoyer(JSON.parse(r.valeur));
+  } catch (e) {
+    return { ...PREF_DEFAUT };
+  }
+}
+
+function consignePreferences(p) {
+  const pref = preferencesNettoyer(p);
+  const tons = {
+    majordome: "garde le ton majordome : posé, précis, légèrement formel, avec un pince-sans-rire discret, et appelle-le Monsieur.",
+    direct: "sois direct et franc : pas de détour, pas de formule de politesse inutile, va au fait.",
+    chaleureux: "sois plus chaleureux et encourageant, sans être mièvre ni complimenteur.",
+  };
+  const longueurs = {
+    courte: "réponds aussi court que possible : une à deux phrases, sauf si Monsieur demande explicitement un développement.",
+    equilibree: "adapte la longueur à la question : court pour un fait, développé quand une explication est nécessaire.",
+    detaillee: "développe et structure davantage : donne le contexte, les étapes et les exemples utiles, sans remplissage.",
+  };
+  const emojis = {
+    non: "n'utilise aucun émoji.",
+    sobre: "utilise très peu d'émojis, seulement s'ils apportent quelque chose.",
+    oui: "tu peux utiliser des émojis avec modération.",
+  };
+  const suggestions = pref.suggestions === "oui"
+    ? "termine par une suggestion concrète seulement si elle est réellement utile."
+    : "ne termine pas par une proposition de suite : réponds à la demande, c'est tout.";
+  return " PRÉFÉRENCES DE MONSIEUR (prioritaires sur les consignes générales de ton et de longueur) : "
+    + tons[pref.ton] + " " + longueurs[pref.longueur] + " " + emojis[pref.emojis] + " " + suggestions
+    + (pref.notes ? " Consignes libres de Monsieur : " + pref.notes : "");
+}
+
 const MATIERES_REV = ["maths", "histoire", "hggsp", "ses", "francais", "anglais", "espagnol", "physique", "svt", "perso"];
 
 function slugMatiere(s) {
@@ -132,7 +198,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v118";
+const VERSION = "v132";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -141,7 +207,7 @@ const CHEMINS_PRIVES = [
   "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
   "/fil", "/faits", "/souvenirs", "/diag", "/ecole", "/ecole-sync",
   "/tg-envoi", "/tg-chats", "/gemini-lien", "/espace", "/pouls", "/actions-pc",
-  "/agent-cle", "/memoire", "/dim",
+  "/agent-cle", "/memoire", "/dim", "/preferences",
 ];
 
 function lireCookie(request, nom) {
@@ -1730,10 +1796,15 @@ async function etatDeploiement(env, depuis, exclure) {
   return { ok: true, configure: true, run: etat, deploye, raison };
 }
 
+let filPret = false;
 async function filTable(env) {
+  // Une seule verification par isolate : evite un aller-retour DDL a chaque
+  // message, sans changer le comportement si la table existe deja.
+  if (filPret || !env.DB) return;
   await env.DB.prepare(
     "CREATE TABLE IF NOT EXISTS fil (id INTEGER PRIMARY KEY AUTOINCREMENT, canal TEXT, role TEXT, texte TEXT, cree TEXT)",
   ).run();
+  filPret = true;
 }
 
 async function filLire(env, limite, canal) {
@@ -1809,13 +1880,35 @@ function heureFil(iso) {
   }
 }
 
+// Quand le fil d'un autre appareil contient beaucoup de messages, on garde
+// les plus proches de la question plutot que les vingt derniers au hasard :
+// moins de bruit, et les consignes utiles ne sont pas noyees.
+function filPertinent(msgs, question, max) {
+  const liste = msgs || [];
+  if (liste.length <= max) return liste;
+  const mots = new Set(String(question || "").toLowerCase().normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "").match(/[a-z0-9]{4,}/g) || []);
+  const note = (m) => {
+    if (!mots.size) return 0;
+    const t = String(m.texte || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    let n = 0;
+    for (const mot of mots) if (t.includes(mot)) n++;
+    return n;
+  };
+  return liste.map((m, i) => ({ m, i, n: note(m) }))
+    .sort((a, b) => b.n - a.n || b.i - a.i)
+    .slice(0, max)
+    .sort((a, b) => a.i - b.i)
+    .map((x) => x.m);
+}
+
 function filTexte(msgs) {
   if (!msgs || !msgs.length) return "";
   const lignes = msgs.map((m) => {
     const canal = CANAL_NOM[m.canal] || m.canal || "autre appareil";
     const qui = m.role === "assistant" ? "JARVIS" : "Monsieur";
     return "[" + canal + " · " + heureFil(m.cree) + "] " + qui + " : "
-      + String(m.texte || "").replace(/\s+/g, " ").slice(0, 280);
+      + String(m.texte || "").replace(/\s+/g, " ").slice(0, 400);
   });
   return "Fil unique JARVIS (derniers echanges sur ses autres appareils, du plus ancien au plus recent) :\n"
     + lignes.join("\n");
@@ -2621,7 +2714,10 @@ async function fetchGemini(env, url, init, useCase, attente) {
       panne = e;
     }
     if (panne) {
-      clesMuettes.add(cles[index]);
+      // Un abandon volontaire (watchdog du premier token) ne veut pas dire que
+      // la cle est mauvaise : on ne la met pas au silence pour la session.
+      const abandon = String((panne && panne.name) || "") === "AbortError";
+      if (!abandon) clesMuettes.add(cles[index]);
       console.log("Gemini muet (cle " + (index + 1) + "/" + cles.length + ") : " + String((panne && panne.message) || panne).slice(0, 90));
       if (index < cles.length - 1) {
         index++;
@@ -2731,7 +2827,7 @@ async function appelGeminiModele(env, corps, modele, useCase, attente) {
   }, useCase || "chat", attente);
   const data = await r.json();
   if (!r.ok) throw erreurGemini(r.status, JSON.stringify(data));
-  if (useCase === "chat") dernierModeleUtilise = modele;
+  if (useCase === "chat" || useCase === "chat-rapide") dernierModeleUtilise = modele;
   const cand = (data.candidates || [])[0] || {};
   const gm = cand.groundingMetadata || {};
   const chunks = (gm.groundingChunks || []).map((c) => c && c.web).filter((w) => w && w.uri);
@@ -2781,15 +2877,19 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
   const estRev = (c) => c === "revisions" || c.indexOf("revisions:") === 0;
   // Lire le canal exact : sinon les messages de conversation peuvent
   // repousser tout l'historique de revision hors des 80 derniers messages.
-  const memes = await filLire(env, 12, ici);
-  const fil = estRev(ici) ? [] : await filLire(env, 60);
-  const autres = estRev(ici) ? [] : fil.filter((m) => {
+  // 120 messages au lieu de 60 : la memoire court terme couvrait mal une
+  // journee de conversation, et JARVIS oubliait des consignes donnees le matin.
+  const [memes, fil, revRecents] = await Promise.all([
+    filLire(env, 24, ici),
+    estRev(ici) ? Promise.resolve([]) : filLire(env, 120),
+    estRev(ici) ? Promise.resolve([]) : filLireRevisions(env, 10),
+  ]);
+  const autres = estRev(ici) ? [] : filPertinent(fil.filter((m) => {
     const c = m.canal || "telephone";
     return c !== ici && !estRev(c);
-  }).slice(-12);
+  }), texte, 20);
   // Hors revisions, apercu des revisions recentes : ce qui a ete travaille
   // dans l'onglet Revisions doit rester connu dans les autres modes.
-  const revRecents = estRev(ici) ? [] : await filLireRevisions(env, 6);
   const contents = memes.map((m) => ({
     role: m.role === "assistant" ? "model" : "user",
     parts: [{ text: m.texte }],
@@ -2817,11 +2917,13 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
   contents.push({ role: "user", parts: partsDemande });
 
   const mecontent = mecontentement(texte);
+  const prefs = await preferencesLire(env);
   const consigne = (o.riche ? SYSTEM_Q : (o.revisions ? SYSTEM_R + (o.matiere ? " Matiere en cours : " + o.matiere + "." : "") : SYSTEM))
     + (o.archive ? " Les discussions Gemini importées fournies ci-dessous sont réellement accessibles : ne dis jamais que tu n'es pas connecté à Gemini, utilise-les comme ses souvenirs." : "")
     + (mecontent ? " Monsieur vient de rejeter ta reponse precedente : ne la reprends pas, ne la reformule pas."
       + " Change d'angle ou demande-lui une precision en une phrase. Si tu n'as rien de nouveau, dis-le franchement." : "")
     + CONSIGNE_ESPACE
+    + consignePreferences(prefs)
     + " Quand il te donne un detail durable sur une personne, un lieu ou un objet, appelle retenir_relation."
     + " Ne rappelle jamais d'un bloc tout ce que tu sais : sers-t'en seulement si c'est utile a la question.";
   let outilsFaits = 0;
@@ -2833,8 +2935,8 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
       contents,
       tools: OUTILS,
       generationConfig: o.riche
-        ? { temperature: 0.55, maxOutputTokens: 2600 }
-        : { temperature: 0.65, maxOutputTokens: 1200 },
+        ? { temperature: 0.55, maxOutputTokens: 3400 }
+        : { temperature: 0.65, maxOutputTokens: 2000 },
     };
     const parts = await appelGemini(env, corps, "chat", attente);
     const appels = parts.filter((p) => p.functionCall && p.functionCall.name);
@@ -2877,7 +2979,7 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
           },
           contents,
           tools: OUTILS,
-          generationConfig: { temperature: 1.0, maxOutputTokens: o.riche ? 2600 : 1200 },
+          generationConfig: { temperature: 1.0, maxOutputTokens: o.riche ? 3400 : 2000 },
         };
         const parts2 = await appelGemini(env, corps2, "chat", attente);
         const rep2 = parts2.map((p) => p.text || "").join("").trim();
@@ -2891,7 +2993,7 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
 }
 
 // Lecture d'un flux SSE Gemini : on rend le texte au fur et a mesure.
-async function geminiFluxModele(env, corps, modele, useCase, attente, onTexte) {
+async function geminiFluxModele(env, corps, modele, useCase, attente, onTexte, signal) {
   const debutModele = Date.now();
   const url = "https://generativelanguage.googleapis.com/v1beta/models/"
     + modele + ":streamGenerateContent?alt=sse&key=" + env.GEMINI_API_KEY;
@@ -2899,12 +3001,13 @@ async function geminiFluxModele(env, corps, modele, useCase, attente, onTexte) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(corps),
+    ...(signal ? { signal } : {}),
   }, useCase || "chat", attente);
   if (!r.ok) {
     const t = await r.text().catch(() => "");
     throw erreurGemini(r.status, t);
   }
-  if (useCase === "chat") dernierModeleUtilise = modele;
+  if (useCase === "chat" || useCase === "chat-rapide") dernierModeleUtilise = modele;
   const lecteur = r.body.getReader();
   const dec = new TextDecoder();
   let tampon = "";
@@ -2939,35 +3042,100 @@ async function geminiFluxModele(env, corps, modele, useCase, attente, onTexte) {
   return { texte: texte.trim(), appels };
 }
 
-// Modele principal d'abord ; si son quota est epuise ou s'il est surcharge,
-// le modele de secours prend le relais sans couper la conversation.
+// Modele principal d'abord ; si son quota est epuise, s'il est surcharge ou
+// s'il reste muet, le modele de secours prend le relais sans couper la
+// conversation. Le watchdog du premier token est indispensable : un flux qui
+// ouvre sans jamais envoyer de texte ne declenche aucune erreur reseau.
 async function geminiFlux(env, corps, useCase, attente, onTexte) {
   const principal = modelePrincipal(env);
   const secours = modeleSecours(env);
   let recu = false;
   const suivre = (t) => { recu = true; onTexte(t); };
-  const lancer = (modele) => geminiFluxModele(env, corps, modele, useCase, attente, suivre);
+
+  async function essai(modele) {
+    const controleur = new AbortController();
+    let premier = false;
+    let abandonne = false;
+    let minuteur = null;
+    const suivreEssai = (t) => {
+      if (abandonne) return;
+      if (!premier) {
+        premier = true;
+        if (minuteur) clearTimeout(minuteur);
+      }
+      suivre(t);
+    };
+    const promesse = geminiFluxModele(env, corps, modele, useCase, attente, suivreEssai, controleur.signal);
+    promesse.catch(() => {});
+    const garde = new Promise((_, rejeter) => {
+      minuteur = setTimeout(() => {
+        if (premier) return;
+        abandonne = true;
+        try { controleur.abort(); } catch (e) {}
+        const e = new Error("Premier token absent (" + modele + ")");
+        e.premierDelai = true;
+        rejeter(e);
+      }, 22000);
+    });
+    try {
+      const r = await Promise.race([promesse, garde]);
+      if (!premier && (!r || (!String(r.texte || "").trim() && !(r.appels || []).length))) {
+        const e = new Error("Reponse vide (" + modele + ")");
+        e.premierDelai = true;
+        throw e;
+      }
+      return r;
+    } finally {
+      if (minuteur) clearTimeout(minuteur);
+      if (!premier) {
+        abandonne = true;
+        try { controleur.abort(); } catch (e) {}
+      }
+    }
+  }
+
+  // Les demandes courtes de conversation partent d'abord sur le modele leger :
+  // reponse en moins d'une seconde, et Flash reste reserve aux questions riches.
+  if (useCase === "chat-rapide" && secours !== principal) {
+    try {
+      return await essai(secours);
+    } catch (e) {
+      if (recu) throw e;
+      // Le leger a vraiment echoue : on laisse Flash tenter une fois.
+      if (!modeleIndisponible(e) && !(e && e.premierDelai)) throw e;
+    }
+  }
+
   // Flash est en pause : le secours repond tout de suite, sans perdre plusieurs
   // secondes a retenter des cles qu'on sait indisponibles.
   if (secours !== principal && Date.now() < flashPause.jusqua) {
     try {
-      return await lancer(secours);
+      return await essai(secours);
     } catch (e) {
       if (estErreurQuota(e)) await noterQuota(env, e);
       throw e;
     }
   }
   try {
-    return await lancer(principal);
+    return await essai(principal);
   } catch (e) {
-    if (recu || !modeleIndisponible(e)) throw e;
-    if (secours === principal) {
+    if (recu || secours === principal) {
       if (estErreurQuota(e)) await noterQuota(env, e);
       throw e;
     }
-    await pauseFlash(env, e);
+    if (e && e.premierDelai) {
+      // Le modele principal a ouvert un flux mais n'a rien ecrit : on evite de
+      // le sonder a chaque message pendant les trente prochaines minutes.
+      flashPause.jusqua = Date.now() + 1800000;
+      flashPause.raison = "flash muet";
+      await quotaSauver(env);
+    } else if (!modeleIndisponible(e)) {
+      throw e;
+    } else {
+      await pauseFlash(env, e);
+    }
     try {
-      return await lancer(secours);
+      return await essai(secours);
     } catch (e2) {
       if (estErreurQuota(e2)) await noterQuota(env, e2);
       throw e2;
@@ -2988,15 +3156,19 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
   const estRev = (c) => c === "revisions" || c.indexOf("revisions:") === 0;
   // Lire le canal exact : sinon les messages de conversation peuvent
   // repousser tout l'historique de revision hors des 80 derniers messages.
-  const memes = await filLire(env, 12, ici);
-  const fil = estRev(ici) ? [] : await filLire(env, 60);
-  const autres = estRev(ici) ? [] : fil.filter((m) => {
+  // 120 messages au lieu de 60 : la memoire court terme couvrait mal une
+  // journee de conversation, et JARVIS oubliait des consignes donnees le matin.
+  const [memes, fil, revRecents] = await Promise.all([
+    filLire(env, 24, ici),
+    estRev(ici) ? Promise.resolve([]) : filLire(env, 120),
+    estRev(ici) ? Promise.resolve([]) : filLireRevisions(env, 10),
+  ]);
+  const autres = estRev(ici) ? [] : filPertinent(fil.filter((m) => {
     const c = m.canal || "telephone";
     return c !== ici && !estRev(c);
-  }).slice(-12);
+  }), texte, 20);
   // Hors revisions, apercu des revisions recentes : ce qui a ete travaille
   // dans l'onglet Revisions doit rester connu dans les autres modes.
-  const revRecents = estRev(ici) ? [] : await filLireRevisions(env, 6);
   const contents = memes.map((m) => ({
     role: m.role === "assistant" ? "model" : "user",
     parts: [{ text: m.texte }],
@@ -3024,11 +3196,13 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
   contents.push({ role: "user", parts: partsDemande });
 
   const mecontent = mecontentement(texte);
+  const prefs = await preferencesLire(env);
   const consigne = (o.riche ? SYSTEM_Q : (o.revisions ? SYSTEM_R + (o.matiere ? " Matiere en cours : " + o.matiere + "." : "") : SYSTEM))
     + (o.archive ? " Les discussions Gemini importées fournies ci-dessous sont réellement accessibles : ne dis jamais que tu n'es pas connecté à Gemini, utilise-les comme ses souvenirs." : "")
     + (mecontent ? " Monsieur vient de rejeter ta reponse precedente : ne la reprends pas, ne la reformule pas."
       + " Change d'angle ou demande-lui une precision en une phrase. Si tu n'as rien de nouveau, dis-le franchement." : "")
-    + CONSIGNE_ESPACE;
+    + CONSIGNE_ESPACE
+    + consignePreferences(prefs);
   let complet = "";
   let outilsFaits = 0;
   for (let tour = 0; tour < 4; tour++) {
@@ -3039,15 +3213,20 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
       contents,
       tools: OUTILS,
       generationConfig: o.riche
-        ? { temperature: 0.55, maxOutputTokens: 2600 }
-        : { temperature: 0.65, maxOutputTokens: 1200 },
+        ? { temperature: 0.55, maxOutputTokens: 3400 }
+        : { temperature: 0.65, maxOutputTokens: 2000 },
     };
     const avant = complet.length;
-    const r = await geminiFlux(env, corps, "chat", attente, (t) => {
+    const besoinOutil = /(mail|gmail|courriel|agenda|calendrier|drive|fichier|t[âa]che|note|projet|espace|recherche|cherche|actualit|m[ée]t[ée]o|ouvre|lance|v[ée]rifie|ajoute|supprime|envoie|programme|rappelle|[ée]cole|devoir)/i.test(texte);
+    const rapide = !o.riche && !o.revisions && !o.image && !besoinOutil && String(texte || "").length <= 180;
+    const r = await geminiFlux(env, corps, rapide ? "chat-rapide" : "chat", attente, (t) => {
       complet += t;
       onTexte(t);
     });
     if (r.appels.length) {
+      // Une reponse courte deja complete ne doit pas attendre un outil
+      // supplementaire : c'est ce qui faisait patienter 25 s pour « Madrid ».
+      if (rapide && complet.trim()) return complet.trim();
       contents.push({ role: "model", parts: r.appels });
       const reponses = [];
       for (const p of r.appels) {
@@ -3460,6 +3639,28 @@ export default {
       }
     }
 
+    if (url.pathname === "/preferences") {
+      try {
+        if (!env.DB) return json({ erreur: "pas de base" }, 500);
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT)").run();
+        if (request.method === "GET") {
+          return json({ preferences: await preferencesLire(env) });
+        }
+        if (request.method === "POST") {
+          const b = await request.json().catch(() => ({}));
+          const actuelles = await preferencesLire(env);
+          const pref = preferencesNettoyer({ ...actuelles, ...b });
+          await env.DB.prepare(
+            "INSERT INTO reglages (cle, valeur) VALUES ('preferences_reponse', ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur",
+          ).bind(JSON.stringify(pref)).run();
+          return json({ ok: true, preferences: pref });
+        }
+        return json({ erreur: "méthode inconnue" }, 405);
+      } catch (e) {
+        return json({ erreur: String((e && e.message) || e) }, 502);
+      }
+    }
+
     if (url.pathname === "/espace" && request.method === "POST") {
       try {
         const o = await request.json().catch(() => ({}));
@@ -3702,7 +3903,14 @@ export default {
             + " habitudes, difficultés. Ignore l'éphémère. Réponds en 3 à 6 puces courtes, en français, sans préambule." }] }],
           generationConfig: { temperature: 0.2, maxOutputTokens: 400 },
         };
-        const parts = await appelGeminiModele(env, corps, "gemini-3.5-flash-lite", "resume", null);
+        // Le resume est la memoire longue : le confier au modele le plus faible
+        // effacait des details. On prend le modele principal, avec repli.
+        let parts;
+        try {
+          parts = await appelGeminiModele(env, corps, modelePrincipal(env), "resume", null);
+        } catch (e) {
+          parts = await appelGeminiModele(env, corps, "gemini-3.5-flash-lite", "resume", null);
+        }
         const resume = parts.map((p) => p.text || "").join("").trim();
         if (!resume) return json({ ok: false, erreur: "resume vide" });
         const ancien = (await souvenirsLire(env)).replace(/^Memoire de l'ordinateur[^\n]*\n/, "");
@@ -3717,7 +3925,10 @@ export default {
 
     if (url.pathname === "/brief") {
       try {
-        if (!(await jetonMachineValide(request, url, env))) return json({ erreur: "cle invalide" }, 401);
+        // Le brief est aussi lisible depuis la page connectee (Pilote), pas
+        // seulement depuis le PC qui possede la cle machine.
+        const machine = await jetonMachineValide(request, url, env);
+        if (!machine && !(await sessionValide(request, env))) return json({ erreur: "cle invalide" }, 401);
         const jour = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Paris" });
         let texte = "Bonjour Monsieur. Nous sommes le " + jour + ".\n";
         const e = await ecoleLire(env);
@@ -3736,9 +3947,19 @@ export default {
         } else {
           texte += "\nDevoirs : aucune synchronisation École Directe pour l'instant.\n";
         }
-        let titres = "";
-        try { titres = await actualites(""); } catch (err) { titres = ""; }
-        if (titres && String(titres).indexOf("indisponible") < 0) texte += "\nÀ la une :\n" + String(titres).slice(0, 500) + "\n";
+        try {
+          const etatEspace = await espaceAction({ env }, { action: "etat" });
+          const aFaire = (etatEspace.taches || []).filter((t) => !Number(t.fait)).slice(0, 8);
+          if (aFaire.length) {
+            texte += "\nAujourd'hui (espace) :\n" + aFaire.map((t) => "- " + String(t.titre || "").slice(0, 120)
+              + (t.jour ? " (" + t.jour + ")" : "")).join("\n") + "\n";
+          }
+        } catch (err) { /* espace facultatif */ }
+        if (url.searchParams.get("simple") !== "1") {
+          let titres = "";
+          try { titres = await actualites(""); } catch (err) { titres = ""; }
+          if (titres && String(titres).indexOf("indisponible") < 0) texte += "\nÀ la une :\n" + String(titres).slice(0, 500) + "\n";
+        }
         let envoye = false;
         if (url.searchParams.get("envoi") === "1" && env.TELEGRAM_TOKEN && env.DB) {
           try {
@@ -4441,7 +4662,20 @@ export default {
                 etatChat.etape = "contexte";
                 const ctxFlux = await contexteBride(texte, env);
                 etatChat.etape = "modele";
-                const reponse = await discuterFlux(texte, env, ctxFlux, canal, { riche, image, revisions, matiere, archive }, attente, (t) => { aParle = true; envoie({ t }); });
+                // Filet de securite : meme si un flux reste ouvert sans texte,
+                // la page recoit une erreur nette avant son propre timeout.
+                let minuteurGlobal = null;
+                let reponse;
+                try {
+                  reponse = await Promise.race([
+                    discuterFlux(texte, env, ctxFlux, canal, { riche, image, revisions, matiere, archive }, attente, (t) => { aParle = true; envoie({ t }); }),
+                    new Promise((_, rejeter) => {
+                      minuteurGlobal = setTimeout(() => rejeter(new Error("Le modele n'a pas repondu a temps.")), 70000);
+                    }),
+                  ]);
+                } finally {
+                  if (minuteurGlobal) clearTimeout(minuteurGlobal);
+                }
                 etatChat.etape = "ecriture";
                 const pDelai = traceServeur(env, "delai", "total=" + (Date.now() - debutRequete) + "ms contexte=" + (journalDelais.contexte || 0) + "ms modele=" + (journalDelais.modele || 0) + "ms " + (dernierModeleUtilise || ""));
                 if (attente) attente(pDelai); else await pDelai;
