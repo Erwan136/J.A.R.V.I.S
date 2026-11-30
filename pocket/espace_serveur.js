@@ -1304,6 +1304,7 @@ export async function poulsEspace(ctx) {
 
 async function executerAction(ctx, o) {
   const action = texte(o.action, 40) || "etat";
+  if (action === "reamenager") return await reamenagerEspace(ctx.env);
   if (action === "etat") return await etat(ctx);
   if (action === "tache") return await tacheAction(ctx, o);
   if (action === "projet") return await projetAction(ctx, o);
@@ -1334,7 +1335,7 @@ export async function espaceAction(ctx, o) {
       || action === "alertes" || action === "export" || action === "import"
       || action === "agenda" || action === "rappels" || action === "google_taches"
       || action === "fichier" || action === "sauvegarde" || action === "annuler"
-      || action === "pc") {
+      || action === "reamenager" || action === "pc") {
     return await executerAction(ctx, o);
   }
   const avant = await instantane(ctx, action, o);

@@ -2972,6 +2972,57 @@ const prefEnregistrer = document.getElementById("pref-enregistrer");
 if (prefEnregistrer) prefEnregistrer.addEventListener("click", enregistrerPrefs);
 const questionnaireAppliquer = document.getElementById("questionnaire-appliquer");
 if (questionnaireAppliquer) questionnaireAppliquer.addEventListener("click", appliquerQuestionnaire);
+
+/* Réaménagement complet : sauvegarde obligatoire, double confirmation, puis
+   remise à zéro des seules tables de l'espace personnel. */
+async function reamenagerEspaceComplet() {
+  if (!confirm("Réaménager tout l'espace ?\n\nTâches, projets, dossiers, notes et fiches seront supprimés. Une sauvegarde JSON sera téléchargée avant.")) return;
+  try {
+    const r = await fetch("/espace", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+      body: JSON.stringify({ action: "export" }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || d.ok === false) throw new Error(d.erreur || ("sauvegarde refusée " + r.status));
+    const blob = new Blob([JSON.stringify(d, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    const url = URL.createObjectURL(blob);
+    a.href = url;
+    a.download = "jarvis-espace-avant-reamenagement-" + new Date().toISOString().slice(0, 10) + ".json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  } catch (e) {
+    toast("Réaménagement annulé : sauvegarde impossible");
+    return;
+  }
+  const mot = prompt("Sauvegarde téléchargée.\nTape EFFACER pour confirmer la remise à zéro de l'espace.");
+  if (mot !== "EFFACER") { toast("Réaménagement annulé"); return; }
+  try {
+    const r = await fetch("/espace", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+      body: JSON.stringify({ action: "reamenager" }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || d.ok === false) throw new Error(d.erreur || ("refus " + r.status));
+    toast("espace réaménagé — choisis ta mise en page");
+    const ouvrir = document.getElementById("espace-bouton");
+    if (ouvrir) ouvrir.click();
+    setTimeout(() => {
+      const dispo = document.getElementById("esp-disposition-bouton");
+      if (dispo) dispo.click();
+    }, 600);
+  } catch (e) {
+    toast("Réaménagement impossible : " + String((e && e.message) || e));
+  }
+}
+const boutonResetEspace = document.getElementById("espace-reset-bouton");
+if (boutonResetEspace) boutonResetEspace.addEventListener("click", reamenagerEspaceComplet);
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   if (voilePrefs && !voilePrefs.hidden) voilePrefs.hidden = true;
