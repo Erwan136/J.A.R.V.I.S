@@ -869,15 +869,15 @@ async function appelModele(contents) {
 // Le contexte grossit a chaque lecture et noie le modele : on tronque les
 // vieux resultats d'outils, jamais les messages recents.
 function compacter(contents, garde) {
-  const recents = garde || 8;
+  const recents = garde || 10;
   if (contents.length <= recents + 4) return;
   for (let i = 1; i < contents.length - recents; i++) {
     const parts = (contents[i] && contents[i].parts) || [];
     for (const p of parts) {
       const r = p && p.functionResponse;
       const t = r && r.response && r.response.resultat;
-      if (typeof t !== "string" || t.length <= 400) continue;
-      r.response.resultat = t.slice(0, 220) + "\n[… résultat ancien tronqué pour alléger le contexte]";
+      if (typeof t !== "string" || t.length <= 700) continue;
+      r.response.resultat = t.slice(0, 600) + "\n[… résultat ancien tronqué pour alléger le contexte]";
     }
   }
 }
@@ -901,8 +901,20 @@ function motsCles(demande) {
     "pleins", "plein", "ajouter", "supprimer", "modifier", "nouveau", "nouvelle", "prepare", "preparer",
     "voudrais", "aimerais", "besoin", "alors", "donc", "comme",
   ]);
-  return [...new Set((normaliserTexte(demande).match(/[a-z0-9]{4,}/g) || [])
-    .filter((m) => !stop.has(m)))].slice(0, 16);
+  const brut = String(demande || "");
+  const termes = new Set();
+  const ajouter = (s) => {
+    for (const m of normaliserTexte(s).match(/[a-z0-9]{3,}/g) || []) {
+      if (!stop.has(m)) termes.add(m);
+    }
+  };
+  // Un libellé entre guillemets est souvent le texte exact affiché à l'écran :
+  // c'est le meilleur indice pour retrouver le bon fichier.
+  for (const m of brut.matchAll(/[«"'`“”‘’]([^"'`«»“”‘’]{2,80})[»"'`“”‘’]/g)) ajouter(m[1]);
+  // Identifiants techniques : #id, .classe, /route, snake_case, camelCase.
+  for (const m of brut.matchAll(/(?:#[\w-]{2,}|[./][\w-]{2,}|\b[a-zA-Z_][\w]*(?:_[a-zA-Z0-9]+)+\b|\b[a-z]+[A-Z][a-zA-Z0-9]*\b)/g)) ajouter(m[0]);
+  for (const m of normaliserTexte(brut).match(/[a-z0-9]{4,}/g) || []) ajouter(m);
+  return [...termes].slice(0, 28);
 }
 
 function extraireJsonPatch(texte) {
@@ -923,6 +935,11 @@ function contextePatch(demande) {
     "pocket/public/index.html",
     "pocket/public/espace.js",
     "pocket/public/espace.css",
+    "pocket/public/cockpit.html",
+    "pocket/public/sante.html",
+    "pocket/public/planning.js",
+    "pocket/public/sw.js",
+    "pocket/public/manifest.webmanifest",
     "pocket/worker.js",
     "pocket/espace_serveur.js",
     "agent/agent.mjs",
@@ -930,9 +947,9 @@ function contextePatch(demande) {
   ];
   const plans = [];
   const extraits = [];
-  let budget = 14000;
+  let budget = 24000;
   for (const rel of fichiers) {
-    if (extraits.length >= 8) break;
+    if (extraits.length >= 12) break;
     const p = path.join(ROOT, rel);
     if (!fs.existsSync(p)) continue;
     const lignes = fs.readFileSync(p, "utf8").split("\n");
@@ -940,15 +957,15 @@ function contextePatch(demande) {
     plans.push(affiche + " (" + lignes.length + " lignes)");
     const norm = lignes.map(normaliserTexte);
     const fenetres = [];
-    // Trois occurrences maximum par mot, avec une fenetre autour de chacune.
+    // Quatre occurrences maximum par mot, avec une fenetre autour de chacune.
     for (const mot of mots) {
       let vus = 0;
-      for (let i = 0; i < lignes.length && vus < 3; i++) {
+      for (let i = 0; i < lignes.length && vus < 4; i++) {
         if (!norm[i].includes(mot)) continue;
         vus++;
         fenetres.push({
-          a: Math.max(0, i - 35),
-          b: Math.min(lignes.length - 1, i + 55),
+          a: Math.max(0, i - 40),
+          b: Math.min(lignes.length - 1, i + 70),
           mot,
         });
       }
@@ -969,7 +986,7 @@ function contextePatch(demande) {
     }
     zones.sort((x, y) => y.mots.size - x.mots.size || x.a - y.a);
     const retenues = [];
-    for (const z of zones.slice(0, 6)) {
+    for (const z of zones.slice(0, 8)) {
       const bloc = lignes.slice(z.a, z.b + 1).join("\n");
       if (bloc.length > budget) continue;
       retenues.push({ z, bloc });
@@ -977,7 +994,7 @@ function contextePatch(demande) {
     }
     retenues.sort((x, y) => x.z.a - y.z.a);
     for (const { z, bloc } of retenues) {
-      if (extraits.length >= 8) break;
+      if (extraits.length >= 12) break;
       extraits.push("--- " + affiche + " (lignes " + (z.a + 1) + " a " + (z.b + 1) + ") ---\n" + bloc);
     }
   }
@@ -1045,7 +1062,7 @@ async function bouclePatchRapide(proposition) {
     "- 1 a 4 edits maximum ; chaque `ancien` doit etre copie EXACTEMENT depuis les extraits et n'apparaitre qu'une seule fois.",
     "- Ne reecris jamais un fichier entier ; ne touche pas a .env, package-lock.json, dist/, node_modules/.",
     "- Pour supprimer un bouton, supprime le bloc qui le cree, pas tout le composant.",
-    "- Si tu ne peux pas faire la modification avec les extraits, renvoie {\"edits\":[],\"raison\":\"...\"}.",
+    "- Si les extraits ne contiennent pas exactement le texte à changer, renvoie {\"edits\":[],\"raison\":\"...\"} : ne devine jamais un autre fichier.",
     "Format STRICT : {\"edits\":[{\"chemin\":\"public/index.html\",\"ancien\":\"...\",\"nouveau\":\"...\"}],\"resume\":\"...\"}",
   ].join("\n");
   let erreur = "";
@@ -1340,7 +1357,18 @@ async function appliquer(proposition) {
   }
   try {
     gh(["pr", "merge", branche, "--squash", "--delete-branch"]);
-    await majProposition(proposition.id, "appliquee", "PR fusionnée. Le déploiement Freebuff reste à faire.");
+    let commit = "";
+    try {
+      git(["fetch", "origin", "main"]);
+      commit = git(["rev-parse", "--short", "origin/main"]).trim();
+    } catch (e) { /* le statut reste utile sans le hash */ }
+    await majProposition(
+      proposition.id,
+      "appliquee",
+      "PR fusionnée" + (commit ? " (commit " + commit + ")" : "")
+        + " sur GitHub. La preview Freebuff est construite depuis un autre workspace : "
+        + "la modification n'y est pas encore appliquée. Il faut l'appliquer dans le workspace, puis redéployer.",
+    );
     return true;
   } catch (e) {
     await majProposition(proposition.id, "refusee", "Fusion impossible : " + String(e.stderr || e.message || e).slice(0, 300));
