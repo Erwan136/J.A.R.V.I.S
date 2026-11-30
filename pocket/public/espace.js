@@ -16,18 +16,54 @@
     objectifs: [], jalons: [], alertes: [], journal: [], pc: [],
     semaine: lundiDe(new Date()), ecole: null, agenda: [], agendaCle: "", agendaCharge: false, agendaErreurs: [], agendaComptes: {},
     filtre: "jour", projet: null, dossier: null, requete: "", haut: true,
-    vus: new Set(), envoi: 0, dispo: "equilibre",
+    vus: new Set(), envoi: 0, dispo: "equilibre", perso: null, persoDraft: null,
   };
+
+  const BLOCS_PERSO = [
+    { id: "semaine", nom: "Bandeau de la semaine", col: "plein" },
+    { id: "tuiles", nom: "Tuiles de synthèse", col: "plein" },
+    { id: "priorite", nom: "Priorité du jour", col: "gauche" },
+    { id: "jour", nom: "Tâches du jour", col: "gauche" },
+    { id: "retard", nom: "En retard", col: "gauche" },
+    { id: "projets", nom: "Projets en cours", col: "gauche" },
+    { id: "agenda", nom: "Agenda", col: "droite" },
+    { id: "plan", nom: "Plan de la journée", col: "droite" },
+    { id: "ecole", nom: "École", col: "droite" },
+    { id: "alertes", nom: "Alertes de JARVIS", col: "droite" },
+    { id: "pc", nom: "PC", col: "droite" },
+    { id: "avenir", nom: "À venir (7 jours)", col: "droite" },
+    { id: "raccourcis", nom: "Raccourcis", col: "droite" },
+  ];
+
+  function persoNormaliser(brut) {
+    const connus = new Map(BLOCS_PERSO.map((b) => [b.id, b]));
+    const vus = new Set();
+    const liste = [];
+    (Array.isArray(brut) ? brut : []).forEach((x) => {
+      if (!x || !connus.has(x.id) || vus.has(x.id)) return;
+      vus.add(x.id);
+      liste.push({ id: x.id, col: ["gauche", "droite", "plein"].includes(x.col) ? x.col : "gauche", visible: x.visible !== false });
+    });
+    BLOCS_PERSO.forEach((b) => {
+      if (!vus.has(b.id)) liste.push({ id: b.id, col: b.col, visible: true });
+    });
+    return liste;
+  }
+
   try {
     const d = localStorage.getItem("jarvis-disposition-espace");
-    if (["essentiel", "equilibre", "complet"].includes(d)) S.dispo = d;
+    if (["essentiel", "equilibre", "complet", "libre"].includes(d)) S.dispo = d;
+    const p = localStorage.getItem("jarvis-espace-libre");
+    if (p) S.perso = persoNormaliser(JSON.parse(p));
   } catch (err) { /* stockage indisponible */ }
+  if (!S.perso) S.perso = persoNormaliser(null);
+  S.persoDraft = S.perso.map((b) => ({ ...b }));
 
   // Le questionnaire de l'accueil peut changer la disposition de l'espace
   // sans fermer puis rouvrir l'espace.
   window.addEventListener("jarvis-disposition-espace", (ev) => {
     const d = ev && ev.detail;
-    if (!["essentiel", "equilibre", "complet"].includes(d)) return;
+    if (!["essentiel", "equilibre", "complet", "libre"].includes(d)) return;
     S.dispo = d;
     if (S.ouvert) rendre();
   });
@@ -365,7 +401,42 @@
     { id: "essentiel", nom: "Essentiel", texte: "priorité, tâches du jour, agenda et alertes" },
     { id: "equilibre", nom: "Équilibré", texte: "l'essentiel + projets, plan et école ; les outils sont repliés" },
     { id: "complet", nom: "Complet", texte: "toutes les cartes : suivi, PC, échéances et raccourcis" },
+    { id: "libre", nom: "Libre", texte: "tu choisis les cartes, leur ordre et leur colonne" },
   ];
+
+  function boutonsPerso() {
+    return '<div class="esp-perso-actions">'
+      + '<button type="button" class="esp-bouton" data-action="perso-retour">← Modèles</button>'
+      + '<button type="button" class="esp-bouton" data-action="perso-reset">Réinitialiser</button>'
+      + '<button type="button" class="esp-bouton principal" data-action="perso-enregistrer">Garder cette disposition</button>'
+      + "</div>";
+  }
+
+  function ouvrirPersoEspace() {
+    const p = $("esp-disposition");
+    if (!p) return;
+    S.persoDraft = (S.perso || persoNormaliser(null)).map((b) => ({ ...b }));
+    p.hidden = false;
+    p.innerHTML = '<div class="esp-disposition-carte esp-disposition-large">'
+      + '<div class="esp-disposition-tete"><b>Ma disposition libre</b><button type="button" data-action="dispo-fermer" title="fermer">✕</button></div>'
+      + '<p>Coche les cartes à afficher, choisis leur colonne et monte-les ou descends-les. Le choix est gardé sur cet appareil.</p>'
+      + '<div class="esp-perso-liste">'
+      + S.persoDraft.map((b, i) => {
+        const def = BLOCS_PERSO.find((x) => x.id === b.id);
+        if (!def) return "";
+        return '<div class="esp-perso-ligne' + (b.visible ? "" : " off") + '">'
+          + '<label><input type="checkbox" data-action="perso-visible" data-id="' + attr(b.id) + '"' + (b.visible ? " checked" : "") + ' /><b>' + e(def.nom) + '</b></label>'
+          + '<select data-action="perso-col" data-id="' + attr(b.id) + '" aria-label="colonne de ' + attr(def.nom) + '">'
+          + '<option value="gauche"' + (b.col === "gauche" ? " selected" : "") + '>Gauche</option>'
+          + '<option value="droite"' + (b.col === "droite" ? " selected" : "") + '>Droite</option>'
+          + '<option value="plein"' + (b.col === "plein" ? " selected" : "") + '>Pleine largeur</option>'
+          + "</select>"
+          + '<button type="button" class="esp-perso-fleche" data-action="perso-haut" data-id="' + attr(b.id) + '" title="monter"' + (i === 0 ? " disabled" : "") + '>↑</button>'
+          + '<button type="button" class="esp-perso-fleche" data-action="perso-bas" data-id="' + attr(b.id) + '" title="descendre"' + (i === S.persoDraft.length - 1 ? " disabled" : "") + '>↓</button>'
+          + "</div>";
+      }).join("")
+      + "</div>" + boutonsPerso() + "</div>";
+  }
 
   function ouvrirDispoEspace() {
     const p = $("esp-disposition");
@@ -373,10 +444,12 @@
     p.hidden = false;
     p.innerHTML = '<div class="esp-disposition-carte">'
       + '<div class="esp-disposition-tete"><b>Mise en page de l\'espace</b><button type="button" data-action="dispo-fermer" title="fermer">✕</button></div>'
-      + '<p>Choisis ce que tu veux voir en arrivant. Le choix est gardé sur cet appareil.</p>'
+      + '<p>Choisis un modèle, ou façonne toi-même les cartes de ton espace.</p>'
       + '<div class="esp-dispo-choix">'
       + DISPOS_ESPACE.map((d) => '<button type="button" data-action="dispo-espace" data-dispo="' + d.id + '" class="' + (S.dispo === d.id ? "actif" : "") + '"><b>' + e(d.nom) + '</b><small>' + e(d.texte) + "</small></button>").join("")
-      + "</div></div>";
+      + "</div>"
+      + '<button type="button" class="esp-bouton principal esp-dispo-personnaliser" data-action="dispo-personnaliser">🛠 Personnaliser mes cartes</button>'
+      + "</div>";
   }
 
   function fermerDispoEspace() {
@@ -540,7 +613,31 @@
       + '<button class="esp-resultat" type="button" data-action="ouvrir-taches"><span class="esp-r-ico">✓</span><span><b>Toutes les tâches</b><small>en retard, à venir, sans date</small></span></button>'
       + "</div></section>";
     const blocOutils = '<details class="esp-carte esp-repli"><summary>À venir et outils<span class="esp-sous-total">7 jours · PC · raccourcis</span></summary><div class="esp-colonne">' + blocAvenir + cartePC() + blocRaccourcis + "</div></details>";
-    const piedDispo = '<div class="esp-dispo-pied"><button class="esp-bouton petit" type="button" data-action="dispo-ouvrir">☷ Changer la mise en page</button></div>';
+    const piedDispo = '<div class="esp-dispo-pied"><button class="esp-bouton petit" type="button" data-action="dispo-ouvrir">☷ Changer la mise en page</button><button class="esp-bouton petit" type="button" data-action="dispo-personnaliser">🛠 Personnaliser</button></div>';
+
+    if (S.dispo === "libre") {
+      const rendu = {
+        semaine: bandeSemaine(),
+        tuiles,
+        priorite: prochaineAction(),
+        jour: blocJour,
+        retard: blocRetard,
+        projets: blocProjets,
+        agenda: blocAgenda,
+        plan: cartePlan(),
+        ecole: carteEcole(),
+        alertes: carteAlertes(),
+        pc: cartePC(),
+        avenir: blocAvenir,
+        raccourcis: blocRaccourcis,
+      };
+      const cartes = (S.perso || persoNormaliser(null)).filter((b) => b.visible).map((b) => {
+        const contenu = rendu[b.id];
+        if (!contenu) return "";
+        return '<div class="esp-perso-bloc ' + e(b.col) + '">' + contenu + "</div>";
+      }).join("");
+      return '<div class="esp-grille esp-grille-perso">' + cartes + "</div>" + piedDispo;
+    }
 
     if (S.dispo === "essentiel") {
       return bandeSemaine() + tuiles
@@ -1598,13 +1695,57 @@
       } else if (a === "dispo-fermer") {
         fermerDispoEspace();
       } else if (a === "dispo-espace") {
-        S.dispo = ["essentiel", "equilibre", "complet"].includes(b.dataset.dispo) ? b.dataset.dispo : "equilibre";
+        const choix = ["essentiel", "equilibre", "complet", "libre"].includes(b.dataset.dispo) ? b.dataset.dispo : "equilibre";
+        S.dispo = choix;
         try { localStorage.setItem("jarvis-disposition-espace", S.dispo); } catch (err) { /* stockage indisponible */ }
+        if (choix === "libre") { ouvrirPersoEspace(); return; }
         fermerDispoEspace();
         S.haut = true;
         rendre();
+      } else if (a === "dispo-personnaliser") {
+        ouvrirPersoEspace();
+      } else if (a === "perso-retour") {
+        ouvrirDispoEspace();
+      } else if (a === "perso-reset") {
+        S.persoDraft = persoNormaliser(null).map((x) => ({ ...x }));
+        ouvrirPersoEspace();
+      } else if (a === "perso-haut" || a === "perso-bas") {
+        const id = b.dataset.id;
+        const i = S.persoDraft.findIndex((x) => x.id === id);
+        const j = a === "perso-haut" ? i - 1 : i + 1;
+        if (i >= 0 && j >= 0 && j < S.persoDraft.length) {
+          const x = S.persoDraft[i];
+          S.persoDraft[i] = S.persoDraft[j];
+          S.persoDraft[j] = x;
+        }
+        ouvrirPersoEspace();
+      } else if (a === "perso-enregistrer") {
+        S.perso = persoNormaliser(S.persoDraft);
+        S.dispo = "libre";
+        try {
+          localStorage.setItem("jarvis-espace-libre", JSON.stringify(S.perso));
+          localStorage.setItem("jarvis-disposition-espace", "libre");
+        } catch (err) { /* stockage indisponible */ }
+        fermerDispoEspace();
+        S.haut = true;
+        rendre();
+        dire("Disposition libre enregistrée.");
       } else if (a === "recharger") {
         await charger(); await chargerAgenda(true); dire("Espace rechargé.");
+      }
+    });
+
+    racine.addEventListener("change", (ev) => {
+      const t = ev.target;
+      if (!t || !t.dataset || !t.dataset.action || !Array.isArray(S.persoDraft)) return;
+      const b = S.persoDraft.find((x) => x.id === t.dataset.id);
+      if (!b) return;
+      if (t.dataset.action === "perso-visible") {
+        b.visible = !!t.checked;
+        const ligne = t.closest(".esp-perso-ligne");
+        if (ligne) ligne.classList.toggle("off", !b.visible);
+      } else if (t.dataset.action === "perso-col") {
+        b.col = ["gauche", "droite", "plein"].includes(t.value) ? t.value : "gauche";
       }
     });
 
