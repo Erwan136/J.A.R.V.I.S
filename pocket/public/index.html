@@ -256,6 +256,10 @@
   .prop { border: 1px solid rgba(255, 179, 71, 0.22); border-radius: 10px; padding: 14px 16px; background: rgba(24, 18, 8, 0.55); }
   .prop b { color: var(--gold); font-family: var(--sans); font-size: 14px; letter-spacing: 0; font-weight: 600; }
   .prop .etat { display: block; margin-top: 4px; font-size: 9.5px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
+  .prop-suivi { margin-top: 8px; font-size: 10px; line-height: 1.55; letter-spacing: 0.05em; color: var(--muted); overflow-wrap: anywhere; }
+  .prop-suivi.ok { color: #86e0b6; }
+  .prop-suivi.ko { color: #e0a45a; }
+  .prop-suivi a { color: var(--cy); text-decoration: underline; }
   .prop pre {
     white-space: pre-wrap; word-break: break-word; font-family: var(--mono); font-size: 11.5px; line-height: 1.5;
     color: #cfe6f2; background: rgba(3, 8, 14, 0.85); border: 1px solid rgba(95, 230, 255, 0.12);
@@ -624,7 +628,7 @@
     <div class="demande-etat" id="demande-agent-etat"></div>
     <div class="panneau-barre">
       <span style="flex:1 1 auto; font-size:10px; letter-spacing:0.1em; color:var(--muted); line-height:1.6;">
-        L'agent prépare la modification depuis ta demande. Oui : il fusionne. Non : il abandonne. Rien à faire sur GitHub.
+        L'agent prépare la modification depuis ta demande. Oui : il fusionne. « Déployer sur Cloudflare » publie la version fusionnée ; la preview Freebuff reste un environnement séparé.
       </span>
       <button id="rafraichir-propositions" type="button" title="rafraîchir">⟳</button>
       <button id="vider-historique-btn" type="button" title="vider l'historique">🗑</button>
@@ -2084,6 +2088,7 @@ const panneauProps = document.getElementById("propositions");
 const listeProps = document.getElementById("liste-propositions");
 const nbProps = document.getElementById("nb-props");
 const URL_PROPS = "/propositions";
+const URL_DEPLOIEMENT = "/deploiement";
 const formDemande = document.getElementById("demande-agent");
 const champDemande = document.getElementById("demande-agent-texte");
 const boutonDemande = document.getElementById("demande-agent-envoyer");
@@ -2142,13 +2147,90 @@ async function majBadge() {
   return liste;
 }
 
+function afficherSuivi(el, texte, genre, url) {
+  el.hidden = false;
+  el.className = "prop-suivi" + (genre ? " " + genre : "");
+  el.textContent = texte;
+  if (url) {
+    const a = document.createElement("a");
+    a.href = String(url);
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.textContent = "voir le run";
+    el.appendChild(document.createTextNode(" · "));
+    el.appendChild(a);
+  }
+}
+
+const suiviDeploiements = new Map();
+
+function majSuiviDeploiement(id, texte, genre, url, actif) {
+  const cle = Number(id);
+  suiviDeploiements.set(cle, { texte, genre: genre || "", url: url || "", actif: !!actif });
+  document.querySelectorAll('[data-suivi="' + cle + '"]').forEach((el) => {
+    const s = suiviDeploiements.get(cle);
+    if (s) afficherSuivi(el, s.texte, s.genre, s.url);
+  });
+}
+
+async function suivreDeploiement(p, bouton, depuis, exclure) {
+  const debut = Date.now();
+  const limite = 15 * 60 * 1000;
+  while (Date.now() - debut < limite) {
+    let d;
+    try {
+      const q = new URLSearchParams();
+      if (depuis) q.set("depuis", depuis);
+      if (exclure) q.set("exclure", String(exclure));
+      const r = await fetch(URL_DEPLOIEMENT + (q.toString() ? "?" + q.toString() : ""), { cache: "no-store" });
+      d = await r.json().catch(() => ({}));
+      if (!r.ok || d.ok === false) throw new Error(d.erreur || ("refus " + r.status));
+    } catch (e) {
+      majSuiviDeploiement(p.id, "Suivi interrompu : " + String((e && e.message) || e), "ko", "", false);
+      if (bouton && bouton.isConnected) bouton.disabled = false;
+      return;
+    }
+    if (d.en_attente || !d.run) {
+      majSuiviDeploiement(p.id, "GitHub n'a pas encore démarré le workflow…", "", "", true);
+    } else {
+      const actif = d.run.statut !== "completed";
+      const texte = actif
+        ? "Déploiement " + (d.run.statut === "queued" ? "en attente" : "en cours") + "…"
+        : d.deploye === true
+          ? "Déployé sur Cloudflare."
+          : (d.raison || "Le workflow est terminé sans publication.");
+      majSuiviDeploiement(p.id, texte, d.deploye === true ? "ok" : (actif ? "" : "ko"), d.run.url, actif);
+      if (!actif) {
+        if (d.deploye === true) {
+          toast("déployé sur Cloudflare");
+          const marque = await decider(p.id, "en_ligne", "Déploiement Cloudflare terminé : l'application est à jour.");
+          if (marque) {
+            suiviDeploiements.delete(Number(p.id));
+            dessinerPropositions(await majBadge());
+          } else {
+            toast("déployé, mais proposition non marquée");
+            if (bouton && bouton.isConnected) bouton.disabled = false;
+          }
+        } else if (bouton && bouton.isConnected) {
+          bouton.disabled = false;
+        }
+        return;
+      }
+    }
+    await new Promise((r) => setTimeout(r, 5000));
+  }
+  majSuiviDeploiement(p.id, "Suivi arrêté après 15 min — ouvre le run GitHub.", "ko", "", false);
+  if (bouton && bouton.isConnected) bouton.disabled = false;
+}
+
 function etatLisible(statut, cible) {
   if (statut === "a_generer") return "le PC prépare la modification…";
   if (statut === "a_generer_web") return "Codebuff prépare la modification…";
   if (statut === "attente" || statut === "attente_web") return "en attente de ta décision";
   if (statut === "validee") return "validée — le PC va l'appliquer";
   if (statut === "validee_web") return "validée — l'agent GitHub fusionne";
-  if (statut === "appliquee") return cible === "web" ? "fusionnée — déploiement Freebuff à faire" : "appliquée et compilée";
+  if (statut === "appliquee") return cible === "web" ? "fusionnée sur GitHub — à déployer sur Cloudflare" : "appliquée et compilée";
+  if (statut === "en_ligne") return "en ligne";
   if (statut === "refusee") return "refusée";
   if (statut === "annulee") return "préparation annulée";
   return statut || "";
@@ -2249,6 +2331,44 @@ function blocProposition(p) {
     }, "ok"));
     bloc.appendChild(actes);
   }
+  if (p.statut === "appliquee" && p.cible === "web") {
+    const actes = document.createElement("div");
+    actes.className = "actes";
+    const suivi = document.createElement("div");
+    suivi.className = "prop-suivi";
+    suivi.dataset.suivi = String(p.id);
+    const etatSuivi = suiviDeploiements.get(Number(p.id));
+    if (etatSuivi) afficherSuivi(suivi, etatSuivi.texte, etatSuivi.genre, etatSuivi.url);
+    else suivi.hidden = true;
+    const boutonDeployer = boutonActe("Déployer sur Cloudflare", async (b) => {
+      b.disabled = true;
+      majSuiviDeploiement(p.id, "Déploiement lancé…", "", "", true);
+      try {
+        const r = await fetch(URL_DEPLOIEMENT, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: p.id }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || d.ok === false) throw new Error(d.erreur || ("refus " + r.status));
+        majSuiviDeploiement(p.id, d.deja ? "Un déploiement est déjà en cours…" : "Déploiement lancé…", "", d.run && d.run.url, true);
+        await suivreDeploiement(p, b, d.depuis || "", d.exclure || "");
+      } catch (e) {
+        majSuiviDeploiement(p.id, "Déploiement non lancé : " + String((e && e.message) || e), "ko", "", false);
+        b.disabled = false;
+      }
+    }, "ok");
+    if (etatSuivi && etatSuivi.actif) boutonDeployer.disabled = true;
+    actes.appendChild(boutonDeployer);
+    actes.appendChild(boutonActe("Marquer en ligne", async (b) => {
+      b.disabled = true;
+      if (!(await decider(p.id, "en_ligne"))) { b.disabled = false; return; }
+      toast("marquée en ligne");
+      dessinerPropositions(await majBadge());
+    }, "no"));
+    bloc.appendChild(actes);
+    bloc.appendChild(suivi);
+  }
   return bloc;
 }
 
@@ -2263,8 +2383,11 @@ function dessinerPropositions(liste) {
     return;
   }
   const aValider = liste.filter((p) => p.statut === "attente" || p.statut === "attente_web");
+  const aDeployer = liste.filter((p) => p.statut === "appliquee" && p.cible === "web");
+  const enLigne = liste.filter((p) => p.statut === "en_ligne");
   const enPreparation = liste.filter((p) => p.statut === "a_generer" || p.statut === "a_generer_web");
-  const historique = liste.filter((p) => !["attente", "attente_web", "a_generer", "a_generer_web"].includes(p.statut));
+  const historique = liste.filter((p) => !["attente", "attente_web", "a_generer", "a_generer_web", "en_ligne"].includes(p.statut)
+    && !(p.statut === "appliquee" && p.cible === "web"));
   const groupe = (titre) => {
     const g = document.createElement("div");
     g.className = "prop-groupe";
@@ -2275,9 +2398,17 @@ function dessinerPropositions(liste) {
     groupe("À valider (" + aValider.length + ")");
     aValider.forEach((p) => listeProps.appendChild(blocProposition(p)));
   }
+  if (aDeployer.length) {
+    groupe("À déployer (" + aDeployer.length + ")");
+    aDeployer.forEach((p) => listeProps.appendChild(blocProposition(p)));
+  }
   if (enPreparation.length) {
     groupe("En préparation (" + enPreparation.length + ")");
     enPreparation.forEach((p) => listeProps.appendChild(blocProposition(p)));
+  }
+  if (enLigne.length) {
+    groupe("En ligne (" + enLigne.length + ")");
+    enLigne.forEach((p) => listeProps.appendChild(blocProposition(p)));
   }
   if (historique.length) {
     groupe("Historique des modifications (" + historique.length + ")");
@@ -2286,12 +2417,15 @@ function dessinerPropositions(liste) {
   listeProps.scrollTop = y;
 }
 
-async function decider(id, statut) {
+async function decider(id, statut, resume) {
   try {
     const r = await fetch(URL_PROPS + "?id=" + id, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ statut }),
+      body: JSON.stringify({
+        statut,
+        ...(statut === "en_ligne" ? { resume: resume || "Marquée en ligne manuellement." } : {}),
+      }),
     });
     if (!r.ok) throw new Error("refus " + r.status);
     return true;

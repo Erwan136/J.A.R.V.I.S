@@ -1642,6 +1642,94 @@ async function declencherAgent(env, execution, forcer) {
   return await tache;
 }
 
+// Deploiement direct : le bouton de JARVIS declenche le workflow Cloudflare
+// deja present dans le depot, sans ouvrir Freebuff.
+const DEPOT_JARVIS = "Erwan136/J.A.R.V.I.S";
+const WORKFLOW_DEPLOIEMENT = "deploy-cloudflare.yml";
+
+async function githubJarvis(env, chemin, options) {
+  const jeton = String((env && env.GH_AGENT_TOKEN) || "").trim();
+  if (!jeton) return { ok: false, statut: 0, erreur: "GH_AGENT_TOKEN absent" };
+  try {
+    const r = await fetch("https://api.github.com/repos/" + DEPOT_JARVIS + chemin, {
+      ...(options || {}),
+      headers: {
+        "Authorization": "Bearer " + jeton,
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "JARVIS-de-poche",
+        ...((options && options.headers) || {}),
+      },
+    });
+    const texte = await r.text().catch(() => "");
+    let donnees = null;
+    try { donnees = texte ? JSON.parse(texte) : null; } catch (e) { /* reponse vide */ }
+    return { ok: r.ok, statut: r.status, donnees, texte: texte.slice(0, 300) };
+  } catch (e) {
+    return { ok: false, statut: 0, erreur: String((e && e.message) || e) };
+  }
+}
+
+function runDeploiementActif(run) {
+  return !!run && ["queued", "in_progress", "requested", "waiting", "pending"].includes(String(run.statut || ""));
+}
+
+async function etatDeploiement(env, depuis, exclure) {
+  const jeton = String((env && env.GH_AGENT_TOKEN) || "").trim();
+  if (!jeton) {
+    return { ok: false, configure: false, erreur: "GH_AGENT_TOKEN absent : le site ne peut pas commander GitHub." };
+  }
+  const r = await githubJarvis(env, "/actions/workflows/" + WORKFLOW_DEPLOIEMENT + "/runs?per_page=10");
+  if (!r.ok) {
+    return { ok: false, configure: true, erreur: "GitHub a refusé la lecture des runs (" + r.statut + ")." };
+  }
+  const runs = (r.donnees && r.donnees.workflow_runs) || [];
+  const seuil = depuis ? new Date(depuis).getTime() - 10000 : 0;
+  const exclusion = Number(exclure) || 0;
+  const run = depuis
+    ? runs.find((x) => Number(x.id) !== exclusion && new Date(x.created_at).getTime() >= seuil)
+    : runs[0];
+  if (!run) return { ok: true, configure: true, en_attente: !!depuis, run: null };
+  const etat = {
+    id: Number(run.id),
+    statut: String(run.status || ""),
+    conclusion: run.conclusion || null,
+    url: run.html_url || ("https://github.com/" + DEPOT_JARVIS + "/actions/runs/" + run.id),
+    cree: run.created_at,
+    evenement: run.event || "",
+  };
+  let deploye = null;
+  let raison = "";
+  if (etat.statut === "completed") {
+    if (etat.conclusion !== "success") {
+      deploye = false;
+      raison = "Le workflow s'est terminé en " + (etat.conclusion || "échec") + ".";
+    } else {
+      const jr = await githubJarvis(env, "/actions/runs/" + etat.id + "/jobs");
+      if (!jr.ok) {
+        raison = "Impossible de vérifier l'étape Cloudflare (GitHub " + jr.statut + "). Ouvre le run.";
+      } else {
+        const jobs = (jr.donnees && jr.donnees.jobs) || [];
+        const job = jobs.find((j) => j.name === "deployer") || jobs[0];
+        const etapes = (job && job.steps) || [];
+        const publication = etapes.find((s) => s.name === "Publier sur Cloudflare");
+        if (!job) {
+          raison = "Le workflow n'a pas de job de déploiement lisible. Ouvre le run.";
+        } else if (!publication || publication.conclusion === "skipped") {
+          deploye = false;
+          raison = "CLOUDFLARE_API_TOKEN absent dans les secrets GitHub : le workflow n'a rien publié.";
+        } else if (publication.conclusion === "success") {
+          deploye = true;
+        } else {
+          deploye = false;
+          raison = "L'étape « Publier sur Cloudflare » a échoué (" + (publication.conclusion || "inconnu") + ").";
+        }
+      }
+    }
+  }
+  return { ok: true, configure: true, run: etat, deploye, raison };
+}
+
 async function filTable(env) {
   await env.DB.prepare(
     "CREATE TABLE IF NOT EXISTS fil (id INTEGER PRIMARY KEY AUTOINCREMENT, canal TEXT, role TEXT, texte TEXT, cree TEXT)",
@@ -3992,6 +4080,49 @@ export default {
       }
     }
 
+    if (url.pathname === "/deploiement") {
+      try {
+        if (request.method === "GET") {
+          const depuis = url.searchParams.get("depuis") || "";
+          const exclure = url.searchParams.get("exclure") || "";
+          return json(await etatDeploiement(env, depuis, exclure));
+        }
+        if (request.method === "POST") {
+          const b = await request.json().catch(() => ({}));
+          const avant = await etatDeploiement(env, "", "");
+          if (!avant.ok) return json(avant, 503);
+          if (runDeploiementActif(avant.run)) {
+            return json({
+              ok: true, configure: true, lance: false, deja: true,
+              depuis: avant.run.cree, exclure: null, run: avant.run,
+              proposition: Number(b.id) || null,
+            });
+          }
+          const debut = new Date().toISOString();
+          const r = await githubJarvis(env, "/actions/workflows/" + WORKFLOW_DEPLOIEMENT + "/dispatches", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ref: "main" }),
+          });
+          if (!r.ok) {
+            return json({
+              ok: false, configure: true, lance: false,
+              erreur: "GitHub a refusé le déclenchement (" + r.statut + ")" + (r.texte ? " : " + r.texte : ""),
+            }, 502);
+          }
+          return json({
+            ok: true, configure: true, lance: true, deja: false,
+            depuis: debut,
+            exclure: avant.run ? avant.run.id : null,
+            proposition: Number(b.id) || null,
+          });
+        }
+        return json({ erreur: "méthode inconnue" }, 405);
+      } catch (e) {
+        return json({ erreur: String((e && e.message) || e) }, 502);
+      }
+    }
+
     if (url.pathname === "/propositions") {
       try {
         if (!env.DB) return json({ erreur: "pas de base" }, 500);
@@ -4014,7 +4145,7 @@ export default {
           const maintenant = new Date().toISOString();
           if (id) {
             const statut = String(b.statut || "");
-            if (!["a_generer", "a_generer_web", "attente", "attente_web", "validee", "validee_web", "refusee", "annulee", "appliquee"].includes(statut)) {
+            if (!["a_generer", "a_generer_web", "attente", "attente_web", "validee", "validee_web", "refusee", "annulee", "appliquee", "en_ligne"].includes(statut)) {
               return json({ erreur: "statut inconnu" }, 400);
             }
             const resume = b.resume ? String(b.resume).slice(0, 4000) : null;
