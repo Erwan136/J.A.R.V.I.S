@@ -49,6 +49,43 @@ jobs:
           npm ci --prefer-offline --no-audit --no-fund
           npm run build
 
+      # Le Worker Cloudflare doit voir les memes secrets que GitHub : sans
+      # JARVIS_CLE, l'agent planifie ne peut pas lire les propositions ; sans
+      # les cles Gemini/Groq, le chat perd son secours. On les recopie avant
+      # le deploiement. Un secret absent est ignore.
+      - name: Synchroniser les secrets du site
+        if: steps.config.outputs.pret == 'true'
+        working-directory: pocket
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          JARVIS_CLE: ${{ secrets.JARVIS_CLE }}
+          GH_AGENT_TOKEN: ${{ secrets.GH_AGENT_TOKEN }}
+          CODEBUFF_API_KEY: ${{ secrets.CODEBUFF_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
+          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: |
+          poser() {
+            nom="$1"; val="$2"
+            if [ -z "$val" ]; then return 0; fi
+            if printf '%s' "$val" | npx --yes wrangler@4 secret put "$nom" >/dev/null 2>&1; then
+              echo "secret $nom synchronise"
+            else
+              echo "::warning::secret $nom non synchronise (verifie les droits du jeton Cloudflare)"
+            fi
+          }
+          poser JARVIS_CLE "$JARVIS_CLE"
+          poser GH_AGENT_TOKEN "$GH_AGENT_TOKEN"
+          poser CODEBUFF_API_KEY "$CODEBUFF_API_KEY"
+          poser GEMINI_API_KEY "$GEMINI_API_KEY"
+          poser GEMINI_API_KEY_2 "$GEMINI_API_KEY_2"
+          poser GEMINI_API_KEY_3 "$GEMINI_API_KEY_3"
+          poser GEMINI_API_KEYS "$GEMINI_API_KEYS"
+          poser GROQ_API_KEY "$GROQ_API_KEY"
+
       # Appel direct a wrangler : en cas d'echec, les dernieres lignes partent
       # dans une annotation lisible depuis l'exterieur, sans ouvrir les logs.
       - name: Publier sur Cloudflare
@@ -66,3 +103,10 @@ jobs:
             exit "$code"
           fi
           grep -Eo 'https://[^ ]+\.workers\.dev' /tmp/deploy.log | tail -1 || true
+
+      - name: Verifier la version publiee
+        if: steps.config.outputs.pret == 'true'
+        run: |
+          curl -fsS --max-time 30 https://jarvis-de-poche.erwanprevost9.workers.dev/health \
+            | tee /tmp/health.json
+          grep -q '"automatique":true' /tmp/health.json || echo "::warning::la version automatique ne repond pas encore"

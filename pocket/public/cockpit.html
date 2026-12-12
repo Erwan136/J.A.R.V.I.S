@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>JARVIS — Cockpit</title>
 <meta name="theme-color" content="#04070d" />
+<link rel="icon" type="image/png" sizes="64x64" href="icons/logo-jarvis-64.png" />
 <link rel="manifest" href="manifest.webmanifest" />
 <style>
   :root {
@@ -140,6 +141,18 @@
   .ck-focus-temps { font-family: var(--mono); font-size: clamp(48px, 12vw, 92px); letter-spacing: .08em; color: var(--cy2); }
   .ck-focus-msg { color: var(--muted); font-family: var(--mono); font-size: 11px; letter-spacing: .16em; text-transform: uppercase; margin: 8px 0 24px; }
   .ck-focus .ck-btn { margin-top: 10px; }
+  /* aucun texte long ne doit sortir d'un panneau */
+  .ck-hero h1, .ck-brief, .ck-brief-long, .ck-question, .ck-correction,
+  .ck-avis p, .ck-synthese, .ck-liste .ck-item-txt b,
+  .ck-liste .ck-item-txt small, .ck-proposition p, .ck-toast,
+  .ck-focus h2, .ck-focus p, .ck-panneau-titre span {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .ck-proposition { flex-wrap: wrap; }
+  .ck-proposition p { min-width: 0; }
+  .ck-panneau-titre { flex-wrap: wrap; }
+  .ck-form-inline input { min-width: 0; }
   @media (max-width: 900px) {
     .ck-cards { grid-template-columns: 1fr 1fr; }
     .ck-conseil-grille { grid-template-columns: 1fr; }
@@ -342,6 +355,13 @@
     focusFin: 0, toastTimer: 0,
   };
 
+  function delai(ms) {
+    if (window.AbortSignal && typeof AbortSignal.timeout === "function") return AbortSignal.timeout(ms);
+    const c = new AbortController();
+    setTimeout(() => c.abort(), ms);
+    return c.signal;
+  }
+
   async function api(chemin, opts) {
     const o = opts || {};
     const r = await fetch(chemin, {
@@ -349,6 +369,7 @@
       cache: "no-store",
       ...o,
       headers: { "Content-Type": "application/json", ...(o.headers || {}) },
+      signal: o.signal || delai(30000),
     });
     if (r.status === 401) {
       location.href = "/";

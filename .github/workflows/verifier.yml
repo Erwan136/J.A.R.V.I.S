@@ -1,0 +1,45 @@
+name: Verifier JARVIS
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verifier-jarvis-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verifier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Recuperer le depot
+        uses: actions/checkout@v4
+
+      - name: Installer Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Cache des dependances
+        uses: actions/cache@v4
+        with:
+          path: pocket/node_modules
+          key: ${{ runner.os }}-verifier-${{ hashFiles('pocket/package-lock.json') }}
+
+      - name: Installer
+        working-directory: pocket
+        run: npm ci
+
+      - name: Tests
+        working-directory: pocket
+        run: npm test
+
+      - name: Build
+        working-directory: pocket
+        run: npm run build

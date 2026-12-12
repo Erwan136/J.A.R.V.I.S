@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JARVIS — agents IA</title>
+<link rel="icon" type="image/png" sizes="64x64" href="icons/logo-jarvis-64.png" />
+<style>
+  :root { --fond:#05080d; --or:#ffb347; --cyan:#5fe6ff; --texte:#dfe9f2; --muted:#7d8b9a; --bord:rgba(95,230,255,.16); --carte:rgba(12,22,32,.66); }
+  * { box-sizing: border-box; }
+  html { color-scheme: dark; }
+  body { margin:0; padding:calc(22px + env(safe-area-inset-top)) 16px calc(48px + env(safe-area-inset-bottom));
+    background:radial-gradient(circle at 50% -10%, #0b1622, var(--fond) 62%); color:var(--texte);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 880px; margin: 0 auto; }
+  .tete { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom:16px; }
+  h1 { font-size: 13px; letter-spacing:.34em; text-transform:uppercase; color:var(--cyan); font-weight:600; margin:0; }
+  .sous { margin:6px 0 0; font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); }
+  .retour { color:var(--cyan); text-decoration:none; font-size:10px; letter-spacing:.18em; border:1px solid var(--bord);
+    border-radius:7px; padding:7px 10px; white-space:nowrap; }
+  .note { border-left:2px solid var(--cyan); background:rgba(95,230,255,.045); padding:10px 12px; margin:0 0 14px;
+    font-size:12px; line-height:1.5; color:#b9c9d6; }
+  .bloc { border:1px solid var(--bord); border-radius:12px; background:var(--carte); padding:15px; margin:0 0 12px; }
+  h2 { font-size:10px; letter-spacing:.24em; text-transform:uppercase; color:var(--muted); font-weight:600; margin:0 0 11px; }
+  textarea { width:100%; min-height:104px; resize:vertical; border:1px solid rgba(95,230,255,.22); border-radius:9px;
+    background:#071019; color:var(--texte); padding:11px 12px; font:15px/1.5 ui-sans-serif, system-ui, sans-serif; outline:none; }
+  textarea:focus { border-color:var(--cyan); }
+  .rangee { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:9px; }
+  .compte { font-size:10px; letter-spacing:.1em; color:var(--muted); }
+  button { font-family:inherit; cursor:pointer; }
+  .principal { border:1px solid var(--or); border-radius:8px; background:var(--or); color:#071018; font-size:10px;
+    font-weight:700; letter-spacing:.14em; padding:11px 14px; }
+  .principal:disabled { opacity:.45; cursor:wait; }
+  .exemples { display:flex; flex-wrap:wrap; gap:7px; margin-top:11px; }
+  .exemples button { border:1px solid var(--bord); background:rgba(95,230,255,.04); color:#a9bfce; border-radius:20px;
+    font-size:11px; padding:6px 10px; text-align:left; }
+  .exemples button:hover { border-color:rgba(95,230,255,.5); color:var(--texte); }
+  .mission-tete { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+  .mission-tete h2 { margin:0; font-size:10px; }
+  .mission-but { margin:5px 0 0; font-size:15px; line-height:1.4; color:var(--texte); overflow-wrap:anywhere; }
+  .mission-statut { margin:6px 0 0; font-size:12px; color:#a9bfce; }
+  .pourcent { color:var(--or); font-size:18px; font-weight:600; white-space:nowrap; }
+  .barre { height:5px; border-radius:4px; background:rgba(95,230,255,.1); overflow:hidden; margin:12px 0 14px; }
+  .barre i { display:block; height:100%; width:0; background:linear-gradient(90deg,var(--cyan),var(--or)); transition:width .4s ease; }
+  .taches { display:flex; flex-direction:column; gap:8px; }
+  .tache { border:1px solid rgba(95,230,255,.1); border-radius:9px; padding:10px 11px; background:rgba(5,10,16,.5); }
+  .tache.faite { border-color:rgba(95,230,255,.3); }
+  .tache.en-cours { border-color:rgba(255,179,71,.55); box-shadow:0 0 0 1px rgba(255,179,71,.08) inset; }
+  .tache-tete { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .role { font-size:9px; letter-spacing:.14em; text-transform:uppercase; color:var(--or); border:1px solid rgba(255,179,71,.28);
+    border-radius:5px; padding:3px 6px; }
+  .tache-titre { font-size:13px; font-weight:600; flex:1 1 auto; min-width:0; overflow-wrap:anywhere; }
+  .etat { font-size:9px; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); }
+  .tache.termine .etat { color:var(--cyan); }
+  .tache p { margin:6px 0 0; font-size:12px; line-height:1.45; color:#a9bfce; overflow-wrap:anywhere; }
+  details { margin-top:7px; }
+  summary { cursor:pointer; font-size:10px; letter-spacing:.12em; text-transform:uppercase; color:var(--cyan); }
+  .resultat { margin-top:7px; padding:9px; border-left:2px solid rgba(95,230,255,.28); background:rgba(95,230,255,.03);
+    font-size:13px; line-height:1.55; overflow-wrap:anywhere; }
+  .resultat p { margin:0 0 7px; }
+  .resultat p:last-child { margin-bottom:0; }
+  .resultat ul { margin:4px 0 7px 18px; padding:0; }
+  .final { margin-top:14px; border-top:1px solid rgba(95,230,255,.13); padding-top:13px; }
+  .final h3 { margin:10px 0 5px; font-size:15px; color:var(--texte); }
+  .final p { margin:0 0 9px; font-size:14px; line-height:1.65; overflow-wrap:anywhere; }
+  .final ul { margin:4px 0 10px 19px; padding:0; }
+  .final li { margin:0 0 5px; font-size:14px; line-height:1.55; }
+  .final a { color:var(--cyan); overflow-wrap:anywhere; }
+  .final code { background:rgba(95,230,255,.09); border-radius:4px; padding:1px 4px; font-size:12px; }
+  .actions { display:flex; gap:8px; margin-top:13px; flex-wrap:wrap; }
+  .actions button { border:1px solid var(--bord); background:rgba(95,230,255,.05); color:var(--cyan); border-radius:7px;
+    padding:8px 12px; font-size:10px; letter-spacing:.12em; }
+  .actions button:disabled { opacity:.5; }
+  .erreur { margin:0 0 12px; border:1px solid rgba(255,90,90,.4); background:rgba(60,12,12,.5); color:#ffb3b3;
+    border-radius:8px; padding:10px; font-size:12px; line-height:1.5; }
+  .equipe { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px; }
+  .agent { border:1px solid rgba(95,230,255,.11); border-radius:9px; padding:10px; background:rgba(5,10,16,.42); }
+  .agent b { display:block; font-size:12px; color:var(--texte); }
+  .agent small { display:block; margin-top:3px; font-size:10px; line-height:1.4; color:var(--muted); }
+  .agent .ico { font-size:15px; display:block; margin-bottom:4px; }
+  .historique { display:flex; flex-direction:column; gap:6px; }
+  .hist { display:flex; align-items:center; gap:9px; width:100%; border:1px solid rgba(95,230,255,.11);
+    background:rgba(5,10,16,.4); color:var(--texte); border-radius:8px; padding:9px 10px; text-align:left; }
+  .hist:hover { border-color:rgba(95,230,255,.4); }
+  .hist .hbut { flex:1 1 auto; min-width:0; font-size:12px; line-height:1.35; overflow-wrap:anywhere; }
+  .hist .hetat { flex:0 0 auto; font-size:9px; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); }
+  .hist.fini .hetat { color:var(--cyan); }
+  .hist.arretee .hetat { color:#ff9b9b; }
+  .vide { color:var(--muted); font-size:12px; margin:0; }
+  .pied { margin:20px 0 0; font-size:9px; letter-spacing:.16em; text-transform:uppercase; color:var(--muted); text-align:center; }
+  [hidden] { display:none !important; }
+  @media (max-width:520px) {
+    .bloc { padding:13px; }
+    .principal { width:100%; }
+    .rangee { flex-direction:column; align-items:stretch; }
+    .compte { text-align:right; }
+    .equipe { grid-template-columns:1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="tete">
+    <div><h1>agents IA</h1><p class="sous">un chef · des rôles · une mission</p></div>
+    <a class="retour" href="/">JARVIS</a>
+  </div>
+
+  <p class="note">Les agents tournent sur Cloudflare, pas sur ton PC. Ton ordinateur peut rester éteint.
+    Si tu fermes la page, la mission s'arrête et reprend au prochain passage.
+    Le moteur est Gemini : Freebuff et Claude Code servent à coder JARVIS, ils ne donnent pas de clé API au Worker.</p>
+
+  <section class="bloc">
+    <h2>Nouvelle mission</h2>
+    <form id="form">
+      <textarea id="but" maxlength="600" placeholder="Ex. Prépare un plan de révision de 3 jours pour un contrôle de maths en 3e." required></textarea>
+      <div class="rangee">
+        <span class="compte" id="compte">0 / 600</span>
+        <button class="principal" id="lancer" type="submit">LANCER LA MISSION</button>
+      </div>
+    </form>
+    <div class="exemples">
+      <button type="button" data-but="Compare trois méthodes pour réviser un contrôle de maths et dis laquelle choisir en 3 jours.">Comparer trois méthodes</button>
+      <button type="button" data-but="Organise une journée de travail avec 3 priorités, des horaires et des pauses, pour préparer un exposé.">Organiser une journée</button>
+      <button type="button" data-but="Explique simplement le conflit israélo-palestinien avec les dates clés, les arguments des deux camps et les points encore discutés.">Expliquer un sujet complexe</button>
+    </div>
+  </section>
+
+  <section class="bloc" id="mission-bloc" hidden>
+    <div class="mission-tete">
+      <div>
+        <h2>Mission en cours</h2>
+        <p class="mission-but" id="mission-but"></p>
+        <p class="mission-statut" id="mission-statut"></p>
+      </div>
+      <span class="pourcent" id="pourcent">0 %</span>
+    </div>
+    <div class="barre"><i id="barre"></i></div>
+    <div class="erreur" id="erreur" hidden></div>
+    <div class="taches" id="taches"></div>
+    <div class="final" id="final" hidden></div>
+    <div class="actions" id="actions" hidden>
+      <button id="copier" type="button">COPIER LA RÉPONSE</button>
+      <button id="reessayer" type="button" hidden>RÉESSAYER</button>
+    </div>
+  </section>
+
+  <section class="bloc">
+    <h2>L'équipe</h2>
+    <div class="equipe" id="equipe"></div>
+  </section>
+
+  <section class="bloc">
+    <h2>Historique</h2>
+    <div class="historique" id="historique"><p class="vide">Aucune mission pour l'instant.</p></div>
+  </section>
+
+  <p class="pied">v147 · agent GitHub · Cloudflare + D1</p>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const equipe = $("equipe"), historique = $("historique"), taches = $("taches");
+const blocMission = $("mission-bloc"), final = $("final"), actions = $("actions");
+const erreur = $("erreur"), boutonLancer = $("lancer"), champ = $("but");
+const ROLES = [
+  { id:"chef", ico:"🧠", nom:"Chef d'orchestre", job:"Découpe la mission et signe la réponse finale." },
+  { id:"chercheur", ico:"🔎", nom:"Chercheur", job:"Trouve les faits, les chiffres et les sources." },
+  { id:"analyste", ico:"📊", nom:"Analyste", job:"Compare, argumente, repère les risques." },
+  { id:"redacteur", ico:"✍️", nom:"Rédacteur", job:"Écrit un brouillon clair et structuré." },
+  { id:"planificateur", ico:"🗓️", nom:"Planificateur", job:"Transforme la mission en étapes concrètes." },
+  { id:"verificateur", ico:"✅", nom:"Vérificateur", job:"Contrôle ce qui est prouvé et ce qui manque." },
+];
+const NOM = { chercheur:"Chercheur", analyste:"Analyste", redacteur:"Rédacteur", planificateur:"Planificateur" };
+const ETAT = {
+  plan: "Le chef prépare le plan.",
+  travail: "Les agents travaillent.",
+  verif: "Le vérificateur contrôle le travail.",
+  synthese: "Le chef rédige la réponse finale.",
+  fini: "Mission terminée.",
+  erreur: "Mission arrêtée.",
+};
+let mission = null;
+let boucle = false;
+let erreurLocale = "";
+
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+}
+function inline(s) {
+  return s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+}
+function md(texte) {
+  const lignes = esc(texte).split(/\n+/);
+  let html = "", liste = false;
+  const fermer = () => { if (liste) { html += "</ul>"; liste = false; } };
+  for (const ligne of lignes) {
+    const x = ligne.trim();
+    if (!x) { fermer(); continue; }
+    if (/^#{1,3}\s+/.test(x)) { fermer(); html += "<h3>" + inline(x.replace(/^#{1,3}\s+/, "")) + "</h3>"; continue; }
+    if (/^[-*•]\s+/.test(x)) {
+      if (!liste) { html += "<ul>"; liste = true; }
+      html += "<li>" + inline(x.replace(/^[-*•]\s+/, "")) + "</li>";
+      continue;
+    }
+    fermer();
+    html += "<p>" + inline(x) + "</p>";
+  }
+  fermer();
+  return html;
+}
+function pause(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+async function api(url, options) {
+  const r = await fetch(url, Object.assign({ cache: "no-store" }, options || {}));
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401) throw new Error("Session expirée. Retourne à l'accueil pour te reconnecter.");
+  if (!r.ok) throw new Error(d.erreur || ("Erreur " + r.status));
+  return d;
+}
+
+function rendreEquipe() {
+  equipe.innerHTML = "";
+  for (const a of ROLES) {
+    const d = document.createElement("div");
+    d.className = "agent";
+    d.innerHTML = '<span class="ico">' + a.ico + '</span><b>' + esc(a.nom) + '</b><small>' + esc(a.job) + '</small>';
+    equipe.appendChild(d);
+  }
+}
+
+function rendreErreur(message) {
+  erreurLocale = String(message || "");
+  if (!erreurLocale) { erreur.hidden = true; erreur.textContent = ""; return; }
+  erreur.hidden = false;
+  erreur.textContent = erreurLocale;
+}
+
+function rendreMission() {
+  if (!mission) return;
+  blocMission.hidden = false;
+  $("mission-but").textContent = mission.but || "Mission";
+  const faites = (mission.plan || []).filter((t) => t.resultat).length;
+  const total = (mission.plan || []).length;
+  const pct = mission.statut === "fini" ? 100
+    : mission.statut === "synthese" ? 90
+    : mission.statut === "verif" ? 82
+    : mission.statut === "travail" ? 12 + Math.round(66 * faites / Math.max(1, total)) : 5;
+  $("pourcent").textContent = pct + " %";
+  $("barre").style.width = pct + "%";
+  const courant = (mission.plan || []).find((t) => !t.resultat);
+  const souci = mission.erreur || erreurLocale;
+  $("mission-statut").textContent = souci
+    ? "Mission arrêtée : " + souci
+    : mission.statut === "travail" && courant
+      ? (NOM[courant.role] || "Agent") + " travaille : " + courant.titre
+      : (ETAT[mission.statut] || "Mission en cours");
+
+  taches.innerHTML = "";
+  (mission.plan || []).forEach((t) => {
+    const fait = !!t.resultat;
+    const actif = !fait && mission.statut === "travail" && t === courant && !souci;
+    const d = document.createElement("div");
+    d.className = "tache " + (fait ? "faite" : "") + (actif ? " en-cours" : "");
+    const tete = document.createElement("div");
+    tete.className = "tache-tete";
+    tete.innerHTML = '<span class="role">' + esc(NOM[t.role] || t.role) + '</span>'
+      + '<span class="tache-titre">' + esc(t.titre || "Tâche") + '</span>'
+      + '<span class="etat">' + (fait ? "fait" : actif ? "en cours" : "en attente") + '</span>';
+    d.appendChild(tete);
+    const p = document.createElement("p");
+    p.textContent = t.tache || "";
+    d.appendChild(p);
+    if (fait) {
+      const det = document.createElement("details");
+      const sum = document.createElement("summary");
+      sum.textContent = "Voir le travail";
+      const res = document.createElement("div");
+      res.className = "resultat";
+      res.innerHTML = md(t.resultat);
+      det.appendChild(sum);
+      det.appendChild(res);
+      d.appendChild(det);
+    }
+    taches.appendChild(d);
+  });
+
+  rendreErreur(souci);
+  const fini = mission.statut === "fini" && mission.reponse;
+  final.hidden = !fini;
+  final.innerHTML = fini ? ("<h2>Réponse finale</h2>" + md(mission.reponse)) : "";
+  actions.hidden = !fini && !souci;
+  $("copier").hidden = !fini;
+  $("reessayer").hidden = !souci;
+}
+
+async function chargerListe() {
+  try {
+    const d = await api("/agents");
+    historique.innerHTML = "";
+    const liste = d.missions || [];
+    if (!liste.length) {
+      const p = document.createElement("p");
+      p.className = "vide";
+      p.textContent = "Aucune mission pour l'instant.";
+      historique.appendChild(p);
+      return [];
+    }
+    for (const m of liste) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "hist " + (m.statut === "fini" ? "fini" : "");
+      if (m.erreur) b.classList.add("arretee");
+      const t = document.createElement("span");
+      t.className = "hbut";
+      t.textContent = m.but;
+      const e = document.createElement("span");
+      e.className = "hetat";
+      e.textContent = m.statut === "fini" ? "terminée" : m.erreur ? "arrêtée" : m.progression + " %";
+      b.appendChild(t);
+      b.appendChild(e);
+      b.onclick = () => ouvrir(m.id);
+      historique.appendChild(b);
+    }
+    return liste;
+  } catch (e) {
+    historique.innerHTML = '<p class="vide">' + esc(e.message) + '</p>';
+    return [];
+  }
+}
+
+async function ouvrir(id) {
+  try {
+    const d = await api("/agents?id=" + encodeURIComponent(id));
+    mission = d.mission;
+    rendreMission();
+    if (mission.statut !== "fini" && !mission.erreur) avancer();
+  } catch (e) {
+    rendreErreur(e.message);
+  }
+}
+
+async function avancer() {
+  if (boucle || !mission) return;
+  boucle = true;
+  const id = mission.id;
+  let tours = 0;
+  try {
+    while (mission && mission.id === id && mission.statut !== "fini" && !mission.erreur && tours < 40) {
+      tours++;
+      let d;
+      try {
+        d = await api("/agents/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id }),
+        });
+      } catch (e) {
+        if (mission && mission.id === id) {
+          rendreErreur(e.message);
+          rendreMission();
+        }
+        break;
+      }
+      if (!mission || mission.id !== id) break;
+      mission = d.mission;
+      erreurLocale = "";
+      rendreMission();
+      await pause(d.occupe ? 1200 : 320);
+    }
+    if (tours >= 40 && mission && mission.id === id) {
+      rendreErreur("La mission prend trop de temps. Réessaie dans un instant.");
+      rendreMission();
+    }
+  } finally {
+    boucle = false;
+    chargerListe();
+    // Une autre mission a ete ouverte pendant l'attente : on relance la boucle
+    // sur celle-ci, sinon elle resterait bloquee sans progression.
+    if (mission && mission.id !== id && mission.statut !== "fini" && !mission.erreur) setTimeout(avancer, 0);
+  }
+}
+
+async function creer(but) {
+  const texte = String(but || "").trim();
+  erreurLocale = "";
+  if (texte.length < 8) { rendreErreur("Écris une mission d'au moins 8 caractères."); return; }
+  boutonLancer.disabled = true;
+  rendreErreur("");
+  try {
+    const d = await api("/agents", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ but: texte }),
+    });
+    mission = d.mission;
+    champ.value = "";
+    $("compte").textContent = "0 / 600";
+    rendreMission();
+    chargerListe();
+    avancer();
+  } catch (e) {
+    rendreErreur(e.message);
+  } finally {
+    boutonLancer.disabled = false;
+  }
+}
+
+$("form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  creer(champ.value);
+});
+champ.addEventListener("input", () => { $("compte").textContent = champ.value.length + " / 600"; });
+document.querySelectorAll("[data-but]").forEach((b) => {
+  b.addEventListener("click", () => {
+    champ.value = b.dataset.but;
+    $("compte").textContent = champ.value.length + " / 600";
+    champ.focus();
+  });
+});
+$("copier").addEventListener("click", async () => {
+  if (!mission || !mission.reponse) return;
+  try {
+    await navigator.clipboard.writeText(mission.reponse);
+    $("copier").textContent = "COPIÉ";
+    setTimeout(() => { $("copier").textContent = "COPIER LA RÉPONSE"; }, 1600);
+  } catch (e) {
+    rendreErreur("Copie impossible sur ce navigateur.");
+  }
+});
+$("reessayer").addEventListener("click", async () => {
+  if (!mission) return;
+  mission.erreur = "";
+  erreurLocale = "";
+  rendreErreur("");
+  rendreMission();
+  avancer();
+});
+
+rendreEquipe();
+chargerListe().then((liste) => {
+  const active = (liste || []).find((m) => m.statut !== "fini" && !m.erreur);
+  if (active && !mission) ouvrir(active.id);
+}).catch(() => {});
+</script>
+</body>
+</html>

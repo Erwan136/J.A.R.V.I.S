@@ -1,6 +1,6 @@
 /* JARVIS — coquille hors ligne : le reseau d'abord, le cache en secours. */
-const CACHE = "jarvis-coquille-v26";
-const STATIQUES = ["/", "/cockpit", "/espace.js?v=140", "/espace.css?v=140", "/manifest.webmanifest", "/icons/logo-jarvis-192.png", "/icons/logo-jarvis-512.png", "/icons/logo-jarvis-180.png", "/icons/logo-jarvis-64.png"];
+const CACHE = "jarvis-coquille-v34";
+const STATIQUES = ["/", "/cockpit", "/agents_page", "/atelier_page?v=147", "/espace.js?v=147", "/espace.css?v=147", "/manifest.webmanifest", "/icons/logo-jarvis-192.png", "/icons/logo-jarvis-512.png", "/icons/logo-jarvis-180.png", "/icons/logo-jarvis-64.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIQUES)).catch(() => {}).then(() => self.skipWaiting()));
@@ -13,7 +13,7 @@ self.addEventListener("fetch", (e) => {
   if (req.method !== "GET") return;
   const u = new URL(req.url);
   if (u.origin !== location.origin) return;
-  if (/^\/(ask|espace|health|stt|tts|fil|sante|propositions|brief|sauvegardes|memoire|preferences)/.test(u.pathname)) return;
+  if (/^\/(ask|espace|health|stt|tts|fil|sante|agents(?:\/|$)|atelier(?:\/|$)|propositions|brief|sauvegardes|memoire|preferences)/.test(u.pathname)) return;
   if (req.mode === "navigate") {
     e.respondWith(
       fetch(req, { cache: "no-store" }).then((r) => {

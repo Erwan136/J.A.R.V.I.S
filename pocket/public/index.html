@@ -668,7 +668,7 @@
     .md { font-size: 14.5px; }
   }
 </style>
-<link rel="stylesheet" href="espace.css?v=140" />
+<link rel="stylesheet" href="espace.css?v=146" />
 </head>
 <body>
 <button id="disposition-flottant" type="button" title="mise en page de l'accueil">☷</button>
@@ -685,7 +685,7 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v140 &middot; interface mobile</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v147 &middot; automatique</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="veille-bouton" type="button" title="écoute de « hey jarvis » coupée">👂</button>
     <button class="hud-bouton" id="matiere-bouton" type="button" title="choisir la matière" hidden>Cours</button>
@@ -694,8 +694,10 @@
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
     <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="demander une modification de JARVIS">✎<i id="nb-props" hidden></i></button>
+    <a class="hud-bouton" href="/atelier_page?v=147" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
     <button class="hud-bouton" id="questionnaire-bouton" type="button" title="questionnaire de configuration">📋</button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
+    <a class="hud-bouton" href="/agents_page" title="agents IA" style="text-decoration:none">🤖</a>
     <button class="hud-bouton" id="espace-reset-bouton" type="button" title="réaménager mon espace de zéro">🧹</button>
     <button class="hud-bouton" id="disposition-bouton" type="button" title="changer la mise en page de l'accueil">☷</button>
     <button class="hud-bouton" id="ouvrir-biblio" type="button" title="réponses enregistrées">◫</button>
@@ -875,6 +877,7 @@
   <div class="panneau">
     <div class="panneau-tete">
       <b>Modifications du code</b>
+      <a href="/atelier_page?v=147" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
       <button id="fermer-propositions" type="button" title="fermer">✕</button>
     </div>
     <form class="demande-agent" id="demande-agent">
@@ -884,7 +887,7 @@
     <div class="demande-etat" id="demande-agent-etat"></div>
     <div class="panneau-barre">
       <span style="flex:1 1 auto; font-size:10px; letter-spacing:0.1em; color:var(--muted); line-height:1.6;">
-        L'agent GitHub fusionne la modification dans le dépôt. « Déployer sur Cloudflare » lance le workflow de publication directe. La preview Freebuff reste un environnement séparé : ce bouton ne la met pas à jour.
+        Les demandes partent vers l'agent GitHub. Il code, lance les tests, fusionne la PR et Cloudflare publie automatiquement. Aucun message à copier.
       </span>
       <button id="rafraichir-propositions" type="button" title="rafraîchir">⟳</button>
       <button id="vider-historique-btn" type="button" title="vider l'historique">🗑</button>
@@ -1818,13 +1821,13 @@ async function suivreDeploiement(p, bouton, depuis, exclure) {
       const texte = actif
         ? "Déploiement " + (d.run.statut === "queued" ? "en attente" : "en cours") + "…"
         : d.deploye === true
-          ? "Déployé sur Cloudflare (preview Freebuff séparée)."
+          ? "Fusionnée. Cloudflare publie automatiquement."
           : (d.raison || "Le workflow est terminé sans publication.");
       majSuiviDeploiement(p.id, texte, d.deploye === true ? "ok" : (actif ? "" : "ko"), d.run.url, actif);
       if (!actif) {
         if (d.deploye === true) {
-          toast("déployé sur Cloudflare");
-          const marque = await decider(p.id, "en_ligne", "Déploiement Cloudflare terminé : la version Cloudflare est à jour ; la preview Freebuff reste à redéployer.");
+          toast("déployé sur Cloudflare — preview séparée");
+          const marque = await decider(p.id, "deployee_cloudflare", "Déploiement Cloudflare terminé : la modification est en ligne.");
           if (marque) {
             suiviDeploiements.delete(Number(p.id));
             dessinerPropositions(await majBadge());
@@ -3397,6 +3400,32 @@ function quand(iso) {
   return d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" }) + " " + heure(iso);
 }
 
+function lienPrProposition(p) {
+  const m = /https:\/\/github\.com\/[^\s)]+\/pull\/\d+/i.exec(String((p && p.resume) || ""));
+  return m ? m[0] : "";
+}
+
+function messagePublication(p) {
+  const pr = lienPrProposition(p);
+  return [
+    "Atelier JARVIS — réalise cette demande dans la preview.",
+    "",
+    "Proposition #" + p.id + " : " + String(p.demande || ""),
+    pr ? "PR : " + pr : "",
+    "État : " + String(p.statut || "") + (p.resume ? " — " + String(p.resume).slice(0, 500) : ""),
+    "",
+    "Réalise la demande ci-dessus dans le code de la preview (ne publie pas seulement la version actuelle).",
+    "Lance les tests et le build. La fusion et la publication Cloudflare sont automatiques.",
+    "Page : " + location.origin + "/atelier_page",
+  ].filter(Boolean).join("\n");
+}
+
+function demanderPublication(p) {
+  copier(messagePublication(p));
+  toast("copie désactivée : la publication est automatique");
+  window.open("https://freebuff.com", "_blank", "noopener");
+}
+
 let badgeEnCours = false;
 async function majBadge() {
   if (badgeEnCours) return [];
@@ -3404,7 +3433,7 @@ async function majBadge() {
   try {
     const liste = await propositionsLire();
     if (!liste) return [];
-    const n = liste.filter((p) => ["attente", "attente_web", "a_generer", "a_generer_web"].includes(p.statut)
+    const n = liste.filter((p) => ["attente", "attente_web", "a_generer", "a_generer_web", "a_confier_freebuff"].includes(p.statut)
     || (p.statut === "appliquee" && p.cible === "web")).length;
     nbProps.textContent = String(n);
     nbProps.hidden = n === 0;
@@ -3424,13 +3453,15 @@ async function majBadge() {
 
 function etatLisible(statut, cible) {
   if (statut === "a_generer") return "le PC prépare la modification…";
-  if (statut === "a_generer_web") return "Codebuff prépare la modification…";
-  if (statut === "attente" || statut === "attente_web") return "en attente de ta décision";
+  if (statut === "a_generer_web") return "l'agent lit le dépôt et prépare le patch…";
+  if (statut === "a_confier_freebuff") return "ancienne demande manuelle — relance-la pour l'automatiser";
+  if (statut === "attente" || statut === "attente_web") return "patch prêt et testé — la fusion automatique a échoué, valide à la main";
   if (statut === "validee") return "validée — le PC va l'appliquer";
   if (statut === "validee_web") return "validée — l'agent GitHub fusionne";
-  if (statut === "appliquee") return cible === "web" ? "fusionnée sur GitHub — à déployer sur Cloudflare" : "appliquée et compilée";
-  if (statut === "en_ligne") return "en ligne sur Cloudflare";
-  if (statut === "refusee") return "refusée";
+  if (statut === "appliquee") return cible === "web" ? "fusionnée — Cloudflare publie automatiquement" : "appliquée et compilée";
+  if (statut === "deployee_cloudflare") return "en ligne sur Cloudflare";
+  if (statut === "en_ligne") return "Cloudflare déployé (ancien statut)";
+  if (statut === "refusee") return "échec — aucune modification fusionnée";
   if (statut === "annulee") return "préparation annulée";
   return statut || "";
 }
@@ -3448,8 +3479,8 @@ function blocProposition(p) {
   if (p.resume) {
     const pre = document.createElement("pre");
     const ancien = String(p.resume || "");
-    pre.textContent = p.statut === "en_ligne" && /l'application est à jour/i.test(ancien)
-      ? "Déploiement Cloudflare terminé. La preview Freebuff est mise à jour séparément : vérifie la version affichée en haut de la page."
+    pre.textContent = p.statut === "en_ligne"
+      ? ancien + "\n\nAncien statut : vérifie la version affichée."
       : ancien;
     bloc.appendChild(pre);
   }
@@ -3534,41 +3565,12 @@ function blocProposition(p) {
     bloc.appendChild(actes);
   }
   if (p.statut === "appliquee" && p.cible === "web") {
-    const actes = document.createElement("div");
-    actes.className = "actes";
     const suivi = document.createElement("div");
     suivi.className = "prop-suivi";
     suivi.dataset.suivi = String(p.id);
     const etatSuivi = suiviDeploiements.get(Number(p.id));
     if (etatSuivi) afficherSuivi(suivi, etatSuivi.texte, etatSuivi.genre, etatSuivi.url);
     else suivi.hidden = true;
-    const boutonDeployer = boutonActe("Déployer sur Cloudflare", async (b) => {
-      b.disabled = true;
-      majSuiviDeploiement(p.id, "Déploiement lancé…", "", "", true);
-      try {
-        const r = await fetch(URL_DEPLOIEMENT, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: p.id }),
-        });
-        const d = await r.json().catch(() => ({}));
-        if (!r.ok || d.ok === false) throw new Error(d.erreur || ("refus " + r.status));
-        majSuiviDeploiement(p.id, d.deja ? "Un déploiement est déjà en cours…" : "Déploiement lancé…", "", d.run && d.run.url, true);
-        await suivreDeploiement(p, b, d.depuis || "", d.exclure || "");
-      } catch (e) {
-        majSuiviDeploiement(p.id, "Déploiement non lancé : " + String((e && e.message) || e), "ko", "", false);
-        b.disabled = false;
-      }
-    }, "ok");
-    if (etatSuivi && etatSuivi.actif) boutonDeployer.disabled = true;
-    actes.appendChild(boutonDeployer);
-    actes.appendChild(boutonActe("Marquer en ligne (Cloudflare)", async (b) => {
-      b.disabled = true;
-      if (!(await decider(p.id, "en_ligne"))) { b.disabled = false; return; }
-      toast("marquée en ligne");
-      dessinerPropositions(await majBadge());
-    }, "no"));
-    bloc.appendChild(actes);
     bloc.appendChild(suivi);
   }
   return bloc;
@@ -3584,11 +3586,13 @@ function dessinerPropositions(liste) {
     listeProps.appendChild(v);
     return;
   }
+  const aConfier = liste.filter((p) => p.statut === "a_confier_freebuff");
   const aValider = liste.filter((p) => p.statut === "attente" || p.statut === "attente_web");
   const aDeployer = liste.filter((p) => p.statut === "appliquee" && p.cible === "web");
+  const cloudflare = liste.filter((p) => p.statut === "deployee_cloudflare");
   const enLigne = liste.filter((p) => p.statut === "en_ligne");
   const enPreparation = liste.filter((p) => p.statut === "a_generer" || p.statut === "a_generer_web");
-  const historique = liste.filter((p) => !["attente", "attente_web", "a_generer", "a_generer_web", "en_ligne"].includes(p.statut)
+  const historique = liste.filter((p) => !["attente", "attente_web", "a_generer", "a_generer_web", "a_confier_freebuff", "en_ligne", "deployee_cloudflare"].includes(p.statut)
     && !(p.statut === "appliquee" && p.cible === "web"));
   const groupe = (titre) => {
     const g = document.createElement("div");
@@ -3596,6 +3600,10 @@ function dessinerPropositions(liste) {
     g.textContent = titre;
     listeProps.appendChild(g);
   };
+  if (aConfier.length) {
+    groupe("Anciennes demandes manuelles (" + aConfier.length + ")");
+    aConfier.forEach((p) => listeProps.appendChild(blocProposition(p)));
+  }
   if (aValider.length) {
     groupe("À valider (" + aValider.length + ")");
     aValider.forEach((p) => listeProps.appendChild(blocProposition(p)));
@@ -3608,8 +3616,12 @@ function dessinerPropositions(liste) {
     groupe("En préparation (" + enPreparation.length + ")");
     enPreparation.forEach((p) => listeProps.appendChild(blocProposition(p)));
   }
+  if (cloudflare.length) {
+    groupe("Cloudflare — preview séparée (" + cloudflare.length + ")");
+    cloudflare.forEach((p) => listeProps.appendChild(blocProposition(p)));
+  }
   if (enLigne.length) {
-    groupe("En ligne sur Cloudflare (" + enLigne.length + ")");
+    groupe("Ancien statut « en ligne » — à vérifier (" + enLigne.length + ")");
     enLigne.forEach((p) => listeProps.appendChild(blocProposition(p)));
   }
   if (historique.length) {
@@ -3665,7 +3677,7 @@ async function envoyerDemande(e) {
       etatDemande.textContent = "demande enregistrée" + num + ", mais l'agent GitHub n'est pas configuré : il ne peut pas la prendre.";
     } else if (d.agent) {
       etatDemande.className = "demande-etat ok";
-      etatDemande.textContent = "transmise à l'agent" + num + ". Il prépare la modification ; tu la valides ci-dessous.";
+      etatDemande.textContent = "transmise à l'agent" + num + ". Tests, fusion et publication sont automatiques.";
     } else {
       etatDemande.className = "demande-etat ok";
       etatDemande.textContent = "demande enregistrée" + num + ". L'agent la prendra à son prochain passage.";
@@ -5900,7 +5912,7 @@ verifierAcces();
   } catch (e) { /* navigation privee */ }
 })();
 </script>
-<script src="espace.js?v=140"></script>
+<script src="espace.js?v=146"></script>
 <script>
 async function viderHistorique() {
   if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;

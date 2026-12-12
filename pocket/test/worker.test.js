@@ -4,7 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 
-import { ressemblance, mecontentement, modelePrincipal, clesGemini, detailsQuota, finJourParis, consigneMode, cleMemoire, categorieMemoire, doitMemoriserAuto, extraitMemoireLocale, memoireDirecte, correspondMemoire, memoireTroisieme, memoireSansConflit, relationMemoire, relationQuestionMemoire, estDouteTache } from "../worker.js";
+import { ressemblance, mecontentement, modelePrincipal, clesGemini, detailsQuota, finJourParis, consigneMode, cleMemoire, categorieMemoire, doitMemoriserAuto, extraitMemoireLocale, memoireDirecte, correspondMemoire, memoireTroisieme, memoireSansConflit, relationMemoire, relationQuestionMemoire, estDouteTache, secoursGratuit, messagesSecours, secoursPossible, lireFluxSecours, appelGemini, envoyerAuSecours, discuterFlux, modeExpert, consigneExpert, besoinRechercheWeb, statutDemandeWeb, etatAgentCode } from "../worker.js";
+import worker from "../worker.js";
 import { CATALOGUE as catalogue } from "../catalogue.js";
 import { normaliserHeure } from "../espace_serveur.js";
 
@@ -144,6 +145,489 @@ test("modelePrincipal : le modele lite n'est jamais choisi comme principal", () 
   assert.equal(modelePrincipal({ GEMINI_MODEL: "gemini-3.5-pro" }), "gemini-3.5-pro");
 });
 
+test("modeExpert : une question de sante passe en mode documente", () => {
+  assert.equal(modeExpert("Quels sont les symptômes de la grippe ?"), "sante");
+  assert.equal(modeExpert("J'ai mal au ventre depuis hier, que faire ?"), "sante");
+  assert.equal(modeExpert("Est-ce que le Doliprane est dangereux ?"), "sante");
+  assert.equal(modeExpert("Mon fils a de la fièvre depuis deux jours."), "sante");
+});
+
+test("besoinRechercheWeb : un prix ou un produit declenche une recherche, pas une action ni une question de temps", () => {
+  for (const phrase of [
+    "Combien coûte une Sky Style SLS neuve ?",
+    "Quel est le prix de la Duotone Sky Style SLS ?",
+    "Où acheter une Sky Style SLS 2026 ?",
+    "Elle est dispo en stock ?",
+  ]) assert.equal(besoinRechercheWeb(phrase), true, phrase);
+  for (const phrase of [
+    "Quelle heure est-il ?",
+    "Combien de temps dure un match ?",
+    "Explique le théorème de Pythagore",
+    "Ajoute une tâche pour acheter du pain",
+    "Salut, ça va ?",
+  ]) assert.equal(besoinRechercheWeb(phrase), false, phrase);
+});
+
+test("modeExpert : une question de prix passe en mode questions source", () => {
+  assert.equal(modeExpert("Combien coûte une Sky Style SLS neuve ?"), "savoir");
+  assert.equal(modeExpert("Quel est le prix de la Duotone Sky Style SLS ?"), "savoir");
+  assert.equal(modeExpert("Ajoute une tâche pour acheter du pain"), "");
+});
+
+test("modeExpert : une question de fond passe en expert, pas une action ni une salutation", () => {
+  assert.equal(modeExpert("Pourquoi le ciel est bleu ?"), "savoir");
+  assert.equal(modeExpert("Explique-moi la différence entre un virus et une bactérie."), "savoir");
+  assert.equal(modeExpert("Ajoute une tâche pour appeler le médecin demain."), "");
+  assert.equal(modeExpert("Salut, ça va ?"), "");
+  assert.equal(modeExpert("je la vois pas"), "");
+  assert.equal(modeExpert("Quelle heure est-il ?"), "");
+  assert.equal(modeExpert("Quels sont mes tâches demain ?"), "");
+  assert.equal(modeExpert("Quels sont les devoirs à rendre ?"), "");
+  assert.equal(modeExpert("Quels sont les avantages du vélo ?"), "savoir");
+});
+
+test("modeExpert : les faux amis ne partent pas en mode sante", () => {
+  assert.equal(modeExpert("Mon traitement de texte ne marche plus."), "");
+  assert.equal(modeExpert("Le traitement de mes données est lent."), "");
+  assert.equal(modeExpert("Je regarde une série médicale."), "");
+  assert.equal(modeExpert("Quelle dose de café ?"), "");
+  assert.equal(modeExpert("Programme un rappel pour prendre mon médicament."), "");
+  assert.equal(modeExpert("Quelle dose de Doliprane pour un enfant ?"), "sante");
+});
+
+test("consigneExpert : la sante impose structure, urgence et sources", () => {
+  const c = consigneExpert("sante");
+  for (const mot of ["MODE SANTÉ", "15", "112", "sources réelles", "médecin", "Pas de diagnostic"]) {
+    assert.match(c, new RegExp(mot));
+  }
+  assert.match(consigneExpert("savoir"), /MODE EXPERT/);
+  assert.equal(consigneExpert(""), "");
+});
+
+function fauxDbComplet() {
+  const p = {
+    bind: () => p,
+    all: async () => ({ results: [] }),
+    first: async () => null,
+    run: async () => ({ success: true, meta: {} }),
+  };
+  return { prepare: () => p, batch: async () => [] };
+}
+
+test("discuterFlux : une question de sante recoit la consigne sante et le modele principal", async () => {
+  const original = globalThis.fetch;
+  const vus = [];
+  globalThis.fetch = async (url, init) => {
+    vus.push({ url: String(url), body: String((init && init.body) || "") });
+    const sse = 'data: {"candidates":[{"content":{"parts":[{"text":"Réponse santé."}]}}]}\n\n';
+    return new Response(sse, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+  };
+  try {
+    const rep = await discuterFlux(
+      "Quels sont les symptômes de la grippe ?",
+      { DB: fauxDbComplet(), GEMINI_API_KEY: "gem" },
+      "",
+      "telephone",
+      { riche: true, expert: "sante" },
+      null,
+      () => {},
+    );
+    assert.equal(rep, "Réponse santé.");
+    assert.ok(vus.some((v) => v.url.includes("gemini-3.5-flash:streamGenerateContent")), "le modele principal doit etre utilise");
+    assert.match(vus[0].body, /MODE SANTÉ/);
+    assert.match(vus[0].body, /Je ne remplace pas un médecin/);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("discuterFlux : un prix passe par la recherche web, cite la source et ne laisse pas le modele inventer", async () => {
+  const original = globalThis.fetch;
+  const vus = [];
+  globalThis.fetch = async (url, init) => {
+    vus.push({ url: String(url), body: String((init && init.body) || "") });
+    const d = {
+      candidates: [{
+        content: { parts: [{ text: "La Duotone Sky Style SLS neuve coûte 2 099 € pour 2027 et 1 434 € pour 2026." }] },
+        groundingMetadata: { groundingChunks: [{ web: { title: "GlissEvolution", uri: "https://www.glissevolution.fr/sky-style-sls" } }] },
+      }],
+    };
+    return new Response(JSON.stringify(d), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  try {
+    const morceaux = [];
+    const rep = await discuterFlux(
+      "Combien coûte une Sky Style SLS neuve ?",
+      { DB: fauxDbComplet(), GEMINI_API_KEY: "gem" },
+      "",
+      "telephone",
+      {},
+      null,
+      (t) => morceaux.push(t),
+    );
+    assert.match(rep, /2 099/);
+    assert.match(rep, /1 434/);
+    assert.match(rep, /Sources :/);
+    assert.match(rep, /GlissEvolution/);
+    assert.equal(morceaux.join(""), rep, "le texte source doit partir dans le flux");
+    assert.equal(vus.length, 1, "la recherche remplace l'appel au modele, elle ne s'y ajoute pas");
+    assert.ok(vus[0].url.includes("gemini-3.5-flash:generateContent"));
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("discuterFlux : Serper fournit un prix source sans appeler Gemini", async () => {
+  const original = globalThis.fetch;
+  const vus = [];
+  globalThis.fetch = async (url) => {
+    vus.push(String(url));
+    if (String(url).includes("google.serper.dev/shopping")) {
+      return new Response(JSON.stringify({
+        shopping: [{
+          title: "Duotone Sky Style SLS 2027",
+          price: "2 099,00 €",
+          source: "Welcome Surf Shop",
+          link: "https://www.welcomesurfshop.com/products/duotone-sky-style-sls-2027",
+        }],
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (String(url).includes("google.serper.dev/search")) {
+      return new Response(JSON.stringify({
+        organic: [{
+          title: "Duotone Sky Style SLS 2026",
+          link: "https://www.swelladdiction.com/duotone-sky-style-sls-2026",
+          snippet: "La Sky Style SLS 2026 est à 1 434,30 €.",
+        }],
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response("{}", { status: 404 });
+  };
+  try {
+    const rep = await discuterFlux(
+      "Combien coûte une Planche Test SLS 2027 neuve ?",
+      { DB: fauxDbComplet(), SERPER_API_KEY: "serper-test" },
+      "",
+      "telephone",
+      {},
+      null,
+      () => {},
+    );
+    assert.match(rep, /2[^\d]{0,3}099/);
+    assert.match(rep, /Welcome Surf Shop/);
+    assert.match(rep, /Sources :/);
+    assert.ok(vus.length > 0 && vus.every((u) => u.includes("google.serper.dev")), "aucun appel Gemini quand Serper repond");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("/ask : la sante part en expert et le logiciel reste en conversation", async () => {
+  const original = globalThis.fetch;
+  const vus = [];
+  globalThis.fetch = async (url, init) => {
+    vus.push({ url: String(url), body: String((init && init.body) || "") });
+    return new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: "Réponse de test." }] } }],
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  try {
+    const env = { DB: fauxDbComplet(), GEMINI_API_KEY: "gem", APP_TOKEN: "jeton-test" };
+    const attentes = [];
+    const ctx = { waitUntil: (p) => attentes.push(p) };
+    const demande = (texte) => new Request("https://jarvis.test/ask?fmt=text", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Token": "jeton-test" },
+      body: JSON.stringify({ text: texte }),
+    });
+
+    const r1 = await worker.fetch(demande("Quels sont les symptômes de la grippe ?"), env, ctx);
+    assert.equal(r1.status, 200);
+    const d1 = await r1.json();
+    assert.equal(d1.reponse, "Réponse de test.");
+    assert.ok(vus.some((v) => v.body.includes("MODE SANTÉ")), "le prompt sante doit partir");
+    assert.ok(vus.some((v) => v.url.includes("gemini-3.5-flash:generateContent")), "le modele principal doit etre utilise");
+
+    vus.length = 0;
+    const r2 = await worker.fetch(demande("Mon traitement de texte ne marche plus."), env, ctx);
+    assert.equal(r2.status, 200);
+    assert.ok(!vus.some((v) => v.body.includes("MODE SANTÉ")), "un logiciel ne doit pas partir en mode sante");
+    await Promise.allSettled(attentes);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("/agents : la route est fermee sans jeton, ouverte avec le jeton machine", async () => {
+  const env = { DB: fauxDbComplet(), APP_TOKEN: "jeton-test" };
+  const ctx = { waitUntil: () => {} };
+  const sans = await worker.fetch(new Request("https://jarvis.test/agents"), env, ctx);
+  assert.equal(sans.status, 401);
+  const avec = await worker.fetch(new Request("https://jarvis.test/agents", {
+    headers: { "X-Token": "jeton-test" },
+  }), env, ctx);
+  assert.equal(avec.status, 200);
+  const d = await avec.json();
+  assert.deepEqual(d.missions, []);
+  assert.equal(d.roles.length, 6);
+});
+
+test("/agents : creation avec jeton, plafond de missions actives et plafond du jour", async () => {
+  const ctx = { waitUntil: () => {} };
+  const demande = (but) => new Request("https://jarvis.test/agents", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Token": "jeton-test" },
+    body: JSON.stringify({ but }),
+  });
+  const env = { DB: fauxDbComplet(), APP_TOKEN: "jeton-test" };
+  const r = await worker.fetch(demande("Préparer un exposé sur les volcans"), env, ctx);
+  assert.equal(r.status, 200);
+  const d = await r.json();
+  assert.equal(d.mission.but, "Préparer un exposé sur les volcans");
+  assert.equal(d.mission.statut, "plan");
+  assert.equal(d.roles.length, 6);
+
+  const plein = { prepare: () => { const p = { bind: () => p, all: async () => ({ results: [] }), first: async () => ({ actives: 3, totales: 3, jour: 3 }), run: async () => ({ success: true }) }; return p; } };
+  const r2 = await worker.fetch(demande("Une autre mission assez longue"), { DB: plein, APP_TOKEN: "jeton-test" }, ctx);
+  assert.equal(r2.status, 429);
+
+  const jour = { prepare: () => { const p = { bind: () => p, all: async () => ({ results: [] }), first: async () => ({ actives: 0, totales: 8, jour: 8 }), run: async () => ({ success: true }) }; return p; } };
+  const r3 = await worker.fetch(demande("Une mission encore plus longue"), { DB: jour, APP_TOKEN: "jeton-test" }, ctx);
+  assert.equal(r3.status, 429);
+});
+
+test("secoursGratuit : Groq est retenu seulement si sa cle existe", () => {
+  assert.equal(secoursGratuit({}), null);
+  assert.equal(secoursGratuit({ GROQ_API_KEY: "   " }), null);
+  const f = secoursGratuit({ GROQ_API_KEY: " gsk_test " });
+  assert.equal(f.nom, "groq");
+  assert.equal(f.modele, "openai/gpt-oss-120b");
+  assert.match(f.url, /^https:\/\/api\.groq\.com\//);
+  assert.equal(secoursGratuit({ GROQ_API_KEY: "k", GROQ_MODEL: "openai/gpt-oss-20b" }).modele, "openai/gpt-oss-20b");
+});
+
+test("messagesSecours : le format Gemini devient un dialogue OpenAI", () => {
+  const messages = messagesSecours("Consigne", [
+    { role: "user", parts: [{ text: "Salut" }] },
+    { role: "model", parts: [{ text: "Bonjour" }, { functionCall: { name: "x" } }] },
+    { role: "user", parts: [{ functionResponse: { name: "x", response: {} } }] },
+  ]);
+  assert.deepEqual(messages, [
+    { role: "system", content: "Consigne" },
+    { role: "user", content: "Salut" },
+    { role: "assistant", content: "Bonjour" },
+  ]);
+});
+
+test("messagesSecours : la longue histoire est coupee, la question recente reste", () => {
+  const contents = [];
+  for (let i = 0; i < 20; i++) {
+    contents.push({ role: i % 2 ? "model" : "user", parts: [{ text: "m" + i + " " + "x".repeat(1800) }] });
+  }
+  const m = messagesSecours("Consigne", contents);
+  assert.ok(m.length <= 9, "au plus 8 messages apres la consigne");
+  assert.equal(m[0].role, "system");
+  assert.match(m[m.length - 1].content, /^m19/);
+  const taille = m.reduce((n, x) => n + x.content.length, 0);
+  assert.ok(taille <= 12800, "le total doit rester sous le plafond, vu " + taille);
+});
+
+test("envoyerAuSecours : le mode secours interdit de pretendre avoir agi", async () => {
+  const original = globalThis.fetch;
+  let corps = "";
+  globalThis.fetch = async (url, init) => {
+    corps = String((init && init.body) || "");
+    return new Response('data: {"choices":[{"delta":{"content":"Je ne peux pas le faire."}}]}\n\ndata: [DONE]\n\n', {
+      status: 200, headers: { "Content-Type": "text/event-stream" },
+    });
+  };
+  try {
+    const texte = await envoyerAuSecours(
+      { GROQ_API_KEY: "gsk" },
+      {
+        systemInstruction: { parts: [{ text: "Tu es JARVIS." }] },
+        contents: [{ role: "user", parts: [{ text: "Ajoute une tache demain" }] }],
+        sansOutils: true,
+      },
+    );
+    assert.match(texte, /Je ne peux pas/);
+    assert.match(corps, /mode secours/);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("secoursPossible : ni image ni tour d'outil ne passent au secours", () => {
+  assert.equal(secoursPossible({ contents: [{ role: "user", parts: [{ text: "x" }] }] }), true);
+  assert.equal(secoursPossible({ contents: [{ role: "user", parts: [{ inlineData: {} }] }] }), false);
+  assert.equal(secoursPossible({ contents: [{ role: "user", parts: [{ functionResponse: {} }] }] }), false);
+});
+
+test("appelGemini : une panne Gemini bascule sur le secours Groq", async () => {
+  const original = globalThis.fetch;
+  const vus = [];
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    vus.push({ url: u, body: String((init && init.body) || "") });
+    if (u.includes("generativelanguage.googleapis.com")) {
+      return new Response(JSON.stringify({ error: { message: "UNAVAILABLE" } }), { status: 503 });
+    }
+    return new Response('data: {"choices":[{"delta":{"content":"Bonjour"}}]}\n\ndata: [DONE]\n\n', {
+      status: 200, headers: { "Content-Type": "text/event-stream" },
+    });
+  };
+  try {
+    const parts = await appelGemini(
+      { GEMINI_API_KEY: "gem", GROQ_API_KEY: "gsk" },
+      {
+        systemInstruction: { parts: [{ text: "Tu es JARVIS." }] },
+        contents: [{ role: "user", parts: [{ text: "Salut" }] }],
+      },
+      "chat", null,
+    );
+    assert.equal(parts[0].text, "Bonjour");
+    const groq = vus.find((v) => v.url.includes("api.groq.com"));
+    assert.ok(groq, "le secours doit etre appele");
+    assert.match(groq.body, /openai\/gpt-oss-120b/);
+    assert.match(groq.body, /Tu es JARVIS\./);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+async function geminiEnPanne(corps) {
+  const original = globalThis.fetch;
+  let groq = false;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("generativelanguage.googleapis.com")) {
+      return new Response(JSON.stringify({ error: { message: "UNAVAILABLE" } }), { status: 503 });
+    }
+    groq = true;
+    return new Response("data: [DONE]\n\n", { status: 200 });
+  };
+  try {
+    await assert.rejects(appelGemini({ GEMINI_API_KEY: "gem", GROQ_API_KEY: "gsk" }, corps, "chat", null));
+    assert.equal(groq, false, "un tour d'outil ne doit pas partir au secours");
+  } finally {
+    globalThis.fetch = original;
+  }
+}
+
+test("appelGemini : un tour d'outil ne part pas au secours sans son resultat", async () => {
+  await geminiEnPanne({
+    contents: [{ role: "user", parts: [{ functionResponse: { name: "espace_tache", response: { resultat: "ok" } } }] }],
+  });
+});
+
+test("appelGemini : maxTokens reste hors du corps envoye a Gemini", async () => {
+  const original = globalThis.fetch;
+  let corps = "";
+  globalThis.fetch = async (url, init) => {
+    corps = String((init && init.body) || "");
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "ok" }] } }] }), {
+      status: 200, headers: { "Content-Type": "application/json" },
+    });
+  };
+  try {
+    const out = await appelGemini(
+      { GEMINI_API_KEY: "gem" },
+      { contents: [{ role: "user", parts: [{ text: "travail" }] }], maxTokens: 1234, generationConfig: { maxOutputTokens: 4000 } },
+      "agent",
+      null,
+    );
+    assert.equal(out[0].text, "ok");
+    assert.ok(!corps.includes("maxTokens"), "Gemini refuse un champ inconnu");
+    assert.ok(corps.includes("maxOutputTokens"));
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("appelGemini : une image ne part pas au secours sans vision", async () => {
+  await geminiEnPanne({
+    contents: [{ role: "user", parts: [{ text: "Décris cette image" }, { inlineData: { mimeType: "image/jpeg", data: "abc" } }] }],
+  });
+});
+
+function fauxDb() {
+  const p = {
+    bind: () => p,
+    all: async () => ({ results: [] }),
+    first: async () => null,
+    run: async () => ({ success: true }),
+  };
+  return { prepare: () => p };
+}
+
+test("discuterFlux : en mode quota, le secours repond et interdit les fausses actions", async () => {
+  const original = globalThis.fetch;
+  let corps = "";
+  globalThis.fetch = async (url, init) => {
+    corps = String((init && init.body) || "");
+    return new Response(
+      'data: {"choices":[{"delta":{"content":"Je ne peux pas le faire."}}]}\n\ndata: [DONE]\n\n',
+      { status: 200, headers: { "Content-Type": "text/event-stream" } },
+    );
+  };
+  try {
+    let vu = "";
+    const rep = await discuterFlux(
+      "Ajoute une tache demain",
+      { DB: fauxDb(), GROQ_API_KEY: "gsk" },
+      "",
+      "telephone",
+      { sansGemini: true },
+      null,
+      (t) => { vu += t; },
+    );
+    assert.equal(rep, "Je ne peux pas le faire.");
+    assert.equal(vu, rep);
+    assert.match(corps, /mode secours/);
+    assert.match(corps, /sans aucun outil/);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("discuterFlux : si le secours echoue aussi, la page recoit le message de quota", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => new Response("panne", { status: 500 });
+  try {
+    let vu = "";
+    const rep = await discuterFlux(
+      "Explique les fractions",
+      { DB: fauxDb(), GROQ_API_KEY: "gsk" },
+      "",
+      "telephone",
+      { sansGemini: true },
+      null,
+      (t) => { vu += t; },
+    );
+    assert.match(rep, /quota/i);
+    assert.equal(vu, rep, "le message doit partir dans le flux, sinon la page affiche un vide");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("lireFluxSecours : le texte arrive morceau par morceau, meme coupe", async () => {
+  const morceaux = [
+    'data: {"choices":[{"delta":{"content":"Bon"}}]}\n\ndata: {"choices":[{"del',
+    'ta":{"content":"jour"}}]}\n\ndata: [DONE]\n\n',
+  ];
+  const reponse = new Response(new ReadableStream({
+    start(c) {
+      const e = new TextEncoder();
+      for (const m of morceaux) c.enqueue(e.encode(m));
+      c.close();
+    },
+  }));
+  let vu = "";
+  const texte = await lireFluxSecours(reponse, (t) => { vu += t; });
+  assert.equal(texte, "Bonjour");
+  assert.equal(vu, "Bonjour");
+});
+
 test("clesGemini : plusieurs cles, dedoublonnees, dans l'ordre", () => {
   assert.deepEqual(clesGemini({ GEMINI_API_KEYS: "cleA, cleB", GEMINI_API_KEY: "cleC" }), ["cleA", "cleB", "cleC"]);
   assert.deepEqual(clesGemini({ GEMINI_API_KEYS: "cleA", GEMINI_API_KEY_2: "cleA", GEMINI_API_KEY: "cleB" }), ["cleA", "cleB"]);
@@ -187,6 +671,49 @@ test("public/ : chaque script se compile", () => {
   assert.ok(scripts.length > 0, "aucun script public");
   for (const f of scripts) {
     execFileSync("node", ["--check", path.join(dossier, f)], { encoding: "utf8" });
+  }
+});
+
+test("statutDemandeWeb : toute demande web part vers l'agent GitHub", () => {
+  assert.equal(statutDemandeWeb(), "a_generer_web");
+  assert.equal(statutDemandeWeb(true), "a_generer_web");
+  assert.equal(statutDemandeWeb(false), "a_generer_web");
+});
+
+test("etatAgentCode : le dernier run et l'etape en echec sont lisibles", async () => {
+  const ancien = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("/jobs")) {
+      return new Response(JSON.stringify({
+        jobs: [{ name: "coder", steps: [{ name: "Tests", conclusion: "failure" }] }],
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response(JSON.stringify({
+      workflow_runs: [{
+        id: 42, status: "completed", conclusion: "failure", created_at: "2026-12-12T10:00:00Z",
+        html_url: "https://github.test/run/42", event: "workflow_dispatch", display_title: "test",
+      }],
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const r = await etatAgentCode({ GH_AGENT_TOKEN: "test" });
+    assert.equal(r.ok, true);
+    assert.equal(r.configure, true);
+    assert.equal(r.runs[0].id, 42);
+    assert.equal(r.runs[0].conclusion, "failure");
+    assert.equal(r.echecs[0].etape, "Tests");
+    assert.match(r.derniereEtape, /Tests/);
+  } finally {
+    globalThis.fetch = ancien;
+  }
+});
+
+test("public/atelier_page.html : le script se compile", () => {
+  const html = fs.readFileSync(path.join(POCKET, "public", "atelier_page.html"), "utf8");
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  assert.ok(scripts.length > 0, "aucun script dans l'atelier");
+  for (const script of scripts) {
+    assert.doesNotThrow(() => new Function(script), "script de l'atelier invalide");
   }
 });
 

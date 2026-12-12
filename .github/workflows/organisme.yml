@@ -12,10 +12,10 @@ jobs:
     steps:
       - name: Demander une revue à JARVIS
         env:
-          SITE: ${{ vars.JARVIS_SITE }}
+          SITE: ${{ vars.JARVIS_SITE_CLOUD || 'https://jarvis-de-poche.erwanprevost9.workers.dev' }}
           CLE: ${{ secrets.JARVIS_CLE }}
         run: |
-          if [ -z "$SITE" ]; then SITE="https://jarvis-de-poche-trhitj-preview.freebuff.site"; fi
+          if [ -z "$SITE" ]; then SITE="https://jarvis-de-poche.erwanprevost9.workers.dev"; fi
           code=$(curl -s -o /tmp/revue.json -w "%{http_code}" --max-time 90 \
             -X POST -H "X-Token: $CLE" -H "Content-Type: application/json" \
             -d '{"op":"revue"}' "$SITE/dim/organisme")

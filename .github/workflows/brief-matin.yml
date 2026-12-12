@@ -12,8 +12,8 @@ jobs:
     steps:
       - name: Demander le brief au site
         env:
-          SITE: ${{ vars.JARVIS_SITE }}
+          SITE: ${{ vars.JARVIS_SITE_CLOUD || 'https://jarvis-de-poche.erwanprevost9.workers.dev' }}
           CLE: ${{ secrets.JARVIS_CLE }}
         run: |
-          if [ -z "$SITE" ]; then SITE="https://jarvis-de-poche-trhitj-preview.freebuff.site"; fi
+          if [ -z "$SITE" ]; then SITE="https://jarvis-de-poche.erwanprevost9.workers.dev"; fi
           curl -fsS --max-time 90 -H "X-Token: $CLE" "$SITE/dim/veille?envoi=1"

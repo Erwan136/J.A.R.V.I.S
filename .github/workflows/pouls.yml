@@ -13,7 +13,7 @@ jobs:
         run: |
           code=$(curl -s -o /tmp/pouls.json -w "%{http_code}" \
             -H "X-Token: ${{ secrets.JARVIS_CLE }}" \
-            "https://jarvis-de-poche-trhitj-preview.freebuff.site/pouls")
+            "https://jarvis-de-poche.erwanprevost9.workers.dev/pouls")
           cat /tmp/pouls.json
           test "$code" = "200"
       - name: Veille
@@ -21,7 +21,7 @@ jobs:
           SITE: ${{ vars.JARVIS_SITE }}
           CLE: ${{ secrets.JARVIS_CLE }}
         run: |
-          if [ -z "$SITE" ]; then SITE="https://jarvis-de-poche-trhitj-preview.freebuff.site"; fi
+          if [ -z "$SITE" ]; then SITE="https://jarvis-de-poche.erwanprevost9.workers.dev"; fi
           code=$(curl -s -o /tmp/veille.json -w "%{http_code}" --max-time 90 \
             -H "X-Token: $CLE" "$SITE/dim/veille?envoi=1")
           cat /tmp/veille.json

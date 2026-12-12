@@ -57,6 +57,9 @@ jobs:
         working-directory: agent
         env:
           CODEBUFF_API_KEY: ${{ secrets.CODEBUFF_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_BASE_URL: ${{ vars.OPENAI_BASE_URL }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
           GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
@@ -66,7 +69,7 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GROQ_MODEL: ${{ vars.GROQ_MODEL }}
           JARVIS_CLE: ${{ secrets.JARVIS_CLE }}
-          JARVIS_SITE: ${{ vars.JARVIS_SITE }}
+          JARVIS_SITE: ${{ vars.JARVIS_SITE_CLOUD || 'https://jarvis-de-poche.erwanprevost9.workers.dev' }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set +e

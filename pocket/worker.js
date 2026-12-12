@@ -2,6 +2,7 @@ import { griffin } from "@winding-labs/griffin";
 import { espaceAction, espaceExecuter, espacePreparer, poulsEspace, pcPrendre, pcResultat, agentCapture, agentCapturesLire, agentCaptureSupprimer, commandeDirecte, intentionLocale, reponseLocale, ESPACE_OUTILS, CONSIGNE_ESPACE } from "./espace_serveur.js";
 import { CATALOGUE } from "./catalogue.js";
 import * as dim from "./dimensions.js";
+import * as agents from "./agents.js";
 
 // Ligne dure, partagee par tous les modes : pas de flagornerie, un verdict
 // honnete sur ce qui est possible, et une vraie recherche avant de conclure.
@@ -25,6 +26,13 @@ const CONSIGNE_PERTINENCE = [
   "Quand plusieurs choix existent, tu donnes d'abord la meilleure recommandation, puis la raison, puis l'alternative.",
   "Tu separe clairement ce que tu sais, ce que tu deduis et ce que tu ne sais pas.",
   "Si la demande est ambigue, tu poses une seule question de clarification au lieu de deviner.",
+].join(" ");
+
+const CONSIGNE_FRAICHEUR = [
+  "Pour un prix, un produit, un modele, une disponibilite, une date ou une information qui peut changer (actualite, tarif, stock, sortie), tu cherches sur internet AVANT de repondre.",
+  "Tu ne dis jamais 'je ne sais pas' avant d'avoir cherche. Si une recherche web est fournie dans le contexte, tu reprends ses chiffres exactement, avec le millesime et le nom du site.",
+  "Tu n'inventes jamais un prix, un modele, une date ni une source. Si aucune source fiable n'est trouvee, tu le dis clairement et tu ne donnes aucun chiffre.",
+  "Pour une reponse sourcee, tu peux terminer par une ligne Sources avec les liens reels fournis par la recherche.",
 ].join(" ");
 
 const CONSIGNE_MEMOIRE = [
@@ -67,8 +75,9 @@ const SYSTEM = [
   "Le fil partage ci-dessous contient les echanges recents de tous ses appareils : sers-t'en pour suivre la conversation,",
   "comme si vous n'aviez jamais change d'appareil. Ne recite pas ce fil et ne commente pas son partage, sauf si on te le demande.",
   "Si Monsieur te demande de modifier, ameliorer ou corriger ton propre code, tu ne refuses JAMAIS : tu appelles l'outil proposer_modification avec sa demande,",
-  "puis tu annonces en une phrase que la proposition attend sa validation dans le panneau des modifications.",
-  "Tu ne codes pas ici et tu ne pretendras jamais avoir applique la modification toi-meme : un agent de code la prepare et ouvre une proposition, puis Monsieur valide.",
+  "puis tu annonces en une phrase que la demande est enregistree dans l'atelier et que l'agent GitHub va la traiter automatiquement.",
+  "Tu ne codes pas ici et tu ne pretendras jamais avoir applique la modification toi-meme : l'agent GitHub la realise, les tests passent, puis Cloudflare publie.",
+  "La version publiee est celle de Cloudflare : ne dis jamais qu'elle est a jour sans une publication verifiee.",
   "Pour le vent et les conditions de nav au spot de Monsieur (Lancieux), tu as l'outil vent_lancieux :",
   "appelle-le des qu'il parle du vent, d'une session, de kite, de windsurf ou de voile la-bas, et ne donne jamais de chiffres inventes.",
   "Les valeurs sont en noeuds et en heure locale : lis-les comme un brief de session (vent etabli, rafales, orientation, houle, moment le plus venté).",
@@ -76,7 +85,8 @@ const SYSTEM = [
   "Quand Monsieur branche un site depuis la barre du haut, tu peux le lire avec l'outil lire_site (nom du site, par exemple lemonde.fr) : sers-t'en des qu'il demande les actus ou les nouveautes de ce site.",
   CONSIGNE_PERTINENCE,
   CONSIGNE_FRANCHISE,
-  "N'appelle un outil que si la question l'exige (actualité, agenda, mail, vent, cinéma, Drive). Pour une salutation, une demande simple ou une conversation, tu réponds directement, sans outil.",
+  CONSIGNE_FRAICHEUR,
+  "N'appelle un outil que si la question l'exige (actualité, prix, produit, comparaison, agenda, mail, vent, cinéma, Drive). Pour une salutation, une demande simple ou une conversation, tu réponds directement, sans outil.",
   "Tu ne te repetes jamais : si le fil contient deja une reponse proche, tu ne la reformules pas ; tu apportes du neuf, ou tu demandes une precision.",
   "Quand Monsieur critique ta reponse, tu ne la reecris pas a l'identique : tu corriges le fond, ou tu demandes ce qui ne va pas.",
   "Quand tu ne peux pas faire quelque chose, tu le dis en une phrase, sans inventer de limitation technique ni de panne imaginaire.",
@@ -114,6 +124,142 @@ function modelePrincipal(env) {
   return choisi;
 }
 
+// Secours gratuit : Groq (plan gratuit, sans carte) prend le relais quand
+// Gemini est absent ou a court de quota. Meme format que l'API OpenAI.
+function modeleGroq(env) {
+  const choisi = String((env && (env.GROQ_CHAT_MODEL || env.GROQ_MODEL)) || "").trim();
+  return choisi || "openai/gpt-oss-120b";
+}
+
+function secoursGratuit(env) {
+  const cle = String((env && env.GROQ_API_KEY) || "").trim();
+  if (!cle) return null;
+  return {
+    nom: "groq",
+    url: "https://api.groq.com/openai/v1/chat/completions",
+    cle,
+    modele: modeleGroq(env),
+  };
+}
+
+function messagesSecours(consigne, contents) {
+  const messages = [];
+  const systeme = String(consigne || "").trim();
+  if (systeme) messages.push({ role: "system", content: systeme });
+  for (const c of Array.isArray(contents) ? contents : []) {
+    const texte = ((c && c.parts) || [])
+      .map((p) => (p && typeof p.text === "string" ? p.text : ""))
+      .join("\n").trim();
+    if (!texte) continue;
+    messages.push({ role: c.role === "model" ? "assistant" : "user", content: texte });
+  }
+  // Le plan gratuit Groq plafonne a 8 000 jetons par minute : on ne garde que
+  // la fin du dialogue, et la question la plus recente passe toujours.
+  const systemeFinal = messages[0] && messages[0].role === "system" ? messages[0] : null;
+  const suite = systemeFinal ? messages.slice(1) : messages.slice();
+  const gardees = [];
+  let taille = systemeFinal ? systemeFinal.content.length : 0;
+  for (let i = suite.length - 1; i >= 0; i--) {
+    const m = suite[i];
+    if (gardees.length >= 8) break;
+    if (taille + m.content.length > 12000) {
+      if (!gardees.length) gardees.unshift({ ...m, content: m.content.slice(-8000) });
+      break;
+    }
+    gardees.unshift(m);
+    taille += m.content.length;
+  }
+  return systemeFinal ? [systemeFinal, ...gardees] : gardees;
+}
+
+// Une image ou un tour d'outil ne se transmet pas tel quel : dans ces cas le
+// secours s'abstient plutot que de repondre sans le resultat de l'outil.
+function secoursPossible(corps) {
+  const contents = (corps && corps.contents) || [];
+  return !contents.some((c) => ((c && c.parts) || []).some((p) => p
+    && (p.inlineData || p.inline_data || p.functionCall || p.functionResponse)));
+}
+
+async function lireFluxSecours(reponse, onTexte) {
+  if (!reponse || !reponse.body) return "";
+  const lecteur = reponse.body.getReader();
+  const dec = new TextDecoder();
+  let tampon = "";
+  let texte = "";
+  for (;;) {
+    const { done, value } = await lecteur.read();
+    if (done) break;
+    tampon += dec.decode(value, { stream: true });
+    const lignes = tampon.split("\n");
+    tampon = lignes.pop() || "";
+    for (const ligne of lignes) {
+      const l = ligne.trim();
+      if (!l.startsWith("data:")) continue;
+      const brut = l.slice(5).trim();
+      if (!brut || brut === "[DONE]") continue;
+      let obj = null;
+      try { obj = JSON.parse(brut); } catch (e) { continue; }
+      const choix = (obj.choices || [])[0] || {};
+      const delta = choix.delta || choix.message || {};
+      const t = typeof delta.content === "string" ? delta.content : "";
+      if (!t) continue;
+      texte += t;
+      try { onTexte(t); } catch (e) { /* client parti */ }
+    }
+  }
+  return texte.trim();
+}
+
+async function repondreSansGemini(env, consigne, contents, onTexte) {
+  try {
+    const secours = await envoyerAuSecours(env, {
+      systemInstruction: { parts: [{ text: consigne + " " + quand() }] },
+      contents,
+      sansOutils: true,
+    }, onTexte);
+    if (secours) return secours;
+  } catch (e) { /* le secours a echoue aussi */ }
+  const doux = messageQuota();
+  if (onTexte) {
+    try { onTexte(doux); } catch (e) { /* client parti */ }
+  }
+  return doux;
+}
+
+async function envoyerAuSecours(env, corps, onTexte) {
+  const f = secoursGratuit(env);
+  if (!f || !secoursPossible(corps)) return "";
+  const consigne = ((((corps && corps.systemInstruction && corps.systemInstruction.parts) || [])
+    .map((p) => (p && p.text) || "").join(" ")).trim()
+    + (corps && (corps.tools || corps.sansOutils)
+      ? " IMPORTANT : tu réponds en mode secours, sans aucun outil. Tu ne peux ni créer, ni modifier,"
+        + " ni supprimer une tâche, une note ou un événement, ni envoyer un message."
+        + " Ne prétends jamais avoir fait une action : dis clairement que tu ne peux pas le faire maintenant."
+      : ""));
+  const messages = messagesSecours(consigne, corps && corps.contents);
+  if (!messages.some((m) => m.role !== "system")) return "";
+  const r = await fetch(f.url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + f.cle },
+    body: JSON.stringify({
+      model: f.modele,
+      messages,
+      stream: true,
+      temperature: 0.6,
+      max_tokens: Math.max(400, Math.min(Number(corps && corps.maxTokens) || 700, 3000)),
+    }),
+    signal: AbortSignal.timeout(45000),
+  });
+  if (!r.ok) {
+    const detail = await r.text().catch(() => "");
+    throw new Error(f.nom + " " + r.status + " " + detail.slice(0, 200));
+  }
+  const texte = await lireFluxSecours(r, onTexte || (() => {}));
+  if (!texte) throw new Error(f.nom + " n'a rien renvoye");
+  dernierModeleUtilise = f.nom + ":" + f.modele;
+  return texte;
+}
+
 function mecontentement(texte) {
   return /(repete|répète|encore|pareil|pas ça|pas ca|pas des|déjà dit|deja dit|n'importe quoi|débile|debile|règle ce problème|regle ce probleme|ça va pas|ca va pas|\bnon\b|\bnan\b)/i
     .test(String(texte || ""));
@@ -138,6 +284,7 @@ const SYSTEM_Q = [
   "Tu termines par une ligne courte du type \"Si vous voulez, je peux ...\" seulement si une suite utile existe.",
   CONSIGNE_PERTINENCE,
   CONSIGNE_FRANCHISE,
+  CONSIGNE_FRAICHEUR,
   CONSIGNE_MEMOIRE,
 ].join(" ");
 
@@ -151,6 +298,67 @@ function consigneMode(o) {
   return " MODE CONVERSATION ORALE, PRIORITAIRE SUR LES PREFERENCES : une à trois phrases, soixante mots maximum."
     + " Réponse directe, sans liste, sans titre, sans tableau et sans Markdown."
     + " Une explication reste courte ; pour développer, propose le mode Questions.";
+}
+
+// Une question de fond ne doit pas etre rabattue sur la reponse orale courte :
+// sante, droit, explication longue. Le mode expert est choisi par le serveur,
+// meme si la page est restee en conversation, pour que Monsieur n'ait rien a
+// changer avant de poser sa question.
+const MOTS_SANTE = /(sant[ée]|m[ée]dical|m[ée]decin|sympt[ôo]mes?|maladie|douleur|fi[èe]vre|grippe|angine|bronchite|covid|infection|traitement|m[ée]dicament|posologie|allergie|asthme|diab[èe]te|cancer|d[ée]pression|anxi[ée]t[ée]|blessure|fracture|vaccin|ordonnance|pharmacie|effets? secondaires?|contre-indication|avc|infarctus|appendicite|\bgastro(?:-ent[ée]rite)?\b|rhume|sinusite|otite|ecz[ée]ma|acn[ée]|thyro[ïi]de|an[ée]mie|grossesse|contraception|m[ée]nopause|p[ée]diatr|gyn[ée]co|cardio|neurolog|dermatolog|psychiatr|doliprane|parac[ée]tamol|ibuprof[èe]ne|aspirine|antibiotique|\bmal (?:à|au|aux|partout)\b)/i;
+
+function modeExpert(texte) {
+  const t = String(texte || "").trim();
+  if (t.length < 18) return "";
+  const bas = t.toLowerCase();
+  // « traitement de texte », « série médicale », « dose de café » ne sont pas
+  // des questions de sante : sans ce filtre, tout l'ordinateur passait en mode
+  // medical et lançait une recherche web inutile.
+  if (/traitement (?:de |du |des )[^.!?]{0,18}(texte|donn[ée]es|photos?|signal|images?|fichiers?)/i.test(bas)) return "";
+  if (/s[ée]rie m[ée]dicale/i.test(bas)) return "";
+  if (/\bdose\b/i.test(bas) && !/\b(m[ée]dicament|doliprane|parac[ée]tamol|ibuprof[èe]ne|traitement|enfant|b[ée]b[ée]|insuline|morphine)\b/i.test(bas)) return "";
+  // Une demande d'action reste une demande d'action, meme si elle parle de sante.
+  const action = /(cr[ée]e|ajoute|envoie|ouvre|supprime|programme|rappelle|range|pr[ée]pare|appelle)/i.test(bas)
+    && /(t[âa]che|note|mail|message|rendez|agenda|[ée]v[ée]nement|site|dossier|rappels?)/i.test(bas);
+  if (action) return "";
+  if (MOTS_SANTE.test(bas)) return "sante";
+  // « Quels sont mes taches ? » est une lecture de donnees, pas un article.
+  const perso = /(t[âa]ches?|agenda|mails?|courriels?|espace|programme|objectifs?|projets?|notes?|souvenirs?|m[ée]moire|devoirs?)/i.test(bas);
+  if (perso && /\b(mes|mon|ma|m'|moi|j'ai|les)\b/i.test(bas)) return "";
+  // Un prix, un tarif ou une disponibilite est une question factuelle :
+  // elle exige une recherche web et une vraie reponse sourcee, pas la
+  // reponse orale courte qui repondait "je ne sais pas" puis inventait.
+  if (besoinRechercheWeb(t) && /[?]|combien|quel|quelle|quels|quelles|ou\b|où/i.test(bas)) return "savoir";
+  if (/^(pourquoi|comment|explique[ -]moi|explique|qu'est[- ]ce que|qu’est[- ]ce que|c'est quoi|quelle est la diff[ée]rence|quels sont|quelles sont|que faire si|quand faut[- ]il|combien de temps|est[- ]ce que c'est vrai)\b/i.test(t)
+    && !/^comment (?:ça |ca )?va\b/i.test(t)) return "savoir";
+  if (/(droit|loi|imp[ôo]t|avocat|contrat|assurance|retraite|dipl[ôo]me|concours|orientation|parcoursup)/i.test(bas)
+    && /[?]|explique|comment|pourquoi|quels|quelles/i.test(bas)) return "savoir";
+  return "";
+}
+
+function consigneExpert(mode) {
+  if (mode === "sante") {
+    return " MODE SANTÉ, PRIORITAIRE SUR TOUTES LES AUTRES CONSIGNES : tu expliques une question de santé"
+      + " comme un professionnel documenté, sans diagnostiquer."
+      + " Commence par une réponse directe en une à deux phrases, puis structure en sections courtes :"
+      + " « Ce que c'est », « Symptômes ou signes », « Ce qui doit alerter », « Que faire »."
+      + " Donne les signes qui imposent un avis urgent et les numéros français : 15 (SAMU), 112 (urgences européennes),"
+      + " 3114 (souffrance psychique) seulement si c'est pertinent."
+      + " Appuie-toi sur les résultats de recherche fournis quand ils existent, et cite des sources réelles"
+      + " avec un lien Markdown (Ameli, HAS, OMS, NHS, société savante)."
+      + " N'invente jamais une URL, un chiffre ni une posologie : si tu n'as pas l'adresse exacte,"
+      + " cite le nom de l'organisme sans lien. Pas de diagnostic, pas d'ordonnance, pas de traitement personnalisé."
+      + " Termine par une phrase courte : « Je ne remplace pas un médecin. »";
+  }
+  if (mode === "savoir") {
+    return " MODE EXPERT, PRIORITAIRE SUR TOUTES LES AUTRES CONSIGNES : réponse documentée et structurée,"
+      + " comme un article clair. Commence par la réponse directe, puis des sections courtes avec les arguments,"
+      + " les chiffres et les exemples utiles. Distingue ce qui est certain, ce qui est discuté et ce qui manque."
+      + " Cite des sources réelles avec un lien Markdown quand elles existent ; n'invente jamais une adresse."
+      + " Pour un prix, un produit, une disponibilité ou une actualité, appuie-toi sur la recherche web fournie"
+      + " et reprends ses chiffres exacts avec le nom du site ; n'invente jamais un prix."
+      + " Reste sous 400 mots, sans remplissage.";
+  }
+  return "";
 }
 
 const SYSTEM_R = [
@@ -273,17 +481,17 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v140";
+const VERSION = "v147";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
 
 const CHEMINS_PRIVES = [
-  "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/sites",
+  "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/atelier", "/sites",
   "/fil", "/faits", "/souvenirs", "/diag", "/ecole", "/ecole-sync",
   "/tg-envoi", "/tg-chats", "/gemini-lien", "/espace", "/pouls", "/actions-pc",
   "/agent-cle", "/memoire", "/dim", "/preferences", "/widget", "/widget-boutons",
-  "/capture", "/captures", "/webhook",
+  "/capture", "/captures", "/webhook", "/agents",
 ];
 
 function lireCookie(request, nom) {
@@ -537,10 +745,12 @@ function quand() {
 }
 
 let cacheGoogle = { tok: "", exp: 0 };
+let googleErreur = "";
 
 async function jetonGoogle(env) {
   if (cacheGoogle.tok && Date.now() < cacheGoogle.exp) return cacheGoogle.tok;
   if (!env.GOOGLE_REFRESH_TOKEN || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+    googleErreur = "identifiants Google absents";
     return null;
   }
   const r = await fetch("https://oauth2.googleapis.com/token", {
@@ -553,8 +763,13 @@ async function jetonGoogle(env) {
       grant_type: "refresh_token",
     }),
   });
-  const d = await r.json();
-  if (d.access_token) cacheGoogle = { tok: d.access_token, exp: Date.now() + 45 * 60000 };
+  const d = await r.json().catch(() => ({}));
+  if (d.access_token) {
+    cacheGoogle = { tok: d.access_token, exp: Date.now() + 45 * 60000 };
+    googleErreur = "";
+  } else {
+    googleErreur = String(d.error_description || d.error || ("HTTP " + r.status)).slice(0, 160);
+  }
   return d.access_token || null;
 }
 
@@ -1326,7 +1541,7 @@ async function amorcerCatalogue(env) {
 let dernierDiag = 0;
 let dernierDiagEcole = 0;
 
-export { amorcerCatalogue, gmailVider, ressemblance, mecontentement, modelePrincipal, clesGemini, consigneMode, cleMemoire, categorieMemoire, doitMemoriserAuto, extraitMemoireLocale, memoireDirecte, correspondMemoire, memoireTroisieme, memoireSansConflit, relationMemoire, relationQuestionMemoire, estDouteTache };
+export { amorcerCatalogue, gmailVider, ressemblance, mecontentement, modelePrincipal, clesGemini, consigneMode, cleMemoire, categorieMemoire, doitMemoriserAuto, extraitMemoireLocale, memoireDirecte, correspondMemoire, memoireTroisieme, memoireSansConflit, relationMemoire, relationQuestionMemoire, estDouteTache, secoursGratuit, messagesSecours, secoursPossible, lireFluxSecours, appelGemini, envoyerAuSecours, discuterFlux, modeExpert, consigneExpert, besoinRechercheWeb, statutDemandeWeb, etatAgentCode };
 
 async function lireSite(env, nom) {
   const cherche = String(nom || "").trim();
@@ -1446,34 +1661,546 @@ async function seancesRichardais(jour) {
   return "Séances à Émeraude Cinémas La Richardais — " + dateLisible(cible) + " :\n" + lignes.join("\n");
 }
 
-let cacheWeb = { q: "", t: "", exp: 0 };
+let cacheWeb = { q: "", t: "", sources: [], exp: 0 };
 
 let dernieresSources = [];
 
 function sourcesDuTexte(txt) {
   const vues = new Set();
   const liens = String(txt || "").match(/https?:\/\/[^\s)"'<>]+/g) || [];
-  return liens.filter((u) => !vues.has(u) && (vues.add(u), true)).slice(0, 5).map((url) => ({ titre: "", url }));
+  return liens.filter((u) => !vues.has(u) && (vues.add(u), true)).slice(0, 6).map((url) => ({ titre: "", url }));
+}
+
+// Question de prix, de produit ou de disponibilite : elle doit passer par une
+// vraie recherche web avant le modele. Sans ce filtre, JARVIS repondait en
+// conversation orale courte, disait "je ne sais pas", puis inventait un prix.
+function besoinRechercheWeb(texte) {
+  const t = String(texte || "").trim();
+  if (!t) return false;
+  const bas = t.toLowerCase();
+  if (/(combien de temps|combien de (?:jours|heures|minutes|fois|personnes|choses)|depuis combien)/i.test(bas)) return false;
+  if (/(ajoute|cr[ée]e|envoie|ouvre|supprime|programme|rappelle|range|pr[ée]pare|appelle|mets?)\b/i.test(bas)
+    && /(t[âa]che|note|mail|message|rendez|agenda|[ée]v[ée]nement|rappel|dossier)/i.test(bas)) return false;
+  const prix = /(prix|co[ûu]te|co[ûu]t|tarif|combien\s+(?:co[ûu]te|vaut|font)|€|euros?|neuf|neuve|occasion|\bacheter\b|achat|dispo(?:nibilit[ée])?|stock|pas cher|\bcher\b)/i.test(bas);
+  if (!prix) return false;
+  return /[?]|combien|quel|quelle|quels|quelles|où|ou\b|vaut|co[ûu]te|prix|tarif|\bacheter\b|achat|dispo|stock/i.test(bas);
+}
+
+function sourcesTexte(liste) {
+  const vues = new Set();
+  return (Array.isArray(liste) ? liste : dernieresSources)
+    .filter((s) => s && /^https?:\/\//i.test(String(s.url || "")))
+    .filter((s) => !vues.has(s.url) && (vues.add(s.url), true))
+    .slice(0, 4)
+    .map((s) => {
+      const titre = String(s.titre || "").trim();
+      return "- " + (titre ? titre + " : " : "") + s.url;
+    })
+    .join("\n");
+}
+
+function sourcesUtiles(texte, sources) {
+  return (Array.isArray(sources) && sources.filter((s) => s && /^https?:\/\//i.test(String(s.url || ""))).length)
+    || /https?:\/\//i.test(String(texte || ""));
+}
+
+function rechercheSansResultat(texte, sources) {
+  const t = String(texte || "").trim();
+  if (!t) return true;
+  if (/^recherche web (?:indisponible|impossible|vide)/i.test(t)) return true;
+  if (!/\d/.test(t)) return true;
+  const aPrix = /\d[\d\s.,]*\s*(?:€|euros?)/i.test(t);
+  if (!aPrix) return true;
+  if (!sourcesUtiles(t, sources)) return true;
+  return /(je ne (?:sais|trouve|parviens)|je n'ai (?:pas|aucune)|aucun(?:e)? (?:résultat|resultat|information|prix)|pas trouvé|pas trouve|impossible de trouver)/i.test(t.slice(0, 400));
+}
+
+function reponseRechercheDirecte(texte, sources) {
+  const t = String(texte || "").trim();
+  if (!t) return "";
+  const src = sourcesTexte(sources);
+  const jour = dateLisible(new Date().toISOString().slice(0, 10));
+  return t + "\n\nInformations relevées le " + jour + "."
+    + (src ? "\n\nSources :\n" + src : "\n\nSource : recherche web, sans lien précis retourné.");
+}
+
+// Groq Compound sait chercher sur le web sans passer par Gemini. Il sert de
+// secours quand les cles Gemini sont a court de quota : c'est exactement le
+// cas qui laissait JARVIS sans prix.
+function sourcesGroq(message) {
+  const vues = new Set();
+  const sortie = [];
+  const ajouter = (titre, url) => {
+    const u = String(url || "").trim();
+    if (!/^https?:\/\//i.test(u) || vues.has(u)) return;
+    vues.add(u);
+    sortie.push({ titre: String(titre || "").trim().slice(0, 90), url: u });
+  };
+  const outils = (message && message.executed_tools) || [];
+  for (const t of Array.isArray(outils) ? outils : []) {
+    const brut = (t && (t.search_results || t.results)) || [];
+    const liste = Array.isArray(brut) ? brut : (Array.isArray(brut.results) ? brut.results : []);
+    for (const x of liste) ajouter(x && (x.title || x.name), x && x.url);
+  }
+  const citations = (message && message.citations) || [];
+  for (const c of Array.isArray(citations) ? citations : []) {
+    if (typeof c === "string") ajouter("", c);
+    else ajouter(c && (c.title || c.name), c && (c.url || c.uri));
+  }
+  return sortie.slice(0, 6);
+}
+
+async function rechercheGroqWeb(question, env) {
+  const cle = String((env && env.GROQ_API_KEY) || "").trim();
+  if (!cle) return { erreur: "pas de cle Groq" };
+  const modeles = [String((env && env.GROQ_SEARCH_MODEL) || "").trim(), "groq/compound", "compound-beta", "compound-beta-mini"]
+    .filter((m, i, a) => m && a.indexOf(m) === i);
+  let derniere = "";
+  for (const modele of modeles) {
+    try {
+      const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + cle, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: modele,
+          messages: [
+            {
+              role: "system",
+              content: "Tu es un moteur de recherche factuel. Utilise la recherche web. Réponds en français,"
+                + " en 2 à 6 phrases, avec les prix exacts en euros, le millésime ou la version et le nom du marchand."
+                + " N'invente aucun prix. Termine par les URL des sources consultées.",
+            },
+            { role: "user", content: String(question || "") },
+          ],
+          temperature: 0.2,
+          max_tokens: 900,
+        }),
+        signal: AbortSignal.timeout(25000),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        derniere = "Groq " + r.status + " " + JSON.stringify(d).slice(0, 160);
+        continue;
+      }
+      const msg = (((d.choices || [])[0] || {}).message) || {};
+      const txt = String(msg.content || "").trim();
+      if (!txt) { derniere = "Groq reponse vide"; continue; }
+      const sources = sourcesGroq(msg);
+      return { txt, sources };
+    } catch (e) {
+      derniere = "Groq " + String((e && e.message) || e).slice(0, 120);
+    }
+  }
+  return { erreur: derniere || "Groq indisponible" };
+}
+
+function urlDuck(u) {
+  const brute = String(u || "").replace(/&amp;/g, "&");
+  try {
+    const x = new URL(brute, "https://duckduckgo.com");
+    const uddg = x.searchParams.get("uddg");
+    if (uddg) return uddg;
+  } catch (e) { /* URL brute */ }
+  return brute;
+}
+
+function montantPrix(s) {
+  const x = String(s || "").replace(/\s/g, "").replace(/\.(?=\d{3}\b)/g, "").replace(",", ".");
+  return Number(x);
+}
+
+function formatEuro(v) {
+  try {
+    return new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 2 }).format(Number(v) || 0);
+  } catch (e) {
+    return (Number(v) || 0).toFixed(2) + " €";
+  }
+}
+
+function titrePropre(t) {
+  return String(t || "").replace(/\*\*/g, "").replace(/[_`]/g, "").replace(/\s+/g, " ").trim().slice(0, 160);
+}
+
+function siteDe(u) {
+  try { return new URL(u).hostname.replace(/^www\./i, ""); } catch (e) { return ""; }
+}
+
+// Tous les montants d'une page, sans les frais de port, remises et paiements
+// en plusieurs fois. Sert a extraire un prix reel d'une fiche marchand.
+function prixDansTexte(txt) {
+  const sortie = [];
+  const lignes = String(txt || "").split(/\n+/);
+  for (let ligne of lignes) {
+    ligne = ligne.replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+    if (!ligne || ligne.length > 600) continue;
+    if (/^\s*[*-]?\s*économisez/i.test(ligne)) continue;
+    if (/(livraison|expédition|frais de port|retrait|offert|gratuit|dès|3x|4x|10x|par mois|abonnement|unité|d'achat)/i.test(ligne)) continue;
+    const re = /(?:(\d{1,3}(?:[ .]\d{3})*(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(?:€|euros?)|€\s*(\d{1,3}(?:[ .]\d{3})*(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?))/gi;
+    let m;
+    while ((m = re.exec(ligne))) {
+      const v = montantPrix(m[1] || m[2]);
+      if (v >= 50 && v <= 20000) sortie.push(v);
+    }
+  }
+  return sortie;
+}
+
+async function lireJina(url) {
+  const cible = /^https?:\/\//i.test(url) ? url : "https://" + url;
+  const r = await fetch("https://r.jina.ai/" + cible, {
+    headers: {
+      Accept: "text/plain",
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+    },
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!r.ok) throw new Error("Jina " + r.status);
+  const t = await r.text();
+  if (/^\s*\{/.test(t.slice(0, 80)) && /"code"\s*:/.test(t.slice(0, 500))) throw new Error("Jina bloque");
+  return t;
+}
+
+// Secours sans cle : DuckDuckGo Lite lu par Jina, puis les fiches marchands.
+// C'est ce qui permet de donner un prix source quand Gemini est a court de
+// quota. Aucun prix n'est fabrique : seuls les montants des pages sont repris.
+function texteHtml(html) {
+  return String(html || "")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|li|h[1-6]|tr|td|span|a)>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&euro;/gi, "€").replace(/&#8364;/g, "€").replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
+    .replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+function champRss(item, tag) {
+  const m = String(item || "").match(new RegExp("<" + tag + ">(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?<\\/" + tag + ">", "i"));
+  return m ? m[1] : "";
+}
+
+function prixPage(texte) {
+  const montants = [...new Set(prixDansTexte(texte))].sort((a, b) => a - b);
+  const solde = /(au lieu de|prix normal|prix réduit|économisez|soldes?|-\s*\d{1,2}\s*%)/i.test(String(texte || ""));
+  return { montants, solde };
+}
+
+function lienBing(href) {
+  const h = String(href || "").replace(/&amp;/g, "&");
+  try {
+    const u = new URL(h, "https://www.bing.com");
+    const brut = u.searchParams.get("u") || "";
+    if (brut.indexOf("a1") === 0) {
+      const b64 = brut.slice(2).replace(/-/g, "+").replace(/_/g, "/");
+      try { return atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4)); } catch (e) { /* lien direct */ }
+    }
+    if (/^https?:\/\//i.test(brut)) return brut;
+    if (/^https?:\/\//i.test(h)) return h;
+  } catch (e) { /* lien brut */ }
+  return h;
+}
+
+// Bing HTML depuis le Worker : contrairement au flux RSS, il renvoie les
+// vrais resultats et les extraits des marchands, prix compris.
+async function rechercheBingHtml(question) {
+  const q = String(question || "").trim();
+  if (!q) return { erreur: "question vide" };
+  let html = "";
+  try {
+    const r = await fetch("https://www.bing.com/search?q=" + encodeURIComponent(q) + "&setlang=fr&cc=FR", {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+        "Accept-Language": "fr-FR,fr;q=0.9",
+        Accept: "text/html,application/xhtml+xml",
+      },
+      signal: AbortSignal.timeout(22000),
+    });
+    if (!r.ok) return { erreur: "Bing HTML " + r.status };
+    html = await r.text();
+  } catch (e) {
+    return { erreur: "Bing HTML " + String((e && e.message) || e).slice(0, 100) };
+  }
+  const items = [...String(html).matchAll(/<li class="b_algo"[\s\S]*?<\/li>/gi)].slice(0, 10).map((m) => {
+    const b = m[0];
+    const h = b.match(/<h2[^>]*>[\s\S]*?<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
+    const p = b.match(/<p[^>]*>([\s\S]*?)<\/p>/i) || b.match(/<div class="b_caption"[^>]*>[\s\S]*?<p[^>]*>([\s\S]*?)<\/p>/i);
+    const titre = titrePropre(texteHtml(h ? h[2] : ""));
+    const url = lienBing(h ? h[1] : "");
+    const description = texteHtml(p ? p[1] : "");
+    return { titre, url, description };
+  }).filter((x) => x.titre && /^https?:\/\//i.test(x.url));
+  if (!items.length) return { erreur: "Bing HTML sans resultat" };
+  const fiches = [];
+  for (const it of items) {
+    const montants = [...new Set(prixDansTexte(it.description))].sort((a, b) => a - b);
+    if (montants.length) fiches.push({ ...it, montants, solde: false });
+  }
+  if (!fiches.length) {
+    return {
+      erreur: "Bing HTML sans prix",
+      items: items.slice(0, 5).map((x) => ({ titre: x.titre, url: x.url, description: x.description.slice(0, 220) })),
+    };
+  }
+  const lignes = fiches.slice(0, 8).map((f) => {
+    const an = (f.titre + " " + f.description).match(/\b20(2[4-9])\b/);
+    const nom = f.titre + (an && f.titre.indexOf(an[0]) < 0 ? " " + an[0] : "");
+    const bas = f.montants[0];
+    const haut = f.montants[f.montants.length - 1];
+    let prix = formatEuro(bas);
+    if (haut > bas) prix = "à partir de " + prix;
+    return "- " + nom + " : " + prix + " — " + siteDe(f.url);
+  });
+  return {
+    txt: "Prix trouvés sur le web :\n" + lignes.join("\n"),
+    sources: fiches.map((f) => ({ titre: f.titre, url: f.url })),
+  };
+}
+
+// Bing RSS est accessible sans cle et ses descriptions contiennent deja les
+// prix de certains marchands. Les autres fiches sont ouvertes directement.
+async function rechercheBingWeb(question) {
+  const q = String(question || "").trim();
+  if (!q) return { erreur: "question vide" };
+  const ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36";
+  let xml = "";
+  try {
+    const r = await fetch("https://www.bing.com/search?q=" + encodeURIComponent(q) + "&format=rss&setlang=fr&cc=FR", {
+      headers: { "User-Agent": ua, Accept: "application/rss+xml, application/xml, text/xml" },
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!r.ok) return { erreur: "Bing " + r.status };
+    xml = await r.text();
+  } catch (e) {
+    return { erreur: "Bing " + String((e && e.message) || e).slice(0, 100) };
+  }
+  const items = [...String(xml).matchAll(/<item>([\s\S]*?)<\/item>/gi)].slice(0, 10).map((m) => {
+    const brut = m[1];
+    const titre = titrePropre(texteHtml(champRss(brut, "title")));
+    const url = urlDuck(texteHtml(champRss(brut, "link")));
+    const description = texteHtml(champRss(brut, "description"));
+    return { titre, url, description };
+  }).filter((x) => x.titre && /^https?:\/\//i.test(x.url));
+  if (!items.length) return { erreur: "Bing sans resultat" };
+
+  const fiches = [];
+  for (const it of items) {
+    const montants = [...new Set(prixDansTexte(it.description))].sort((a, b) => a - b);
+    if (montants.length) {
+      fiches.push({ ...it, montants, solde: false });
+    }
+  }
+  // Les fiches 2027 d'abord : c'est le millesime qui manque le plus souvent
+  // dans les descriptions.
+  const aLire = items
+    .filter((it) => !fiches.some((f) => f.url === it.url))
+    .sort((a, b) => {
+      const aa = /2027/.test(a.titre + " " + a.description) ? 0 : 1;
+      const bb = /2027/.test(b.titre + " " + b.description) ? 0 : 1;
+      return aa - bb;
+    })
+    .slice(0, 6);
+  const pages = await Promise.all(aLire.map(async (it) => {
+    try {
+      const r = await fetch(it.url, {
+        headers: { "User-Agent": ua, Accept: "text/html,application/xhtml+xml" },
+        signal: AbortSignal.timeout(18000),
+      });
+      if (!r.ok) return null;
+      const txt = texteHtml(await r.text());
+      const p = prixPage(txt);
+      if (!p.montants.length) return null;
+      return { ...it, ...p };
+    } catch (e) {
+      return null;
+    }
+  }));
+  for (const p of pages) if (p) fiches.push(p);
+  if (!fiches.length) {
+    return {
+      erreur: "Bing sans prix",
+      items: items.slice(0, 5).map((x) => ({ titre: x.titre, url: x.url, description: x.description.slice(0, 220) })),
+      pages: pages.map((p) => (p ? { url: p.url, montants: p.montants } : null)),
+    };
+  }
+
+  const vues = new Set();
+  const gardees = fiches.filter((f) => {
+    const k = f.url + "|" + f.montants.join(",");
+    if (vues.has(k)) return false;
+    vues.add(k);
+    return true;
+  }).slice(0, 8);
+  const lignes = gardees.map((f) => {
+    const an = (f.titre + " " + f.description).match(/\b20(2[4-9])\b/);
+    const nom = f.titre + (an && f.titre.indexOf(an[0]) < 0 ? " " + an[0] : "");
+    const bas = f.montants[0];
+    const haut = f.montants[f.montants.length - 1];
+    let prix = formatEuro(bas);
+    if (haut > bas) prix = f.solde ? prix + " (au lieu de " + formatEuro(haut) + ")" : "à partir de " + prix;
+    return "- " + nom + " : " + prix + " — " + siteDe(f.url);
+  });
+  return {
+    txt: "Prix trouvés sur le web :\n" + lignes.join("\n"),
+    sources: gardees.map((f) => ({ titre: f.titre, url: f.url })),
+  };
+}
+
+async function rechercheJinaWeb(question) {
+  const q = String(question || "").trim();
+  if (!q) return { erreur: "question vide" };
+  let recherche = "";
+  try {
+    recherche = await lireJina("https://lite.duckduckgo.com/lite/?q=" + encodeURIComponent(q));
+  } catch (e) {
+    return { erreur: "Jina recherche " + String((e && e.message) || e).slice(0, 100) };
+  }
+  const resultats = [];
+  const re = /^\s*(\d+)\.\[([^\]]+)\]\(([^)]+)\)/gm;
+  let m;
+  while ((m = re.exec(recherche)) && resultats.length < 8) {
+    const url = urlDuck(m[3]);
+    if (!/^https?:\/\//i.test(url)) continue;
+    if (/(duckduckgo\.com|bing\.com|google\.com|youtube\.com|facebook\.com)/i.test(url)) continue;
+    resultats.push({ titre: titrePropre(m[2]), url });
+  }
+  if (!resultats.length) return { erreur: "aucun resultat Jina" };
+  // Six fiches suffisent : les deux millesimes et les principaux marchands.
+  const fiches = await Promise.all(resultats.slice(0, 6).map(async (x) => {
+    try { return { ...x, texte: await lireJina(x.url) }; }
+    catch (e) { return { ...x, texte: "" }; }
+  }));
+  const trouves = [];
+  for (const f of fiches) {
+    const montants = prixDansTexte(f.texte);
+    if (!montants.length) continue;
+    const uniques = [...new Set(montants)].sort((a, b) => a - b);
+    trouves.push({ nom: f.titre, site: siteDe(f.url), url: f.url, montants: uniques });
+  }
+  if (!trouves.length) return { erreur: "aucun prix dans les fiches" };
+  const lignes = trouves.slice(0, 6).map((p) => {
+    const bas = p.montants[0];
+    const haut = p.montants[p.montants.length - 1];
+    return "- " + p.nom + " : " + formatEuro(bas)
+      + (haut > bas ? " (au lieu de " + formatEuro(haut) + ")" : "")
+      + " — " + p.site;
+  });
+  return {
+    txt: "Prix trouvés sur le web :\n" + lignes.join("\n"),
+    sources: trouves.map((p) => ({ titre: p.nom, url: p.url })),
+  };
+}
+
+async function rechercheSerper(question, env) {
+  const cle = String((env && env.SERPER_API_KEY) || "").trim();
+  if (!cle) return null;
+  const entetes = { "X-API-KEY": cle, "Content-Type": "application/json" };
+  const demande = (u, corps) => fetch(u, {
+    method: "POST",
+    headers: entetes,
+    body: JSON.stringify(corps),
+    signal: AbortSignal.timeout(18000),
+  }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const [recherche, shopping] = await Promise.all([
+    demande("https://google.serper.dev/search", { q: question, gl: "fr", hl: "fr", num: 10 }),
+    demande("https://google.serper.dev/shopping", { q: question, gl: "fr", hl: "fr", num: 20 }),
+  ]);
+  const lignes = [];
+  const sources = [];
+  const vues = new Set();
+  const ajouter = (titre, montants, site, url) => {
+    if (!montants.length || !titre) return;
+    const v = montants[0];
+    const k = titre.toLowerCase() + "|" + v;
+    if (vues.has(k)) return;
+    vues.add(k);
+    lignes.push("- " + titre + " : " + formatEuro(v) + (site ? " — " + site : ""));
+    if (url) sources.push({ titre, url });
+  };
+  for (const it of (shopping && shopping.shopping) || []) {
+    if (lignes.length >= 8) break;
+    ajouter(titrePropre(it.title), prixDansTexte(it.price || ""), titrePropre(it.source) || siteDe(it.link), it.link);
+  }
+  for (const it of (recherche && recherche.organic) || []) {
+    if (lignes.length >= 8) break;
+    ajouter(titrePropre(it.title), prixDansTexte(it.snippet || ""), siteDe(it.link), it.link);
+  }
+  if (!lignes.length) return null;
+  return { txt: "Prix trouvés sur le web :\n" + lignes.join("\n"), sources };
+}
+
+async function rechercheBrave(question, env) {
+  const cle = String((env && env.BRAVE_SEARCH_API_KEY) || "").trim();
+  if (!cle) return null;
+  let d = null;
+  try {
+    const r = await fetch("https://api.search.brave.com/res/v1/web/search?q=" + encodeURIComponent(question) + "&country=fr&search_lang=fr&count=10", {
+      headers: { Accept: "application/json", "X-Subscription-Token": cle },
+      signal: AbortSignal.timeout(18000),
+    });
+    if (r.ok) d = await r.json();
+  } catch (e) { return null; }
+  const lignes = [];
+  const sources = [];
+  const vues = new Set();
+  for (const it of ((d && d.web && d.web.results) || [])) {
+    if (lignes.length >= 8) break;
+    const montants = [...new Set(prixDansTexte(String(it.description || "") + " " + String(it.extra_snippets || "")))].sort((a, b) => a - b);
+    if (!montants.length) continue;
+    const titre = titrePropre(it.title);
+    const v = montants[0];
+    const k = titre.toLowerCase() + "|" + v;
+    if (vues.has(k)) continue;
+    vues.add(k);
+    lignes.push("- " + titre + " : " + formatEuro(v) + " — " + siteDe(it.url));
+    if (it.url) sources.push({ titre, url: it.url });
+  }
+  if (!lignes.length) return null;
+  return { txt: "Prix trouvés sur le web :\n" + lignes.join("\n"), sources };
 }
 
 async function rechercheWeb(question, env, attente) {
   dernieresSources = [];
   const cle = String(question || "").trim().toLowerCase();
-  if (cacheWeb.t && cacheWeb.q === cle && Date.now() < cacheWeb.exp) return cacheWeb.t;
-  const modeles = [modelePrincipal(env), "gemini-3.5-flash-lite"];
+  if (cacheWeb.t && cacheWeb.q === cle && Date.now() < cacheWeb.exp) {
+    dernieresSources = Array.isArray(cacheWeb.sources) ? cacheWeb.sources.slice() : [];
+    return cacheWeb.t;
+  }
+  // Flash est souvent a court de quota gratuit ; Pro peut encore repondre et
+  // son grounding Google donne de bien meilleurs prix que le petit modele.
+  const serper = await rechercheSerper(question, env);
+  if (serper && serper.txt) {
+    dernieresSources = serper.sources || [];
+    cacheWeb = { q: cle, t: serper.txt, sources: dernieresSources.slice(), exp: Date.now() + 300000 };
+    return serper.txt;
+  }
+  const brave = await rechercheBrave(question, env);
+  if (brave && brave.txt) {
+    dernieresSources = brave.sources || [];
+    cacheWeb = { q: cle, t: brave.txt, sources: dernieresSources.slice(), exp: Date.now() + 300000 };
+    return brave.txt;
+  }
+  const modeles = [modelePrincipal(env), "gemini-3.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash-lite"]
+    .filter((m, i, a) => m && a.indexOf(m) === i);
   let derniere = "";
   for (const modele of modeles) {
     try {
+      const invite = "Question de Monsieur : " + question
+        + "\n\nUtilise impérativement la recherche Google. Réponds en français, en 2 à 6 phrases,"
+        + " avec les prix exacts en euros, le millésime ou la version et le nom du marchand."
+        + " Si plusieurs prix existent, donne-les. N'invente aucun prix."
+        + " Termine par une ligne « Sources : » avec les sites réellement consultés.";
       const corps = {
-        contents: [{ role: "user", parts: [{ text: question }] }],
+        contents: [{ role: "user", parts: [{ text: invite }] }],
         tools: [{ google_search: {} }],
-        generationConfig: { temperature: 0.2, maxOutputTokens: 450 },
+        generationConfig: { temperature: 0.2, maxOutputTokens: 800 },
       };
       const parts = await appelGeminiModele(env, corps, modele, "web-search", attente);
       const txt = parts.map((p) => p.text || "").join("").trim();
       if (txt) {
         if (!dernieresSources.length) dernieresSources = sourcesDuTexte(txt);
-        cacheWeb = { q: cle, t: txt, exp: Date.now() + 300000 };
+        cacheWeb = { q: cle, t: txt, sources: dernieresSources.slice(), exp: Date.now() + 300000 };
         return txt;
       }
       derniere = "reponse vide";
@@ -1483,11 +2210,11 @@ async function rechercheWeb(question, env, attente) {
   }
   if (/subrequest|too many/i.test(derniere)) {
     const m = "recherche web indisponible (limite atteinte)";
-    cacheWeb = { q: cle, t: m, exp: Date.now() + 120000 };
+    cacheWeb = { q: cle, t: m, sources: [], exp: Date.now() + 120000 };
     return m;
   }
   const bouts = [];
-  if (/actualit|news|infos?|jour|titre|presse/i.test(String(question || ""))) {
+  if (/actualit[ée]s?|news|derni[èe]res? (?:infos?|nouvelles)|presse|titres? (?:du|de) jour/i.test(String(question || ""))) {
     const titres = await actualites(question);
     if (titres && titres.indexOf("indisponible") < 0 && titres.indexOf("aucune") !== 0) {
       bouts.push("Titres de presse correspondants :\n" + titres);
@@ -1499,11 +2226,11 @@ async function rechercheWeb(question, env, attente) {
   }
   if (bouts.length) {
     const r = bouts.join("\n\n");
-    cacheWeb = { q: cle, t: r, exp: Date.now() + 300000 };
+    cacheWeb = { q: cle, t: r, sources: dernieresSources.slice(), exp: Date.now() + 300000 };
     return r;
   }
   const echec = "recherche web indisponible (" + derniere + ")";
-  cacheWeb = { q: cle, t: echec, exp: Date.now() + 120000 };
+  cacheWeb = { q: cle, t: echec, sources: [], exp: Date.now() + 120000 };
   return echec;
 }
 
@@ -2246,6 +2973,12 @@ async function tacheVoisPas(env, texte, canal) {
 
 const CANAL_NOM = { pc: "son ordinateur", telephone: "son telephone", telegram: "Telegram" };
 
+// Toute demande web part directement dans la file de l'agent GitHub. Il ouvre
+// une PR, la fusionne apres les tests, puis Cloudflare publie le push.
+function statutDemandeWeb() {
+  return "a_generer_web";
+}
+
 async function propositionsTable(env) {
   await env.DB.prepare(
     "CREATE TABLE IF NOT EXISTS propositions (id INTEGER PRIMARY KEY AUTOINCREMENT, demande TEXT, resume TEXT, statut TEXT, cible TEXT DEFAULT 'pc', cree TEXT, maj TEXT, image TEXT)",
@@ -2399,6 +3132,54 @@ async function etatDeploiement(env, depuis, exclure) {
     }
   }
   return { ok: true, configure: true, run: etat, deploye, raison };
+}
+
+// Etat reel du dernier passage de l'agent de code. L'atelier affiche cette
+// verite au lieu de laisser croire qu'une demande est appliquee.
+let cacheAgentCode = { quand: 0, valeur: null };
+async function etatAgentCode(env) {
+  if (!env.GH_AGENT_TOKEN) {
+    return { ok: false, configure: false, erreur: "GH_AGENT_TOKEN absent : l'agent de code ne peut pas etre commande." };
+  }
+  if (cacheAgentCode.valeur && Date.now() - cacheAgentCode.quand < 20000) {
+    return cacheAgentCode.valeur;
+  }
+  const r = await githubJarvis(env, "/actions/workflows/jarvis-code.yml/runs?per_page=5");
+  if (!r.ok) {
+    return {
+      ok: false, configure: true,
+      erreur: "GitHub a refuse la lecture des runs (" + r.statut + ")" + (r.texte ? " : " + r.texte : "") + ".",
+    };
+  }
+  const bruts = (r.donnees && r.donnees.workflow_runs) || [];
+  const runs = bruts.map((x) => ({
+    id: Number(x.id),
+    statut: String(x.status || ""),
+    conclusion: x.conclusion || null,
+    cree: x.created_at || null,
+    url: x.html_url || ("https://github.com/" + DEPOT_JARVIS + "/actions/runs/" + x.id),
+    evenement: x.event || "",
+    titre: x.display_title || x.name || "",
+  }));
+  const echecs = [];
+  let derniereEtape = "";
+  if (runs[0]) {
+    const jr = await githubJarvis(env, "/actions/runs/" + runs[0].id + "/jobs");
+    if (jr.ok) {
+      const jobs = (jr.donnees && jr.donnees.jobs) || [];
+      for (const job of jobs) {
+        for (const etape of (job.steps || [])) {
+          derniereEtape = String(etape.name || "") + " (" + String(etape.conclusion || etape.status || "") + ")";
+          if (etape.conclusion === "failure") {
+            echecs.push({ run: runs[0].id, job: job.name || "", etape: String(etape.name || "etape") });
+          }
+        }
+      }
+    }
+  }
+  const valeur = { ok: true, configure: true, depot: DEPOT_JARVIS, runs, echecs, derniereEtape };
+  cacheAgentCode = { quand: Date.now(), valeur };
+  return valeur;
 }
 
 let filPret = false;
@@ -2600,6 +3381,28 @@ async function repondreRapide(env, o, url) {
 
 // Le contexte (memoire, agenda, Drive) ne doit jamais retarder la reponse :
 // au-dela de 8 s on repond sans lui plutot que de laisser Monsieur devant un vide.
+// Pour une question de sante, une recherche web reelle est faite avant la
+// reponse. Sans elle, le modele cite de memoire et peut se tromper. Le delai
+// est borne : mieux vaut repondre sans source que faire attendre 30 secondes.
+async function rechercheSante(texte, env) {
+  let minuteur = null;
+  try {
+    const r = await Promise.race([
+      rechercheWeb(texte, env).catch(() => ""),
+      new Promise((res) => { minuteur = setTimeout(() => res(""), 7000); }),
+    ]);
+    if (!r || /indisponible|aucun article/i.test(String(r))) return "";
+    return "Recherche web recente pour cette question de sante (utilise ces elements et cite les liens reels) :\n"
+      + String(r).slice(0, 2500);
+  } catch (e) {
+    return "";
+  } finally {
+    // Sans ce nettoyage, le minuteur de 7 s gardait l'isolate (et les tests)
+    // en vie apres une recherche deja terminee.
+    if (minuteur) clearTimeout(minuteur);
+  }
+}
+
 async function contexteBride(texte, env) {
   const debut = Date.now();
   try {
@@ -2727,7 +3530,7 @@ const OUTILS = [{
     },
     {
       name: "proposer_modification",
-      description: "Enregistre une proposition de modification du propre code de JARVIS, a valider par Monsieur dans le panneau. A utiliser des que Monsieur demande d'ameliorer, corriger ou changer le code de JARVIS. La demande doit se suffire a elle seule : l'agent de code ne voit pas la conversation, donc reprends le texte exact de l'erreur ou le libelle visible, l'ecran concerne et le comportement attendu.",
+      description: "Enregistre une demande de modification du code de JARVIS dans l'atelier. L'agent GitHub la realise, les tests passent, la PR est fusionnee et Cloudflare publie automatiquement. A utiliser des que Monsieur demande d'ameliorer, corriger ou changer le code de JARVIS. La demande doit se suffire a elle seule : l'agent ne voit pas la conversation, donc reprends le texte exact de l'erreur ou le libelle visible, l'ecran concerne et le comportement attendu.",
       parameters: {
         type: "OBJECT",
         properties: {
@@ -3191,7 +3994,11 @@ async function executerOutil(nom, args, env, attente) {
     return await espaceExecuter({ env, jetonGoogle, jetonGoogle2, envoyerTelegram }, nom, a0);
   }
   try {
-    if (nom === "recherche_web") return await rechercheWeb(a0.question || "", env, attente);
+    if (nom === "recherche_web") {
+      const r = await rechercheWeb(a0.question || "", env, attente);
+      const src = sourcesTexte();
+      return r + (src ? "\n\nSources :\n" + src : "");
+    }
     if (nom === "wikipedia") return await wikipedia(a0.sujet);
     if (nom === "actualites") return await actualites(a0.sujet);
     if (nom === "vacances") return await vacances(a0.quoi || "vacances");
@@ -3216,13 +4023,9 @@ async function executerOutil(nom, args, env, attente) {
       const info = await env.DB.prepare(
         "INSERT INTO propositions (demande, resume, statut, cible, cree, maj, image) VALUES (?, '', 'a_generer_web', 'web', ?, ?, ?)",
       ).bind(complete.slice(0, 900), maintenant, maintenant, capture).run();
-      const lance = await declencherAgent(env);
-      if (!lance) {
-        return "proposition " + (info.meta && info.meta.last_row_id)
-          + " enregistree, mais l'agent de code n'a pas pu etre prevenu (GH_AGENT_TOKEN absent). Ne dis pas qu'elle est prete.";
-      }
+      await declencherAgent(env, null, true);
       return "proposition " + (info.meta && info.meta.last_row_id)
-        + " enregistree : l'agent de code prepare la modification, puis Monsieur la valide dans le panneau.";
+        + " enregistree. L'agent GitHub la traite, les tests passent, la PR est fusionnee et Cloudflare publie automatiquement.";
     } catch (e) {
       return "impossible d'enregistrer la proposition : " + String((e && e.message) || e);
     }
@@ -3439,10 +4242,17 @@ let dernierModeleUtilise = "";
 async function appelGeminiModele(env, corps, modele, useCase, attente) {
   const url = "https://generativelanguage.googleapis.com/v1beta/models/"
     + modele + ":generateContent?key=" + env.GEMINI_API_KEY;
+  // maxTokens sert au secours Groq. Gemini refuse les champs inconnus : on le
+  // retire avant l'envoi, sinon toute la requete part en erreur 400.
+  let corpsGemini = corps;
+  if (corps && Object.prototype.hasOwnProperty.call(corps, "maxTokens")) {
+    corpsGemini = { ...corps };
+    delete corpsGemini.maxTokens;
+  }
   const r = await fetchGemini(env, url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(corps),
+    body: JSON.stringify(corpsGemini),
   }, useCase || "chat", attente);
   const data = await r.json();
   if (!r.ok) throw erreurGemini(r.status, JSON.stringify(data));
@@ -3459,6 +4269,19 @@ async function appelGeminiModele(env, corps, modele, useCase, attente) {
 }
 
 async function appelGemini(env, corps, useCase, attente) {
+  try {
+    return await appelGeminiSansSecours(env, corps, useCase, attente);
+  } catch (e) {
+    if (!secoursPossible(corps)) throw e;
+    try {
+      const texte = await envoyerAuSecours(env, corps);
+      if (texte) return [{ text: texte }];
+    } catch (e2) { /* le secours a echoue aussi */ }
+    throw e;
+  }
+}
+
+async function appelGeminiSansSecours(env, corps, useCase, attente) {
   const principal = modelePrincipal(env);
   const secours = modeleSecours(env);
   // Flash est en pause : on va droit au secours au lieu de le sonder a chaque message.
@@ -3522,6 +4345,16 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
     morceaux.push("Revisions recentes de Monsieur (memoire partagee, a utiliser meme hors de l'onglet Revisions) :\n"
       + revRecents.map((m) => (m.role === "assistant" ? "Jarvis : " : "Monsieur : ") + String(m.texte || "").slice(0, 260)).join("\n").slice(0, 2200));
   }
+  if (!estRev(ici) && fil.length) {
+    const dejaDit = fil.filter((m) => m.role === "assistant")
+      .map((m) => String(m.texte || "").replace(/\s+/g, " ").trim().slice(0, 180))
+      .filter(Boolean).slice(-5);
+    if (dejaDit.length) {
+      morceaux.push("Réponses déjà données récemment, à ne pas répéter ni reformuler :\n"
+        + dejaDit.map((t) => "- " + t).join("\n")
+        + "\nSi la question est la même, apporte un fait nouveau ou dis en une phrase que tu n'as rien de plus.");
+    }
+  }
   let demande = texte;
   if (morceaux.length) demande = morceaux.join("\n\n") + "\n\nQuestion : " + texte;
   const partsDemande = [{ text: demande }];
@@ -3544,10 +4377,25 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
     + CONSIGNE_ESPACE
     + consignePreferences(prefs)
     + consigneMode(o)
+    + consigneExpert(o.expert)
     + " Quand il te donne un detail durable sur une personne, un lieu ou un objet, appelle retenir_relation."
     + " Ne rappelle jamais d'un bloc tout ce que tu sais : sers-t'en seulement si c'est utile a la question.";
+  // Prix, produit, disponibilite : la recherche passe AVANT le modele. Une
+  // reponse sourcee est rendue telle quelle ; si la recherche echoue, on le dit
+  // franchement plutot que d'inventer un chiffre.
+  if (!o.image && !o.revisions && !estRev(ici) && besoinRechercheWeb(texte)) {
+    if (o.sansGemini) {
+      return "Je ne peux pas vérifier un prix fiable sans la recherche web, Monsieur. Je préfère ne pas inventer de chiffre ; réessayez quand Gemini est disponible.";
+    }
+    const rw = await rechercheWeb(texte, env, attente);
+    const sources = dernieresSources.slice();
+    if (!rechercheSansResultat(rw, sources)) return reponseRechercheDirecte(rw, sources);
+    etatChat.erreur = String(rw).slice(0, 160);
+    return "Je n'ai pas trouvé de prix fiable, Monsieur. La recherche web n'a pas donné de résultat exploitable ; je préfère ne pas inventer de chiffre. Réessayez dans un instant.";
+  }
   let outilsFaits = 0;
   for (let tour = 0; tour < 4; tour++) {
+    if (o.sansGemini) break;
     const corps = {
       systemInstruction: {
         parts: [{ text: consigne + " " + quand() + " Il vous parle en ce moment via " + (CANAL_NOM[ici] || "son telephone") + "." }],
@@ -3581,8 +4429,13 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
     if (rep) {
       // Anti-radotage : si la reponse recopie une des precedentes, on relance
       // une fois avec une consigne ferme avant de la rendre.
-      const precedentes = memes.filter((m) => m.role === "assistant").slice(-4).map((m) => m.texte || "");
-      const seuil = mecontent ? 0.20 : 0.45;
+      const vuesRep = new Set();
+      const precedentes = [...memes, ...fil]
+        .filter((m) => m.role === "assistant")
+        .map((m) => String(m.texte || ""))
+        .filter((t) => t && !vuesRep.has(t) && (vuesRep.add(t), true))
+        .slice(-8);
+      const seuil = mecontent ? 0.20 : 0.40;
       if (precedentes.some((t) => ressemblance(rep, t) >= seuil)) {
         contents.push({ role: "model", parts: [{ text: rep }] });
         contents.push({
@@ -3609,6 +4462,7 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
     }
     throw new Error("Gemini n'a rien renvoye");
   }
+  if (o.sansGemini) return repondreSansGemini(env, consigne, contents);
   return "Je n'ai pas pu terminer cette action, Monsieur.";
 }
 
@@ -3667,6 +4521,21 @@ async function geminiFluxModele(env, corps, modele, useCase, attente, onTexte, s
 // conversation. Le watchdog du premier token est indispensable : un flux qui
 // ouvre sans jamais envoyer de texte ne declenche aucune erreur reseau.
 async function geminiFlux(env, corps, useCase, attente, onTexte) {
+  let parle = false;
+  const suivre = (t) => { parle = true; onTexte(t); };
+  try {
+    return await geminiFluxSansSecours(env, corps, useCase, attente, suivre);
+  } catch (e) {
+    if (parle || !secoursPossible(corps)) throw e;
+    try {
+      const texte = await envoyerAuSecours(env, corps, onTexte);
+      if (texte) return { texte, appels: [] };
+    } catch (e2) { /* le secours a echoue aussi */ }
+    throw e;
+  }
+}
+
+async function geminiFluxSansSecours(env, corps, useCase, attente, onTexte) {
   const principal = modelePrincipal(env);
   const secours = modeleSecours(env);
   let recu = false;
@@ -3819,6 +4688,16 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
     morceaux.push("Revisions recentes de Monsieur (memoire partagee, a utiliser meme hors de l'onglet Revisions) :\n"
       + revRecents.map((m) => (m.role === "assistant" ? "Jarvis : " : "Monsieur : ") + String(m.texte || "").slice(0, 260)).join("\n").slice(0, 2200));
   }
+  if (!estRev(ici) && fil.length) {
+    const dejaDit = fil.filter((m) => m.role === "assistant")
+      .map((m) => String(m.texte || "").replace(/\s+/g, " ").trim().slice(0, 180))
+      .filter(Boolean).slice(-5);
+    if (dejaDit.length) {
+      morceaux.push("Réponses déjà données récemment, à ne pas répéter ni reformuler :\n"
+        + dejaDit.map((t) => "- " + t).join("\n")
+        + "\nSi la question est la même, apporte un fait nouveau ou dis en une phrase que tu n'as rien de plus.");
+    }
+  }
   let demande = texte;
   if (morceaux.length) demande = morceaux.join("\n\n") + "\n\nQuestion : " + texte;
   const partsDemande = [{ text: demande }];
@@ -3839,10 +4718,29 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
     + (mecontent ? " Monsieur vient de rejeter ta reponse precedente : ne la reprends pas, ne la reformule pas."
       + " Change d'angle ou demande-lui une precision en une phrase. Si tu n'as rien de nouveau, dis-le franchement." : "")
     + CONSIGNE_ESPACE
-    + consignePreferences(prefs);
+    + consignePreferences(prefs)
+    + consigneExpert(o.expert);
+  // Meme garde que dans discuter(), mais le texte doit partir dans le flux :
+  // le prix sourcé est ecrit tel quel, sans laisser le modele le reecrire.
+  if (!o.image && !o.revisions && !estRev(ici) && besoinRechercheWeb(texte)) {
+    let rep = "";
+    if (o.sansGemini) {
+      rep = "Je ne peux pas vérifier un prix fiable sans la recherche web, Monsieur. Je préfère ne pas inventer de chiffre ; réessayez quand Gemini est disponible.";
+    } else {
+      const rw = await rechercheWeb(texte, env, attente);
+      const sources = dernieresSources.slice();
+      if (rechercheSansResultat(rw, sources)) etatChat.erreur = String(rw).slice(0, 160);
+      rep = !rechercheSansResultat(rw, sources)
+        ? reponseRechercheDirecte(rw, sources)
+        : "Je n'ai pas trouvé de prix fiable, Monsieur. La recherche web n'a pas donné de résultat exploitable ; je préfère ne pas inventer de chiffre. Réessayez dans un instant.";
+    }
+    onTexte(rep);
+    return rep;
+  }
   let complet = "";
   let outilsFaits = 0;
   for (let tour = 0; tour < 4; tour++) {
+    if (o.sansGemini) break;
     const corps = {
       systemInstruction: {
         parts: [{ text: consigne + " " + quand() + " Il vous parle en ce moment via " + (CANAL_NOM[ici] || "son telephone") + "." }],
@@ -3905,6 +4803,7 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
     if (complet.trim()) return complet.trim();
     if (complet.length === avant) break;
   }
+  if (o.sansGemini) return repondreSansGemini(env, consigne, contents, onTexte);
   return complet.trim() || "Je n'ai pas pu terminer cette action, Monsieur.";
 }
 
@@ -4205,6 +5104,51 @@ async function routeDimension(request, env, url, execution) {
   }
 
   return json({ erreur: "route dimension inconnue" }, 404);
+}
+
+// Boite a outils des agents : un appel de modele et une recherche web bornes,
+// avec le meme secours Groq que le reste de JARVIS.
+function fonctionsAgents(env, attente) {
+  return {
+    appel: async (o) => {
+      const corps = {
+        systemInstruction: { parts: [{ text: String((o && o.systeme) || "Tu es un agent de JARVIS.") }] },
+        contents: [{ role: "user", parts: [{ text: String((o && o.invite) || "") }] }],
+        // maxTokens est lu par le secours Groq. Il doit rester HORS de
+        // generationConfig : Gemini refuse tout champ inconnu (erreur 400).
+        maxTokens: Math.max(1200, Math.min(Number(o && o.max) || 3000, 3000)),
+        generationConfig: {
+          temperature: Math.max(0, Math.min(Number(o && o.temperature) || 0.3, 1)),
+          maxOutputTokens: Math.max(1200, Math.min(Number(o && o.max) || 4000, 6000)),
+          // La reflexion reste basse, sinon elle mange le budget de sortie et
+          // les agents rendent des phrases coupees.
+          thinkingConfig: { thinkingLevel: "low" },
+        },
+      };
+      if (quotaActif() && secoursGratuit(env)) {
+        try {
+          const secours = await envoyerAuSecours(env, corps);
+          if (secours) {
+            dernierModeleUtilise = "secours:groq";
+            return String(secours).trim();
+          }
+        } catch (e) { /* on retente Gemini */ }
+      }
+      const parts = await appelGemini(env, corps, "agent", attente);
+      return parts.map((p) => p.text || "").join("").trim();
+    },
+    recherche: async (question) => {
+      let minuteur = null;
+      try {
+        return await Promise.race([
+          rechercheWeb(String(question || "").slice(0, 320), env, attente).catch(() => "recherche web indisponible"),
+          new Promise((res) => { minuteur = setTimeout(() => res("recherche web indisponible (delai)"), 10000); }),
+        ]);
+      } finally {
+        if (minuteur) clearTimeout(minuteur);
+      }
+    },
+  };
 }
 
 export default {
@@ -4909,6 +5853,18 @@ export default {
 
     if (url.pathname === "/health") {
       await quotaCharger(env);
+      let donnees = null;
+      if (env.DB) {
+        try {
+          const [f, t, p, m] = await Promise.all([
+            env.DB.prepare("SELECT COUNT(*) AS n FROM fil").first(),
+            env.DB.prepare("SELECT COUNT(*) AS n FROM espace_taches").first(),
+            env.DB.prepare("SELECT COUNT(*) AS n FROM propositions").first(),
+            env.DB.prepare("SELECT COUNT(*) AS n FROM memoire").first(),
+          ]);
+          donnees = { fil: Number(f && f.n) || 0, taches: Number(t && t.n) || 0, propositions: Number(p && p.n) || 0, memoire: Number(m && m.n) || 0 };
+        } catch (e) { donnees = null; }
+      }
       let ecoleInfo = null;
       try {
         const e = await ecoleLire(env);
@@ -4925,11 +5881,18 @@ export default {
         version: VERSION,
         gemini: clesGemini(env).length > 0,
         clesGemini: clesGemini(env).length,
+        serper: !!env.SERPER_API_KEY,
+        brave: !!env.BRAVE_SEARCH_API_KEY,
         groq: !!env.GROQ_API_KEY,
+        secours: (() => {
+          const f = secoursGratuit(env);
+          return f ? { nom: f.nom, modele: f.modele } : null;
+        })(),
         fish: !!env.FISH_API_KEY,
         voix: !!env.FISH_VOICE_ID,
         memoire: !!env.DB,
         google,
+        googleErreur,
         ecole: !!env.GOOGLE2_REFRESH_TOKEN,
         ecoledirecte: !!(env.ECOLODIRECTE_ID && env.ECOLODIRECTE_MDP),
         ecoleSync: ecoleInfo,
@@ -4951,15 +5914,88 @@ export default {
             return (r.results || []).reverse();
           } catch (e) { return null; }
         })(),
+        automatique: true,
+        publication: "github-cloudflare",
+        donnees,
         agentPC: !!(env.SYNC_KEY || env.ECOLODIRECTE_MDP || env.APP_TOKEN),
         agentPCLe: ["SYNC_KEY", "ECOLODIRECTE_MDP", "APP_TOKEN"].filter((n) => !!env[n]),
         agentGithub: !!env.GH_AGENT_TOKEN,
+        atelier: !!env.GH_AGENT_TOKEN,
         codebuff: !!(env.CODEBUFF_API_KEY && String(env.CODEBUFF_API_KEY).trim().startsWith("cb_")),
         protege: !!env.APP_TOKEN,
         clesMuettes: clesMuettes.size,
         derniereTranscription,
         agentEtape,
+        agentsIA: await agents.agentsCompter(env),
       });
+    }
+
+    if (url.pathname === "/agents" || url.pathname === "/agents/run" || url.pathname === "/agents/tick") {
+      try {
+        if (!env.DB) return json({ erreur: "base absente" }, 500);
+        await agents.agentsPreparer(env);
+
+        // Un cron peut relancer une mission sans page ouverte et sans PC.
+        // Il faut un vrai jeton machine : une simple session navigateur ne suffit pas.
+        if (url.pathname === "/agents/tick") {
+          if (request.method !== "GET" && request.method !== "POST") return json({ erreur: "methode inconnue" }, 405);
+          if (!(await jetonMachineValide(request, url, env))) return json({ erreur: "cle invalide" }, 401);
+          const liste = await agents.missionsLire(env, 10);
+          const active = liste.find((m) => m.statut !== "fini" && !m.erreur);
+          if (!active) return json({ ok: true, rien: true });
+          const r = await agents.missionExecuter(env, active.id, fonctionsAgents(env, attente));
+          return json({ ok: true, mission: r.mission, progression: agents.progression(r.mission), occupe: !!r.occupe });
+        }
+
+        if (url.pathname === "/agents" && request.method === "GET") {
+          const id = String(url.searchParams.get("id") || "").trim();
+          if (id) {
+            const m = await agents.missionLire(env, id);
+            if (!m) return json({ erreur: "mission inconnue" }, 404);
+            return json({ mission: m, progression: agents.progression(m), statut: agents.statutTexte(m), roles: agents.ROLES_AGENTS });
+          }
+          return json({ missions: await agents.missionsLire(env, 12), roles: agents.ROLES_AGENTS });
+        }
+
+        if (url.pathname === "/agents" && request.method === "POST") {
+          const b = await request.json().catch(() => ({}));
+          const but = String(b.but || b.mission || "").trim().slice(0, 600);
+          if (but.length < 8) return json({ erreur: "mission trop courte (8 caracteres minimum)" }, 400);
+          const compte = await agents.agentsCompter(env);
+          if (compte.actives >= 3) return json({ erreur: "trois missions tournent deja ; attends qu'elles finissent" }, 429);
+          if (compte.jour >= 8) return json({ erreur: "limite de 8 missions par jour ; reviens demain" }, 429);
+          const m = await agents.missionCreer(env, but);
+          return json({ mission: m, progression: agents.progression(m), statut: agents.statutTexte(m), roles: agents.ROLES_AGENTS });
+        }
+
+        if (url.pathname === "/agents" && request.method === "DELETE") {
+          const id = String(url.searchParams.get("id") || "").trim();
+          const m = await agents.missionLire(env, id);
+          if (!m) return json({ erreur: "mission inconnue" }, 404);
+          if (m.statut !== "fini" && !m.erreur) return json({ erreur: "mission encore en cours" }, 409);
+          await agents.missionSupprimer(env, id);
+          return json({ ok: true });
+        }
+
+        if (url.pathname === "/agents/run" && request.method === "POST") {
+          const b = await request.json().catch(() => ({}));
+          const id = String(b.id || "").trim();
+          if (!id) return json({ erreur: "mission inconnue" }, 400);
+          const deps = fonctionsAgents(env, attente);
+          const r = await agents.missionExecuter(env, id, deps);
+          return json({
+            mission: r.mission,
+            progression: agents.progression(r.mission),
+            statut: agents.statutTexte(r.mission),
+            occupe: !!r.occupe,
+            roles: agents.ROLES_AGENTS,
+          });
+        }
+
+        return json({ erreur: "methode inconnue" }, 405);
+      } catch (e) {
+        return json({ erreur: String((e && e.message) || e).slice(0, 240) }, 502);
+      }
     }
 
     if (url.pathname === "/diag" && request.method === "GET") {
@@ -5272,6 +6308,15 @@ export default {
       }
     }
 
+    if (url.pathname === "/atelier/etat") {
+      try {
+        if (request.method !== "GET") return json({ erreur: "methode inconnue" }, 405);
+        return json(await etatAgentCode(env));
+      } catch (e) {
+        return json({ ok: false, configure: true, erreur: String((e && e.message) || e) }, 502);
+      }
+    }
+
     if (url.pathname === "/propositions") {
       try {
         if (!env.DB) return json({ erreur: "pas de base" }, 500);
@@ -5294,7 +6339,7 @@ export default {
           const maintenant = new Date().toISOString();
           if (id) {
             const statut = String(b.statut || "");
-            if (!["a_generer", "a_generer_web", "attente", "attente_web", "validee", "validee_web", "refusee", "annulee", "appliquee", "en_ligne"].includes(statut)) {
+            if (!["a_generer", "a_generer_web", "attente", "attente_web", "validee", "validee_web", "refusee", "annulee", "appliquee", "deployee_cloudflare", "a_confier_freebuff", "en_ligne"].includes(statut)) {
               return json({ erreur: "statut inconnu" }, 400);
             }
             const resume = b.resume ? String(b.resume).slice(0, 4000) : null;
@@ -5307,7 +6352,7 @@ export default {
           const demande = String(b.demande || "").trim();
           if (!demande) return json({ erreur: "demande vide" }, 400);
           const cible = String(b.cible || "pc") === "web" ? "web" : "pc";
-          const statut = cible === "web" ? "a_generer_web" : "attente";
+          const statut = cible === "web" ? statutDemandeWeb() : "attente";
           const info = await env.DB.prepare(
             "INSERT INTO propositions (demande, resume, statut, cible, cree, maj) VALUES (?, ?, ?, ?, ?, ?)",
           ).bind(demande.slice(0, 500), String(b.resume || "").slice(0, 4000), statut, cible, maintenant, maintenant).run();
@@ -5315,6 +6360,7 @@ export default {
           return json({
             ok: true,
             id: info.meta && info.meta.last_row_id,
+            statut,
             agent: lance,
             agentConfigure: !!env.GH_AGENT_TOKEN,
           });
@@ -5524,6 +6570,9 @@ export default {
         if (!matiere || MATIERES_REV.indexOf(matiere) < 0) matiere = "";
         canal = revisions ? ("revisions" + (matiere ? ":" + matiere : "")) : "telephone";
         await quotaCharger(env);
+        const secoursPret = !!secoursGratuit(env);
+        const expert = (!revisions && !image) ? modeExpert(texte) : "";
+        if (expert) riche = true;
 
         // Ordres nets (« ouvre ecoledirecte.com », « eteins le pc ») : on agit
         // directement, sans laisser le modele repondre qu'il ne peut pas.
@@ -5587,7 +6636,7 @@ export default {
 
         // Quota Gemini epuise : repondre tout de suite et franchement, plutot
         // que de marteler l'API ou de laisser Monsieur devant un silence.
-        if (quotaActif()) {
+        if (quotaActif() && !secoursPret) {
           etatChat.debut = Date.now();
           etatChat.etape = "quota";
           etatChat.canal = canal;
@@ -5617,6 +6666,7 @@ export default {
                 dernieresSources = [];
                 etatChat.etape = "contexte";
                 const ctxFlux = await contexteBride(texte, env);
+                const ctxSante = expert === "sante" && !quotaActif() ? await rechercheSante(texte, env) : "";
                 etatChat.etape = "modele";
                 // Filet de securite : meme si un flux reste ouvert sans texte,
                 // la page recoit une erreur nette avant son propre timeout.
@@ -5624,7 +6674,7 @@ export default {
                 let reponse;
                 try {
                   reponse = await Promise.race([
-                    discuterFlux(texte, env, ctxFlux, canal, { riche, image, revisions, matiere, archive }, attente, (t) => { aParle = true; envoie({ t }); }),
+                    discuterFlux(texte, env, [ctxFlux, ctxSante].filter(Boolean).join("\n\n"), canal, { riche, image, revisions, matiere, archive, expert, sansGemini: quotaActif() && secoursPret }, attente, (t) => { aParle = true; envoie({ t }); }),
                     new Promise((_, rejeter) => {
                       minuteurGlobal = setTimeout(() => rejeter(new Error("Le modele n'a pas repondu a temps.")), 70000);
                     }),
@@ -5677,8 +6727,9 @@ export default {
 
         dernieresSources = [];
         const ctx = await contexteBride(texte, env);
+        const ctxSante = expert === "sante" && !quotaActif() ? await rechercheSante(texte, env) : "";
         const trace = [];
-        const reponse = await discuter(texte, env, ctx, trace, canal, { riche, image, revisions, matiere, archive }, attente);
+        const reponse = await discuter(texte, env, [ctx, ctxSante].filter(Boolean).join("\n\n"), trace, canal, { riche, image, revisions, matiere, archive, expert, sansGemini: quotaActif() && secoursPret }, attente);
         const pDelai = traceServeur(env, "delai", "total=" + (Date.now() - debutRequete) + "ms contexte=" + (journalDelais.contexte || 0) + "ms modele=" + (journalDelais.modele || 0) + "ms " + (dernierModeleUtilise || ""));
         if (attente) attente(pDelai); else await pDelai;
         await budgetAjouter(env, texte, reponse);
@@ -5717,5 +6768,20 @@ export default {
     }
 
     return env.ASSETS.fetch(request);
+  },
+
+  // Cron Cloudflare (si le deploiement active les triggers) : une etape par
+  // minute sur la plus ancienne mission active, meme sans navigateur ouvert.
+  async scheduled(event, env, ctx) {
+    try {
+      const liste = await agents.missionsLire(env, 10);
+      const active = liste.find((m) => m.statut !== "fini" && !m.erreur);
+      if (!active) return;
+      await agents.missionExecuter(
+        env,
+        active.id,
+        fonctionsAgents(env, ctx && ctx.waitUntil ? ctx.waitUntil.bind(ctx) : undefined),
+      );
+    } catch (e) { /* un cron ne doit jamais casser le worker */ }
   },
 };

@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JARVIS — atelier automatique</title>
+<link rel="icon" type="image/png" sizes="64x64" href="icons/logo-jarvis-64.png" />
+<style>
+  :root { --fond:#05080d; --or:#ffb347; --cyan:#5fe6ff; --texte:#dfe9f2; --muted:#7d8b9a; --bord:rgba(95,230,255,.16); --carte:rgba(12,22,32,.66); }
+  * { box-sizing: border-box; }
+  html { color-scheme: dark; }
+  body { margin:0; padding:calc(22px + env(safe-area-inset-top)) 16px calc(48px + env(safe-area-inset-bottom));
+    background:radial-gradient(circle at 50% -10%, #0b1622, var(--fond) 62%); color:var(--texte);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 880px; margin: 0 auto; }
+  .tete { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom:16px; }
+  h1 { font-size: 13px; letter-spacing:.34em; text-transform:uppercase; color:var(--cyan); font-weight:600; margin:0; }
+  .sous { margin:6px 0 0; font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); }
+  .retour { color:var(--cyan); text-decoration:none; font-size:10px; letter-spacing:.18em; border:1px solid var(--bord);
+    border-radius:7px; padding:7px 10px; white-space:nowrap; }
+  .note { border-left:2px solid var(--cyan); background:rgba(95,230,255,.045); padding:10px 12px; margin:0 0 14px;
+    font-size:12px; line-height:1.5; color:#b9c9d6; }
+  .note b { color:var(--texte); }
+  .note.auto { border-left-color:#63e6a7; background:rgba(99,230,167,.055); }
+  .bloc { border:1px solid var(--bord); border-radius:12px; background:var(--carte); padding:15px; margin:0 0 12px; }
+  h2 { font-size:10px; letter-spacing:.24em; text-transform:uppercase; color:var(--muted); font-weight:600; margin:0 0 11px; }
+  textarea { width:100%; min-height:104px; resize:vertical; border:1px solid rgba(95,230,255,.22); border-radius:9px;
+    background:#071019; color:var(--texte); padding:11px 12px; font:15px/1.5 ui-sans-serif, system-ui, sans-serif; outline:none; }
+  textarea:focus { border-color:var(--cyan); }
+  .rangee { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:9px; }
+  .compte { font-size:10px; letter-spacing:.1em; color:var(--muted); }
+  button { font-family:inherit; cursor:pointer; }
+  .principal { border:1px solid var(--or); border-radius:8px; background:var(--or); color:#071018; font-size:10px;
+    font-weight:700; letter-spacing:.14em; padding:11px 14px; }
+  .principal:disabled { opacity:.45; cursor:wait; }
+  .secondaire { border:1px solid var(--bord); background:rgba(95,230,255,.05); color:var(--cyan); border-radius:7px;
+    padding:8px 12px; font-size:10px; letter-spacing:.12em; text-decoration:none; }
+  .secondaire:disabled { opacity:.5; cursor:wait; }
+  .danger { border-color:rgba(255,90,90,.35); color:#ffb3b3; background:rgba(60,12,12,.4); }
+  .exemples { display:flex; flex-wrap:wrap; gap:7px; margin-top:11px; }
+  .exemples button { border:1px solid var(--bord); background:rgba(95,230,255,.04); color:#a9bfce; border-radius:20px;
+    font-size:11px; padding:6px 10px; text-align:left; }
+  .exemples button:hover { border-color:rgba(95,230,255,.5); color:var(--texte); }
+  .courant-tete { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+  .courant-but { margin:5px 0 0; font-size:15px; line-height:1.4; color:var(--texte); overflow-wrap:anywhere; }
+  .badge { flex:0 0 auto; border:1px solid var(--bord); border-radius:20px; padding:5px 9px; font-size:9px;
+    letter-spacing:.12em; text-transform:uppercase; color:var(--muted); white-space:nowrap; }
+  .badge.ok { color:var(--cyan); border-color:rgba(95,230,255,.4); }
+  .badge.ko { color:#ffb3b3; border-color:rgba(255,90,90,.4); }
+  .badge.or { color:var(--or); border-color:rgba(255,179,71,.4); }
+  .statut { margin:7px 0 0; font-size:12px; line-height:1.5; color:#a9bfce; overflow-wrap:anywhere; }
+  .barre { height:5px; border-radius:4px; background:rgba(95,230,255,.1); overflow:hidden; margin:12px 0 10px; }
+  .barre i { display:block; height:100%; width:0; background:linear-gradient(90deg,var(--cyan),var(--or)); transition:width .4s ease; }
+  .etapes { display:flex; gap:7px; flex-wrap:wrap; margin:0 0 10px; }
+  .etape { font-size:9px; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); border:1px solid rgba(95,230,255,.1);
+    border-radius:5px; padding:4px 6px; }
+  .etape.faite { color:var(--cyan); border-color:rgba(95,230,255,.3); }
+  .etape.courante { color:var(--or); border-color:rgba(255,179,71,.4); }
+  pre { margin:10px 0 0; max-height:260px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere;
+    border-left:2px solid rgba(95,230,255,.28); background:rgba(95,230,255,.03); padding:9px 10px;
+    font:12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color:#b9c9d6; }
+  .actions { display:flex; gap:8px; margin-top:13px; flex-wrap:wrap; align-items:center; }
+  .erreur { margin:10px 0 0; border:1px solid rgba(255,90,90,.4); background:rgba(60,12,12,.5); color:#ffb3b3;
+    border-radius:8px; padding:10px; font-size:12px; line-height:1.5; overflow-wrap:anywhere; }
+  .ok-note { margin:10px 0 0; border:1px solid rgba(95,230,255,.3); background:rgba(95,230,255,.04); color:#bfe9f2;
+    border-radius:8px; padding:10px; font-size:12px; line-height:1.5; }
+  .historique { display:flex; flex-direction:column; gap:6px; }
+  .hist { display:flex; align-items:flex-start; gap:9px; width:100%; border:1px solid rgba(95,230,255,.11);
+    background:rgba(5,10,16,.4); color:var(--texte); border-radius:8px; padding:9px 10px; text-align:left; }
+  .hist .hbut { flex:1 1 auto; min-width:0; font-size:12px; line-height:1.35; overflow-wrap:anywhere; }
+  .hist .hetat { flex:0 0 auto; font-size:9px; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); text-align:right; }
+  .vide { color:var(--muted); font-size:12px; margin:0; line-height:1.5; }
+  ol.aide { margin:0; padding-left:20px; color:#a9bfce; font-size:13px; line-height:1.6; }
+  ol.aide li { margin:0 0 8px; }
+  ol.aide b { color:var(--texte); }
+  .pied { margin:20px 0 0; font-size:9px; letter-spacing:.16em; text-transform:uppercase; color:var(--muted); text-align:center; }
+  [hidden] { display:none !important; }
+  @media (max-width:520px) {
+    .bloc { padding:13px; }
+    .principal { width:100%; }
+    .rangee { flex-direction:column; align-items:stretch; }
+    .compte { text-align:right; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="tete">
+    <div><h1>atelier automatique</h1><p class="sous">agent GitHub · tests · fusion · Cloudflare</p></div>
+    <a class="retour" href="/">JARVIS</a>
+  </div>
+
+  <p class="note auto"><b>Plus de copier-coller.</b> Tu décris la modification. L'agent GitHub la code,
+    lance les tests, fusionne la PR et Cloudflare publie la nouvelle version. Rien n'est annoncé comme fait
+    avant la publication vérifiée.</p>
+
+  <p class="note" id="banniere-auto" hidden>
+    Cette page est l'ancienne preview. La version qui se met à jour toute seule est
+    <a id="lien-auto" href="https://jarvis-de-poche.erwanprevost9.workers.dev">la version automatique</a>.
+  </p>
+
+  <section class="bloc">
+    <h2>Nouvelle modification</h2>
+    <form id="form">
+      <textarea id="demande" maxlength="600" placeholder="Ex. Dans les réponses, le bouton Copier doit disparaître. Garde le bouton Relire." required></textarea>
+      <div class="rangee">
+        <span class="compte" id="compte">0 / 600</span>
+        <button class="principal" id="envoyer" type="submit">LANCER LA MODIFICATION</button>
+      </div>
+    </form>
+
+    <div class="exemples">
+      <button type="button" data-demande="Corrige le bouton qui ne répond pas dans l'écran des tâches et explique la cause dans la réponse.">Corriger un bouton cassé</button>
+      <button type="button" data-demande="Dans mon espace, ajoute un bouton pour repartir de zéro sans supprimer ma mémoire ni mes tâches.">Repartir de zéro</button>
+      <button type="button" data-demande="Rends la page d'accueil plus lisible sur téléphone : moins de boutons dans la barre du haut, mêmes fonctions.">Simplifier le mobile</button>
+    </div>
+    <div class="erreur" id="erreur" hidden></div>
+    <p class="ok-note" id="info" hidden></p>
+  </section>
+
+  <section class="bloc" id="courant-bloc" hidden>
+    <div class="courant-tete">
+      <div style="min-width:0">
+        <h2>Dernière demande</h2>
+        <p class="courant-but" id="courant-but"></p>
+      </div>
+      <span class="badge" id="courant-badge"></span>
+    </div>
+    <p class="statut" id="courant-statut"></p>
+    <div class="barre" id="courant-barre-bloc"><i id="courant-barre"></i></div>
+    <div class="etapes" id="courant-etapes"></div>
+    <pre id="courant-resume" hidden></pre>
+    <div class="actions" id="courant-actions"></div>
+    <div class="erreur" id="courant-erreur" hidden></div>
+  </section>
+
+  <section class="bloc">
+    <h2>Historique</h2>
+    <div class="historique" id="historique"><p class="vide">aucune demande pour l'instant.</p></div>
+  </section>
+
+  <section class="bloc">
+    <h2>Ce qui se passe vraiment</h2>
+    <ol class="aide">
+      <li><b>Tu décris la modification.</b> La demande part dans l'atelier.</li>
+      <li><b>L'agent GitHub code.</b> Il lit le dépôt, écrit le patch, lance les tests et le build.</li>
+      <li><b>La PR est fusionnée automatiquement.</b> Si les tests échouent, la fusion est bloquée et l'atelier le dit.</li>
+      <li><b>Cloudflare publie.</b> Chaque push sur main redéploie l'application. Tu n'as aucun message à copier.</li>
+    </ol>
+  </section>
+
+  <p class="pied" id="pied">v147 · agent GitHub · Cloudflare + D1</p>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const champ = $("demande");
+const bouton = $("envoyer");
+const erreur = $("erreur");
+const info = $("info");
+const courantBloc = $("courant-bloc");
+const AUTO_URL = "https://jarvis-de-poche.erwanprevost9.workers.dev";
+// La preview Freebuff ne peut pas se publier depuis GitHub. On renvoie donc
+// vers l'application Cloudflare qui, elle, se met a jour automatiquement.
+if (location.hostname.endsWith("freebuff.site")) {
+  location.replace(AUTO_URL + "/atelier_page");
+}
+let liste = [];
+let courant = null;
+let boucle = null;
+
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+}
+function quand(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("fr-FR", { day:"2-digit", month:"2-digit" }) + " " +
+    d.toLocaleTimeString("fr-FR", { hour:"2-digit", minute:"2-digit" });
+}
+function pause(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+async function api(chemin, options) {
+  const r = await fetch(chemin, Object.assign({ cache:"no-store" }, options || {}));
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401) throw new Error("session expirée : retourne à l'accueil pour te reconnecter.");
+  if (!r.ok) throw new Error(d.erreur || ("erreur " + r.status));
+  return d;
+}
+function afficherErreur(texte) {
+  erreur.textContent = String(texte || "");
+  erreur.hidden = !texte;
+}
+function toast(texte) {
+  afficherErreur("");
+  info.textContent = String(texte || "");
+  info.hidden = !texte;
+  setTimeout(() => { if (info.textContent === texte) info.hidden = true; }, 5000);
+}
+function lienPr(p) {
+  const m = /https:\/\/github\.com\/[^\s)]+\/pull\/\d+/i.exec(String((p && p.resume) || ""));
+  return m ? m[0] : "";
+}
+function estEnCours(p) {
+  return !!p && ["a_generer_web", "a_generer", "validee_web"].includes(p.statut);
+}
+function texteStatut(p) {
+  if (!p) return "";
+  if (p.statut === "a_generer_web") return "L'agent GitHub lit le dépôt et prépare le patch. Les tests, la fusion et la publication suivent automatiquement.";
+  if (p.statut === "a_generer") return "Le PC prépare le patch. Rien n'est encore appliqué.";
+  if (p.statut === "attente_web" || p.statut === "attente") return "La PR est prête, mais la fusion automatique a échoué. Tu peux la valider à la main ci-dessous.";
+  if (p.statut === "validee_web") return "Fusion en cours sur GitHub…";
+  if (p.statut === "validee") return "Validation transmise au PC…";
+  if (p.statut === "appliquee") return "PR fusionnée. Cloudflare publie automatiquement ; recharge dans une minute.";
+  if (p.statut === "deployee_cloudflare") return "En ligne sur Cloudflare. La modification est publiée.";
+  if (p.statut === "a_confier_freebuff") return "Ancienne demande manuelle. Relance-la : elle partira vers l'agent automatique.";
+  if (p.statut === "refusee") return "L'agent n'a pas abouti. Le détail est ci-dessous ; rien n'a été fusionné.";
+  if (p.statut === "annulee") return "Demande annulée. Aucune modification fusionnée.";
+  return p.statut || "";
+}
+function classeBadge(p) {
+  if (!p) return "badge";
+  if (["attente_web", "attente"].includes(p.statut)) return "badge or";
+  if (["appliquee", "deployee_cloudflare", "en_ligne"].includes(p.statut)) return "badge ok";
+  if (["refusee", "annulee"].includes(p.statut)) return "badge ko";
+  return "badge";
+}
+function libelleBadge(p) {
+  if (!p) return "";
+  return ({
+    a_generer_web:"agent", a_generer:"préparation", attente_web:"à valider", attente:"prête",
+    validee_web:"fusion", validee:"validation", appliquee:"fusionnée", deployee_cloudflare:"en ligne",
+    a_confier_freebuff:"ancienne", en_ligne:"ancien statut", refusee:"échec", annulee:"annulée",
+  })[p.statut] || p.statut;
+}
+function boutonAction(texte, action, genre) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "secondaire" + (genre === "danger" ? " danger" : "");
+  b.textContent = texte;
+  b.addEventListener("click", () => action(b));
+  return b;
+}
+async function decider(id, statut, resume) {
+  const corps = { statut };
+  if (resume) corps.resume = resume;
+  await api("/propositions?id=" + encodeURIComponent(id), {
+    method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(corps),
+  });
+}
+async function charger() {
+  try {
+    const d = await api("/propositions");
+    liste = d.propositions || [];
+    courant = liste[0] || null;
+    dessinerCourant();
+    dessinerHistorique();
+    if (estEnCours(courant)) demarrerBoucle(); else arreterBoucle();
+  } catch (e) {
+    afficherErreur(String(e.message || e));
+  }
+}
+function dessinerCourant() {
+  if (!courant) { courantBloc.hidden = true; return; }
+  courantBloc.hidden = false;
+  $("courant-but").textContent = courant.demande || "modification";
+  const badge = $("courant-badge");
+  badge.className = classeBadge(courant);
+  badge.textContent = libelleBadge(courant);
+  $("courant-statut").textContent = texteStatut(courant);
+  const progres = Math.max(0, Math.min(100, Number(courant.progres) || 0));
+  const actif = estEnCours(courant);
+  $("courant-barre-bloc").hidden = !actif;
+  $("courant-barre").style.width = Math.max(4, progres) + "%";
+  const etapes = $("courant-etapes");
+  etapes.innerHTML = "";
+  etapes.hidden = !actif;
+  if (actif) {
+    const noms = ["agent", "tests", "fusion", "publication"];
+    const position = progres < 25 ? 0 : progres < 60 ? 1 : progres < 95 ? 2 : 3;
+    noms.forEach((nom, i) => {
+      const s = document.createElement("span");
+      s.className = "etape" + (i < position ? " faite" : i === position ? " courante" : "");
+      s.textContent = nom;
+      etapes.appendChild(s);
+    });
+    const d = document.createElement("span");
+    d.className = "etape";
+    d.textContent = (courant.etape || "en cours") + " · " + progres + " %";
+    etapes.appendChild(d);
+  }
+  const resume = String(courant.resume || "");
+  const pre = $("courant-resume");
+  pre.textContent = resume;
+  pre.hidden = !resume;
+  $("courant-erreur").hidden = true;
+  const actes = $("courant-actions");
+  actes.innerHTML = "";
+  const pr = lienPr(courant);
+  if (pr) {
+    const a = document.createElement("a");
+    a.className = "secondaire";
+    a.href = pr;
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.textContent = "OUVRIR LA PR";
+    actes.appendChild(a);
+  }
+  if (["attente_web", "attente"].includes(courant.statut)) {
+    actes.appendChild(boutonAction("VALIDER ET FUSIONNER", async (b) => {
+      b.disabled = true;
+      try {
+        await decider(courant.id, courant.statut === "attente_web" ? "validee_web" : "validee");
+        toast("validation envoyée — fusion en cours");
+        await charger();
+      } catch (e) { b.disabled = false; afficherErreur(e.message || e); }
+    }));
+  }
+  if (actif) {
+    actes.appendChild(boutonAction("ANNULER", async (b) => {
+      b.disabled = true;
+      try { await decider(courant.id, "annulee", "annulée depuis l'atelier"); toast("annulée"); await charger(); }
+      catch (e) { b.disabled = false; afficherErreur(e.message || e); }
+    }, "danger"));
+  }
+  if (["refusee", "annulee", "a_confier_freebuff"].includes(courant.statut)) {
+    actes.appendChild(boutonAction("RELANCER AUTOMATIQUEMENT", async (b) => {
+      b.disabled = true;
+      try {
+        await lancer(courant.demande);
+      } catch (e) { b.disabled = false; afficherErreur(e.message || e); }
+    }));
+  }
+  if (courant.statut === "appliquee") {
+    actes.appendChild(boutonAction("OUVRIR LA VERSION EN LIGNE", () => { location.href = AUTO_URL; }));
+  }
+  if (!actes.children.length) actes.hidden = true; else actes.hidden = false;
+}
+function dessinerHistorique() {
+  const h = $("historique");
+  h.innerHTML = "";
+  const autres = liste.filter((p) => !courant || p.id !== courant.id).slice(0, 6);
+  if (!autres.length) {
+    const p = document.createElement("p");
+    p.className = "vide";
+    p.textContent = "aucune autre demande.";
+    h.appendChild(p);
+    return;
+  }
+  autres.forEach((p) => {
+    const b = document.createElement("button");
+    b.className = "hist";
+    b.type = "button";
+    const texte = document.createElement("span");
+    texte.className = "hbut";
+    texte.textContent = "#" + p.id + " · " + String(p.demande || "modification");
+    const etat = document.createElement("span");
+    etat.className = "hetat";
+    etat.textContent = libelleBadge(p);
+    b.appendChild(texte);
+    b.appendChild(etat);
+    b.addEventListener("click", () => { courant = p; dessinerCourant(); window.scrollTo({ top:0, behavior:"smooth" }); });
+    h.appendChild(b);
+  });
+}
+function demarrerBoucle() {
+  if (boucle) return;
+  boucle = setInterval(charger, 4000);
+}
+function arreterBoucle() {
+  if (boucle) { clearInterval(boucle); boucle = null; }
+}
+async function lancer(demande) {
+  const texte = String(demande || "").trim();
+  if (!texte) { champ.focus(); return; }
+  bouton.disabled = true;
+  afficherErreur("");
+  try {
+    const d = await api("/propositions", {
+      method:"POST",
+      headers:{ "Content-Type":"application/json" },
+      body:JSON.stringify({ demande: texte, cible:"web", direct:true }),
+    });
+    toast(d.agent
+      ? "agent GitHub lancé — tests, fusion et publication automatiques."
+      : "demande enregistrée — l'agent la prendra au prochain passage.");
+    champ.value = "";
+    $("compte").textContent = "0 / 600";
+    await charger();
+  } finally {
+    bouton.disabled = false;
+  }
+}
+champ.addEventListener("input", () => { $("compte").textContent = champ.value.length + " / 600"; });
+document.querySelectorAll("[data-demande]").forEach((b) => {
+  b.addEventListener("click", () => {
+    champ.value = b.dataset.demande;
+    champ.dispatchEvent(new Event("input"));
+    champ.focus();
+  });
+});
+$("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try { await lancer(champ.value); } catch (e) { afficherErreur(e.message || e); }
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) arreterBoucle();
+  else if (estEnCours(courant)) demarrerBoucle();
+});
+const banniere = $("banniere-auto");
+if (location.origin !== AUTO_URL) {
+  banniere.hidden = false;
+  $("lien-auto").href = AUTO_URL;
+}
+charger();
+</script>
+</body>
+</html>

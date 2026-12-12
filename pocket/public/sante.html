@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JARVIS — état du système</title>
+<link rel="icon" type="image/png" sizes="64x64" href="icons/logo-jarvis-64.png" />
 <style>
   :root { --fond:#05080d; --or:#ffb347; --cyan:#5fe6ff; --texte:#dfe9f2; --muted:#7d8b9a; --bord:rgba(95,230,255,.16); }
   * { box-sizing: border-box; }
@@ -17,14 +18,18 @@
   .carte b { display: block; font-size: 20px; color: var(--or); font-weight: 600; }
   .carte span { display: block; margin-top: 4px; font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
   ul { list-style: none; margin: 0; padding: 0; }
-  li { display: flex; gap: 10px; align-items: flex-start; border-bottom: 1px solid rgba(95,230,255,.08); padding: 10px 2px; font-size: 14px; line-height: 1.5; }
-  li span { flex: 1 1 auto; }
+  li { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; border-bottom: 1px solid rgba(95,230,255,.08); padding: 10px 2px; font-size: 14px; line-height: 1.5; }
+  li span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .carte b, .carte span, .carte small { overflow-wrap: anywhere; }
   li small { display: block; margin-top: 3px; font-size: 10px; letter-spacing: .1em; color: var(--muted); }
   li button { border: 1px solid rgba(255, 90, 90, .35); background: rgba(60, 12, 12, .5); color: #ffb3b3; border-radius: 6px;
     font-size: 11px; padding: 4px 9px; cursor: pointer; }
   li button:hover { background: rgba(90, 16, 16, .7); }
   .vide { color: var(--muted); font-size: 12px; letter-spacing: .1em; padding: 8px 2px; }
   a { color: var(--cyan); }
+  .lien-agents { display:inline-flex; align-items:center; gap:7px; margin-top:13px; border:1px solid var(--bord); border-radius:8px;
+    padding:9px 13px; text-decoration:none; font-size:10px; letter-spacing:.14em; text-transform:uppercase; color:var(--or); }
+  .lien-agents:hover { border-color:rgba(255,179,71,.5); }
   footer { margin-top: 34px; font-size: 10px; letter-spacing: .16em; color: var(--muted); text-transform: uppercase; }
 </style>
 </head>
@@ -32,6 +37,8 @@
 <main>
   <h1>état du système</h1>
   <div class="grille" id="etat"></div>
+  <a class="lien-agents" href="/agents_page">ouvrir les agents →</a>
+  <a class="lien-agents" href="/atelier_page?v=147">ouvrir l'atelier de code →</a>
 
   <h2>Ce qu'il retient de toi</h2>
   <ul id="faits"></ul>
@@ -82,7 +89,9 @@ async function chargerEtat() {
   etat.innerHTML = "";
   etat.appendChild(carte("version", h.version || "?", h.modele || ""));
   etat.appendChild(carte("clés Gemini", h.clesGemini || 0, h.clesMuettes ? h.clesMuettes + " écartée(s) cette session" : "toutes disponibles"));
+  etat.appendChild(carte("secours gratuit", h.secours ? "prêt" : "absent", h.secours ? h.secours.nom + " · " + h.secours.modele + " · sans outils" : "ajouter GROQ_API_KEY dans les secrets du site"));
   etat.appendChild(carte("Gemini", h.gemini ? "prêt" : "absent", h.protege ? "accès protégé" : "accès libre"));
+  etat.appendChild(carte("Google", h.google ? "connecté" : "à reconnecter", h.google ? "Gmail · Agenda · Drive" : (h.googleErreur || "aucun jeton")));
   const t = h.derniereTranscription;
   etat.appendChild(carte("dernière dictée", t ? t.ms + " ms" : "—", t ? t.caracteres + " caractères · " + quand(t.quand) : "aucune depuis le démarrage"));
   const e = h.ecoleSync;
@@ -90,7 +99,10 @@ async function chargerEtat() {
   etat.appendChild(carte("devoirs", e ? (ageH < 24 ? Math.max(1, Math.round(ageH)) + " h" : Math.round(ageH / 24) + " j") : "jamais",
     e ? "dernière synchro École Directe" : "aucune synchro : le PC n'a pas envoyé les devoirs"));
   const a = h.agentEtape;
-  etat.appendChild(carte("agent", a ? a.progres + " %" : "au repos", a ? a.etape : "aucune préparation en cours"));
+  etat.appendChild(carte("agent PC", a ? a.progres + " %" : "au repos", a ? a.etape : "aucune préparation en cours"));
+  const ag = h.agentsIA || { actives: 0, totales: 0 };
+  etat.appendChild(carte("agents IA", ag.actives ? ag.actives + " en cours" : "prêts",
+    ag.totales + " mission(s) · chef + 4 rôles + vérificateur"));
   pied.textContent = "mis à jour " + new Date().toLocaleTimeString("fr-FR");
 }
 
