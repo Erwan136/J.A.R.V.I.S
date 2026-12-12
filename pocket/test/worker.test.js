@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 
-import { ressemblance, mecontentement, modelePrincipal, clesGemini, detailsQuota, finJourParis } from "../worker.js";
+import { ressemblance, mecontentement, modelePrincipal, clesGemini, detailsQuota, finJourParis, consigneMode } from "../worker.js";
 import { CATALOGUE as catalogue } from "../catalogue.js";
 
 const ICI = import.meta.dirname;
@@ -41,6 +41,20 @@ test("mecontentement : une question normale ne declenche rien", () => {
   for (const phrase of ["Quelle heure est-il ?", "Donne-moi la meteo demain", "Explique le theoreme de Pythagore"]) {
     assert.equal(mecontentement(phrase), false, phrase);
   }
+});
+
+test("les modes conversation et questions imposent des formats distincts", () => {
+  const conversation = consigneMode({});
+  assert.match(conversation, /CONVERSATION ORALE/);
+  assert.match(conversation, /soixante mots/);
+  assert.doesNotMatch(conversation, /sections courtes/);
+
+  const questions = consigneMode({ riche: true });
+  assert.match(questions, /MODE QUESTIONS/);
+  assert.match(questions, /sections courtes/);
+  assert.match(questions, /etapes numerotees|étapes numérotées/);
+
+  assert.equal(consigneMode({ revisions: true }), "");
 });
 
 test("modelePrincipal : le modele lite n'est jamais choisi comme principal", () => {

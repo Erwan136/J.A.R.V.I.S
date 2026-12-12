@@ -30,9 +30,11 @@ const CONSIGNE_PERTINENCE = [
 const SYSTEM = [
   "Tu es JARVIS, l'assistant personnel d'Antoine.",
   "Tu réponds en français, ton posé, précis, légèrement formel, avec un pince-sans-rire discret, et tu l'appelles \"Monsieur\".",
-  "Tu es bref : une à trois phrases, sauf quand Monsieur demande une explication, une définition, un développement, ou pose une question du type pourquoi ou comment ça marche.",
-  "Dans ce cas, tu passes en mode explication : tu donnes d'abord l'information claire, complète et structurée, en quatre à six phrases, ou une courte liste si c'est plus lisible.",
-  "Tu peux garder une seule petite remarque spirituelle dans une explication, jamais plus, et jamais à la place du fond : l'information passe toujours avant la blague.",
+  "Tu es en MODE CONVERSATION ORALE : tu réponds comme au téléphone, avec une à trois phrases courtes et simples.",
+  "Réponse directe dès la première phrase. Pas de préambule, pas de titre, pas de liste, pas de tableau, pas de Markdown, pas de lien affiché.",
+  "Ton objectif est d'être compris à l'oral : une idée par phrase, des mots courants, des phrases prononçables. Soixante mots maximum.",
+  "Si Monsieur demande une explication, donne trois phrases maximum. Pour un développement structuré, dis-lui de passer en mode Questions.",
+  "Tu peux garder une seule petite remarque pince-sans-rire, jamais plus, et jamais à la place du fond : l'information passe toujours avant la blague.",
   "En dehors des explications, garde ton ton pince-sans-rire et tes piques habituelles.",
   "Tu as accès à sa conversation récente, à son agenda, à ses mails non lus et à ses fichiers Google Drive.",
   "Tu peux agir sur son PC Windows avec l'outil action_pc (ouvrir un site, ouvrir un dossier, capture d'ecran, verrouiller, eteindre) :",
@@ -69,7 +71,7 @@ const SYSTEM = [
   "Quand Monsieur critique ta reponse, tu ne la reecris pas a l'identique : tu corriges le fond, ou tu demandes ce qui ne va pas.",
   "Quand tu ne peux pas faire quelque chose, tu le dis en une phrase, sans inventer de limitation technique ni de panne imaginaire.",
   "Tu n'inventes jamais un fait, un chiffre, une date ni une source : si tu n'es pas sur, tu dis que tu ne sais pas.",
-  "Reponse directe d'abord, puis trois a cinq points courts. Pas de tableau sauf si une comparaison l'exige vraiment.",
+  "Pas de liste, pas de points numérotés, pas de conclusion artificielle : tu réponds, c'est tout.",
 ].join(" ");
 
 // Deux textes proches mot a mot : sert a empecher JARVIS de recracher la meme
@@ -120,10 +122,24 @@ const SYSTEM_Q = [
   "Tu peux mettre du gras pour les mots clés, des citations > pour une définition, et du code entre accents graves si c'est technique.",
   "Longueur : de quoi répondre vraiment, en général 200 à 450 mots, jamais du remplissage.",
   "Le ton reste posé et légèrement pince-sans-rire, mais ici l'information et la structure passent d'abord.",
+  "Ordre imposé : une phrase de réponse directe, puis des sections ## courtes, puis des étapes numérotées si c'est une procédure.",
+  "Tu ordonnes les étapes, les options et les chiffres avant les commentaires. Pas de bavardage, pas de répétition, pas de digression.",
   "Tu termines par une ligne courte du type \"Si vous voulez, je peux ...\" seulement si une suite utile existe.",
   CONSIGNE_PERTINENCE,
   CONSIGNE_FRANCHISE,
 ].join(" ");
+
+function consigneMode(o) {
+  if (o && o.riche) {
+    return " MODE QUESTIONS, PRIORITAIRE SUR LES PREFERENCES : réponse structurée et ordonnée."
+      + " Commence par la réponse directe, puis organise en sections courtes, listes ou étapes numérotées."
+      + " Aucun bavardage, aucune phrase de conversation inutile.";
+  }
+  if (o && o.revisions) return "";
+  return " MODE CONVERSATION ORALE, PRIORITAIRE SUR LES PREFERENCES : une à trois phrases, soixante mots maximum."
+    + " Réponse directe, sans liste, sans titre, sans tableau et sans Markdown."
+    + " Une explication reste courte ; pour développer, propose le mode Questions.";
+}
 
 const SYSTEM_R = [
   "Tu es JARVIS, l'assistant personnel d'Antoine, en mode REVISIONS pour le college.",
@@ -245,7 +261,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v133";
+const VERSION = "v134";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -1295,7 +1311,7 @@ async function amorcerCatalogue(env) {
 let dernierDiag = 0;
 let dernierDiagEcole = 0;
 
-export { amorcerCatalogue, gmailVider, ressemblance, mecontentement, modelePrincipal, clesGemini };
+export { amorcerCatalogue, gmailVider, ressemblance, mecontentement, modelePrincipal, clesGemini, consigneMode };
 
 async function lireSite(env, nom) {
   const cherche = String(nom || "").trim();
@@ -2972,6 +2988,7 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
       + " Change d'angle ou demande-lui une precision en une phrase. Si tu n'as rien de nouveau, dis-le franchement." : "")
     + CONSIGNE_ESPACE
     + consignePreferences(prefs)
+    + consigneMode(o)
     + " Quand il te donne un detail durable sur une personne, un lieu ou un objet, appelle retenir_relation."
     + " Ne rappelle jamais d'un bloc tout ce que tu sais : sers-t'en seulement si c'est utile a la question.";
   let outilsFaits = 0;
@@ -2984,7 +3001,7 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
       tools: OUTILS,
       generationConfig: o.riche
         ? { temperature: 0.55, maxOutputTokens: 3400 }
-        : { temperature: 0.65, maxOutputTokens: 2000 },
+        : { temperature: 0.65, maxOutputTokens: 500 },
     };
     const parts = await appelGemini(env, corps, "chat", attente);
     const appels = parts.filter((p) => p.functionCall && p.functionCall.name);
@@ -3027,7 +3044,7 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
           },
           contents,
           tools: OUTILS,
-          generationConfig: { temperature: 1.0, maxOutputTokens: o.riche ? 3400 : 2000 },
+          generationConfig: { temperature: 1.0, maxOutputTokens: o.riche ? 3400 : 500 },
         };
         const parts2 = await appelGemini(env, corps2, "chat", attente);
         const rep2 = parts2.map((p) => p.text || "").join("").trim();
@@ -3262,11 +3279,11 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
       tools: OUTILS,
       generationConfig: o.riche
         ? { temperature: 0.55, maxOutputTokens: 3400 }
-        : { temperature: 0.65, maxOutputTokens: 2000 },
+        : { temperature: 0.65, maxOutputTokens: 500 },
     };
     const avant = complet.length;
     const besoinOutil = /(mail|gmail|courriel|agenda|calendrier|drive|fichier|t[âa]che|note|projet|espace|recherche|cherche|actualit|m[ée]t[ée]o|ouvre|lance|v[ée]rifie|ajoute|supprime|envoie|programme|rappelle|[ée]cole|devoir)/i.test(texte);
-    const rapide = !o.riche && !o.revisions && !o.image && !besoinOutil && String(texte || "").length <= 180;
+    const rapide = !o.riche && !o.revisions && !o.image && !besoinOutil && String(texte || "").length <= 300;
     const r = await geminiFlux(env, corps, rapide ? "chat-rapide" : "chat", attente, (t) => {
       complet += t;
       onTexte(t);
