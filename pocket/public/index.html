@@ -416,8 +416,6 @@
   }
   .choix-matiere button.actif { background: #f3f4f6; font-weight: 600; }
   .choix-matiere button:active { background: #eef0f2; }
-  #gemini-bouton { width: auto; min-width: 0; padding: 0 8px; font-size: 9px; letter-spacing: 0.1em; }
-  #gemini-compte { width: 22px; min-width: 22px; padding: 0; font-size: 9px; }
   /* ---------- chats Gemini importés ---------- */
   .gvoile { position: fixed; inset: 0; z-index: 70; display: flex; background: #ffffff; }
   .gboite { width: 100%; max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; background: #ffffff; }
@@ -579,15 +577,13 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v154 &middot; automatique</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v155 &middot; automatique</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="matiere-bouton" type="button" title="dossiers et mes chats Gemini">Dossiers</button>
-    <button class="hud-bouton" id="gemini-bouton" type="button" title="ouvrir Gemini">GEMINI</button>
-    <button class="hud-bouton" id="gemini-compte" type="button" title="compte Gemini par défaut">?</button>
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
     <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="demander une modification de JARVIS">✎<i id="nb-props" hidden></i></button>
-    <a class="hud-bouton" href="/atelier_page?v=154" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
+    <a class="hud-bouton" href="/atelier_page?v=155" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
     <button class="hud-bouton" id="questionnaire-bouton" type="button" title="questionnaire de configuration">📋</button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <a class="hud-bouton" href="/agents_page" title="agents IA" style="text-decoration:none">🤖</a>
@@ -769,7 +765,7 @@
   <div class="panneau">
     <div class="panneau-tete">
       <b>Modifications du code</b>
-      <a href="/atelier_page?v=154" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
+      <a href="/atelier_page?v=155" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
       <button id="fermer-propositions" type="button" title="fermer">✕</button>
     </div>
     <form class="demande-agent" id="demande-agent">
@@ -1274,39 +1270,6 @@ function majModes() {
 }
 
 function enBas() { fil.scrollTop = fil.scrollHeight; }
-
-/* ---------- Gemini ---------- */
-let compteGemini = localStorage.getItem("jarvis_compte_gemini");
-if (compteGemini !== "0" && compteGemini !== "1") compteGemini = "";
-
-const geminiBouton = document.getElementById("gemini-bouton");
-const geminiCompte = document.getElementById("gemini-compte");
-
-function ouvrirGemini() {
-  const base = "https://gemini.google.com/app";
-  const choix = "https://accounts.google.com/AccountChooser?continue=" + encodeURIComponent(base) + "&hl=fr";
-  const url = (compteGemini === "0" || compteGemini === "1") ? base + "?authuser=" + compteGemini : choix;
-  const f = window.open(url, "_blank", "noopener");
-  if (!f) location.href = url;
-}
-
-function majCompteGemini() {
-  if (!geminiCompte) return;
-  const su = compteGemini === "0" || compteGemini === "1";
-  geminiCompte.textContent = su ? String(Number(compteGemini) + 1) : "?";
-  geminiCompte.title = su ? ("compte Gemini " + (Number(compteGemini) + 1) + " par défaut") : "compte Gemini à choisir";
-}
-
-function basculerCompteGemini() {
-  compteGemini = compteGemini === "0" ? "1" : "0";
-  try { localStorage.setItem("jarvis_compte_gemini", compteGemini); } catch (e) {}
-  majCompteGemini();
-  toast("compte Gemini " + (Number(compteGemini) + 1));
-}
-
-if (geminiBouton) geminiBouton.addEventListener("click", ouvrirGemini);
-if (geminiCompte) geminiCompte.addEventListener("click", basculerCompteGemini);
-majCompteGemini();
 
 /* ---------- dossiers et Gemini ---------- */
 const matiereBouton = document.getElementById("matiere-bouton");
