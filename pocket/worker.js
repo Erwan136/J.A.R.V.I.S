@@ -481,7 +481,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v151";
+const VERSION = "v152";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -3076,9 +3076,23 @@ let demandeOriginelle = "";
 // l'agent de code voie le bug au lieu de le deviner.
 let imageCourante = "";
 
+// Le jeton GitHub peut venir du secret d'environnement, ou de la base apres
+// une migration depuis la preview. Il ne sort jamais vers le navigateur.
+async function jetonAgent(env) {
+  const direct = String((env && env.GH_AGENT_TOKEN) || "").trim();
+  if (direct) return direct;
+  try {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT)").run();
+    const r = await env.DB.prepare("SELECT valeur FROM reglages WHERE cle = 'gh_agent_token'").first();
+    return String((r && r.valeur) || "").trim();
+  } catch (e) {
+    return "";
+  }
+}
+
 // Lance l'agent GitHub (workflow jarvis-code) sans passer par l'interface GitHub.
 async function declencherAgent(env, execution, forcer) {
-  const jeton = String((env && env.GH_AGENT_TOKEN) || "").trim();
+  const jeton = await jetonAgent(env);
   if (!jeton) return false;
   // Un run dure plusieurs minutes : sans ce garde-fou, chaque evenement
   // (validation, refus, nouvel essai) relancait un run qui annulait le
@@ -3125,7 +3139,7 @@ const DEPOT_JARVIS = "Erwan136/J.A.R.V.I.S";
 const WORKFLOW_DEPLOIEMENT = "deploy-cloudflare.yml";
 
 async function githubJarvis(env, chemin, options) {
-  const jeton = String((env && env.GH_AGENT_TOKEN) || "").trim();
+  const jeton = await jetonAgent(env);
   if (!jeton) return { ok: false, statut: 0, erreur: "GH_AGENT_TOKEN absent" };
   try {
     const r = await fetch("https://api.github.com/repos/" + DEPOT_JARVIS + chemin, {
@@ -3152,8 +3166,7 @@ function runDeploiementActif(run) {
 }
 
 async function etatDeploiement(env, depuis, exclure) {
-  const jeton = String((env && env.GH_AGENT_TOKEN) || "").trim();
-  if (!jeton) {
+  if (!(await jetonAgent(env))) {
     return { ok: false, configure: false, erreur: "GH_AGENT_TOKEN absent : le site ne peut pas commander GitHub." };
   }
   const r = await githubJarvis(env, "/actions/workflows/" + WORKFLOW_DEPLOIEMENT + "/runs?per_page=10");
@@ -3211,7 +3224,7 @@ async function etatDeploiement(env, depuis, exclure) {
 // verite au lieu de laisser croire qu'une demande est appliquee.
 let cacheAgentCode = { quand: 0, valeur: null };
 async function etatAgentCode(env) {
-  if (!env.GH_AGENT_TOKEN) {
+  if (!(await jetonAgent(env))) {
     return { ok: false, configure: false, erreur: "GH_AGENT_TOKEN absent : l'agent de code ne peut pas etre commande." };
   }
   if (cacheAgentCode.valeur && Date.now() - cacheAgentCode.quand < 20000) {
@@ -5949,6 +5962,7 @@ export default {
       } catch (e) {
         google = false;
       }
+      const jetonGH = await jetonAgent(env);
       return json({
         ok: true,
         version: VERSION,
@@ -5992,8 +6006,8 @@ export default {
         donnees,
         agentPC: !!(env.SYNC_KEY || env.ECOLODIRECTE_MDP || env.APP_TOKEN),
         agentPCLe: ["SYNC_KEY", "ECOLODIRECTE_MDP", "APP_TOKEN"].filter((n) => !!env[n]),
-        agentGithub: !!env.GH_AGENT_TOKEN,
-        atelier: !!env.GH_AGENT_TOKEN,
+        agentGithub: !!jetonGH,
+        atelier: !!jetonGH,
         codebuff: !!(env.CODEBUFF_API_KEY && String(env.CODEBUFF_API_KEY).trim().startsWith("cb_")),
         protege: !!env.APP_TOKEN,
         clesMuettes: clesMuettes.size,
@@ -6387,6 +6401,37 @@ export default {
         return json(await etatAgentCode(env));
       } catch (e) {
         return json({ ok: false, configure: true, erreur: String((e && e.message) || e) }, 502);
+      }
+    }
+
+    if (url.pathname === "/transfert/agent-token" && request.method === "POST") {
+      try {
+        if (url.hostname === "jarvis-de-poche.erwanprevost9.workers.dev") {
+          const b = await request.json().catch(() => ({}));
+          const token = String(b.token || "").trim();
+          if (!/^(gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+)$/.test(token)) {
+            return json({ erreur: "jeton GitHub invalide" }, 400);
+          }
+          await env.DB.prepare("CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT)").run();
+          await env.DB.prepare(
+            "INSERT INTO reglages (cle, valeur) VALUES ('gh_agent_token', ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur",
+          ).bind(token).run();
+          return json({ ok: true, agent: true });
+        }
+        const token = String(env.GH_AGENT_TOKEN || "").trim();
+        if (!token) return json({ erreur: "GH_AGENT_TOKEN absent sur cette instance" }, 500);
+        const cle = String(env.JARVIS_CLE || "").trim();
+        if (!cle) return json({ erreur: "JARVIS_CLE absent sur cette instance" }, 500);
+        const r = await fetch("https://jarvis-de-poche.erwanprevost9.workers.dev/transfert/agent-token", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Token": cle },
+          body: JSON.stringify({ token }),
+          signal: AbortSignal.timeout(20000),
+        });
+        const d = await r.json().catch(() => ({}));
+        return json({ ok: r.ok, statut: r.status, resultat: d }, r.ok ? 200 : 502);
+      } catch (e) {
+        return json({ erreur: String((e && e.message) || e) }, 502);
       }
     }
 
