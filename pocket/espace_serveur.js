@@ -285,6 +285,16 @@ export async function agentCapturesLire(ctx, limite) {
   };
 }
 
+export async function espaceMissionsLire(ctx) {
+  await espacePreparer(ctx);
+  try {
+    const lignes = await dbTous(ctx, "SELECT id, titre, notes, jour, heure, fait, cree FROM espace_taches WHERE notes LIKE '%[Mission]%' OR titre LIKE '%mission%' ORDER BY id DESC LIMIT 50");
+    return { ok: true, missions: lignes };
+  } catch (e) {
+    return { ok: true, missions: [] };
+  }
+}
+
 export async function agentCaptureSupprimer(ctx, id) {
   await espacePreparer(ctx);
   await agentPreparer(ctx);
