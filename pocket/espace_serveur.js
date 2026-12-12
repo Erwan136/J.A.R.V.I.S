@@ -38,7 +38,11 @@ export async function reamenagerEspace(env) {
   await sql.prepare("DELETE FROM espace_dossiers").run();
   await sql.prepare("DELETE FROM espace_projets").run();
   await sql.prepare("DELETE FROM espace_fichiers").run();
-  return { ok: true, message: "Espace intégralement réaménagé et remis à neuf." };
+  await sql.prepare("DELETE FROM espace_objectifs").run();
+  await sql.prepare("DELETE FROM espace_jalons").run();
+  await sql.prepare("DELETE FROM espace_journal").run();
+  await sql.prepare("DELETE FROM espace_alertes").run();
+  return { ok: true, message: "Espace intégralement réaménagé de zéro." };
 }
 
 export const ESPACE_OUTILS = [
@@ -283,6 +287,16 @@ export async function agentCapturesLire(ctx, limite) {
       cree: c.cree,
     })),
   };
+}
+
+export async function espaceMissionsLire(ctx) {
+  await espacePreparer(ctx);
+  try {
+    const lignes = await dbTous(ctx, "SELECT id, titre, notes, jour, heure, fait, cree FROM espace_taches WHERE notes LIKE '%[Mission]%' OR titre LIKE '%mission%' ORDER BY id DESC LIMIT 50");
+    return { ok: true, missions: lignes };
+  } catch (e) {
+    return { ok: true, missions: [] };
+  }
 }
 
 export async function agentCaptureSupprimer(ctx, id) {
