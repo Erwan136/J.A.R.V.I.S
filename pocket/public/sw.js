@@ -1,5 +1,5 @@
 /* JARVIS — coquille hors ligne : le reseau d'abord, le cache en secours. */
-const CACHE = "jarvis-coquille-v18";
+const CACHE = "jarvis-coquille-v19";
 const STATIQUES = ["/", "/cockpit", "/espace.js?v=134", "/espace.css?v=133", "/manifest.webmanifest", "/icons/logo-jarvis-192.png", "/icons/logo-jarvis-512.png", "/icons/logo-jarvis-180.png", "/icons/logo-jarvis-64.png"];
 
 self.addEventListener("install", (e) => {

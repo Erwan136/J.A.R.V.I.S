@@ -1,5 +1,5 @@
 import { griffin } from "@winding-labs/griffin";
-import { espaceAction, espaceExecuter, espacePreparer, poulsEspace, pcPrendre, pcResultat, commandeDirecte, intentionLocale, reponseLocale, ESPACE_OUTILS, CONSIGNE_ESPACE } from "./espace_serveur.js";
+import { espaceAction, espaceExecuter, espacePreparer, poulsEspace, pcPrendre, pcResultat, agentCapture, agentCapturesLire, agentCaptureSupprimer, commandeDirecte, intentionLocale, reponseLocale, ESPACE_OUTILS, CONSIGNE_ESPACE } from "./espace_serveur.js";
 import { CATALOGUE } from "./catalogue.js";
 import * as dim from "./dimensions.js";
 
@@ -245,7 +245,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v132";
+const VERSION = "v133";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -255,6 +255,7 @@ const CHEMINS_PRIVES = [
   "/fil", "/faits", "/souvenirs", "/diag", "/ecole", "/ecole-sync",
   "/tg-envoi", "/tg-chats", "/gemini-lien", "/espace", "/pouls", "/actions-pc",
   "/agent-cle", "/memoire", "/dim", "/preferences", "/widget", "/widget-boutons",
+  "/capture", "/captures", "/webhook",
 ];
 
 function lireCookie(request, nom) {
@@ -346,7 +347,7 @@ async function creerSession(env) {
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, X-Token",
 };
 
@@ -3848,12 +3849,133 @@ export default {
       }
     }
 
+    if (url.pathname === "/captures" && request.method === "GET") {
+      try {
+        return json(await agentCapturesLire({ env }, 30));
+      } catch (e) {
+        return json({ erreur: String((e && e.message) || e) }, 502);
+      }
+    }
+
+    if (url.pathname === "/captures" && request.method === "DELETE") {
+      try {
+        return json(await agentCaptureSupprimer({ env }, url.searchParams.get("id")));
+      } catch (e) {
+        return json({ ok: false, erreur: String((e && e.message) || e) }, 400);
+      }
+    }
+
+    if ((url.pathname === "/capture" || url.pathname === "/webhook") && (request.method === "POST" || request.method === "GET")) {
+      // Entree unique des raccourcis iPhone, de l'agent PC et des webhooks.
+      // Le texte devient une note ou une tache ; une photo est lue par Gemini
+      // puis ses actions deviennent de vraies taches de l'espace.
+      try {
+        if (!env.DB) return json({ erreur: "pas de base" }, 500);
+        const estWebhook = url.pathname === "/webhook";
+        let type = String(url.searchParams.get("type") || "").toLowerCase();
+        let texte = url.searchParams.get("texte") || "";
+        let titre = "";
+        let source = estWebhook ? "webhook" : "iphone";
+        let image = "";
+        let mime = "";
+        let nom = "";
+        let jour = url.searchParams.get("jour") || "";
+        let debut = url.searchParams.get("debut") || "";
+        let fin = url.searchParams.get("fin") || "";
+        let lieu = url.searchParams.get("lieu") || "";
+        let compte = url.searchParams.get("compte") || "perso";
+        let journee = url.searchParams.get("journee") === "1";
+        let actions = [];
+        let echeance = "";
+        let resumeApi = "";
+        const ct = String(request.headers.get("content-type") || "").toLowerCase();
+
+        if (request.method === "POST" && ct.indexOf("application/json") >= 0) {
+          const b = await request.json().catch(() => ({}));
+          type = String(b.type || type || "").toLowerCase();
+          texte = String(b.texte || b.text || b.contenu || b.note || texte || "");
+          titre = String(b.titre || b.title || "");
+          source = String(b.source || source).slice(0, 40);
+          jour = String(b.jour || b.date || jour || "");
+          debut = String(b.debut || b.start || debut || "");
+          fin = String(b.fin || b.end || fin || "");
+          lieu = String(b.lieu || b.location || lieu || "");
+          compte = String(b.compte || compte);
+          journee = !!(b.journee || b.allDay || journee);
+          echeance = String(b.echeance || "");
+          resumeApi = String(b.resume || "");
+          actions = Array.isArray(b.actions) ? b.actions : [];
+          if (b.image) {
+            image = typeof b.image === "string" ? b.image : String((b.image && b.image.data) || "");
+            mime = (typeof b.image === "string" ? String(b.mime || "image/jpeg") : String((b.image && b.image.mime) || b.mime || "image/jpeg")).split(";")[0];
+            if (image.length > 12 * 1024 * 1024) return json({ erreur: "image trop lourde (8 Mo max)" }, 413);
+          }
+        } else if (request.method === "POST" && ct.indexOf("multipart/form-data") >= 0) {
+          const f = await request.formData();
+          texte = String(f.get("texte") || f.get("text") || f.get("note") || "");
+          titre = String(f.get("titre") || "");
+          source = String(f.get("source") || source).slice(0, 40);
+          type = String(f.get("type") || type || "").toLowerCase();
+          jour = String(f.get("jour") || jour || "");
+          const fichier = f.get("photo") || f.get("image") || f.get("file") || f.get("audio");
+          if (fichier && typeof fichier.arrayBuffer === "function") {
+            const octets = new Uint8Array(await fichier.arrayBuffer());
+            if (octets.length > 8 * 1024 * 1024) return json({ erreur: "fichier trop lourd (8 Mo max)" }, 413);
+            image = b64octets(octets);
+            mime = String(fichier.type || "image/jpeg").split(";")[0];
+            nom = String(fichier.name || "");
+          }
+        } else if (request.method === "POST" && (ct.indexOf("image/") === 0 || ct.indexOf("application/octet-stream") === 0)) {
+          const octets = new Uint8Array(await request.arrayBuffer());
+          if (octets.length > 8 * 1024 * 1024) return json({ erreur: "fichier trop lourd (8 Mo max)" }, 413);
+          image = b64octets(octets);
+          nom = url.searchParams.get("nom") || "photo.jpg";
+          mime = (ct.split(";")[0] || "image/jpeg");
+          if (mime === "application/octet-stream") {
+            const ext = String(nom).toLowerCase().split(".").pop();
+            mime = ({ jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", heic: "image/heic", heif: "image/heif" })[ext] || "image/jpeg";
+          }
+        } else if (request.method === "POST") {
+          texte = await request.text();
+        }
+
+        if (image) {
+          if (!type || type === "note" || type === "tache") type = estWebhook ? "photo" : "photo";
+          if (type !== "photo" && type !== "ecole") type = "photo";
+          if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(mime)) return json({ erreur: "format d'image non pris en charge" }, 415);
+          try {
+            const lu = await lireDocument(env, image.replace(/^data:[^,]+,/, ""), mime);
+            resumeApi = String(lu.resume || "").slice(0, 800);
+            echeance = String(lu.echeance || "");
+            actions = Array.isArray(lu.actions) ? lu.actions : [];
+          } catch (e) {
+            resumeApi = "Lecture de la photo impossible : " + String((e && e.message) || e).slice(0, 160);
+          }
+        }
+        if (!type) type = estWebhook && (debut || journee) ? "evenement" : (estWebhook && jour ? "tache" : "note");
+        if (type === "evenement" && journee && !debut) debut = jour;
+        if (!texte && !image && !titre && !debut) return json({ erreur: "texte ou photo attendu" }, 400);
+
+        const empreinte = hexa(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(
+          type + "|" + texte + "|" + titre + "|" + image.slice(0, 2000000) + "|" + debut + "|" + jour,
+        )));
+
+        const r = await agentCapture(
+          { env, jetonGoogle, jetonGoogle2, envoyerTelegram },
+          { type, texte, titre, source, resume: resumeApi, actions, echeance, jour, debut, fin, lieu, compte, journee, empreinte, nom },
+        );
+        return json(r, 200);
+      } catch (e) {
+        return json({ ok: false, erreur: String((e && e.message) || e) }, 502);
+      }
+    }
+
     if (url.pathname === "/actions-pc") {
       // File d'actions que le PC de Monsieur vient chercher, une par une.
       try {
-        const cle = request.headers.get("X-Token") || url.searchParams.get("t") || "";
-        const attendu = env.SYNC_KEY || env.ECOLODIRECTE_MDP || env.APP_TOKEN;
-        if (!attendu || cle !== attendu) return json({ erreur: "cle invalide" }, 401);
+        // Accepte les anciennes cles du .env et les cles d'appareil creees
+        // depuis JARVIS : le meme agent peut ainsi tout faire avec une seule cle.
+        if (!(await jetonMachineValide(request, url, env))) return json({ erreur: "cle invalide" }, 401);
         if (request.method === "GET") {
           const r = await pcPrendre({ env });
           return json(r);

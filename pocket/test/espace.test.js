@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { espaceAction, espaceExecuter, commandeDirecte, intentionLocale, reponseLocale, poulsEspace, pcPrendre, pcResultat } from "../espace_serveur.js";
+import { espaceAction, espaceExecuter, agentCapture, commandeDirecte, intentionLocale, reponseLocale, poulsEspace, pcPrendre, pcResultat } from "../espace_serveur.js";
 
 /* Petit D1 de bureau : SQLite en memoire, meme surface que Cloudflare D1. */
 class Stmt {
@@ -59,7 +59,8 @@ test("une tache creee peut etre annulee depuis le journal", async () => {
 
 test("une suppression annulee remet la tache exactement comme avant", async () => {
   const c = await propre();
-  const t = await espaceAction(c, { action: "tache", op: "creer", titre: "appeler le dentiste", jour: "2026-12-03", priorite: 1 });
+  const jour = jourDans(10);
+  const t = await espaceAction(c, { action: "tache", op: "creer", titre: "appeler le dentiste", jour, priorite: 1 });
   await espaceAction(c, { action: "tache", op: "suppr", id: t.id });
   let etat = await espaceAction(c, { action: "etat" });
   assert.equal(etat.taches.length, 0);
@@ -73,8 +74,48 @@ test("une suppression annulee remet la tache exactement comme avant", async () =
   const retrouvee = etat.taches.find((x) => x.id === t.id);
   assert.ok(retrouvee, "la tache est revenue");
   assert.equal(retrouvee.titre, "appeler le dentiste");
-  assert.equal(retrouvee.jour, "2026-12-03");
+  assert.equal(retrouvee.jour, jour);
   assert.equal(Number(retrouvee.priorite), 1);
+});
+
+test("une capture iPhone cree une tache, puis ne la duplique pas", async () => {
+  const c = await propre();
+  const texte = "capture de test " + Date.now();
+  const r = await agentCapture(c, { type: "tache", texte, source: "test" });
+  assert.equal(r.statut, "traite");
+  assert.equal(r.taches.length, 1);
+  const etat = await espaceAction(c, { action: "etat" });
+  assert.ok(etat.taches.some((t) => t.titre === texte));
+
+  const bis = await agentCapture(c, { type: "tache", texte, source: "test" });
+  assert.equal(bis.deja, true);
+  assert.equal((await espaceAction(c, { action: "etat" })).taches.filter((t) => t.titre === texte).length, 1);
+});
+
+test("une photo ecole devient des taches dans le projet Ecole", async () => {
+  const c = await propre();
+  const titre = "rendre le DM " + Date.now();
+  const r = await agentCapture(c, {
+    type: "ecole",
+    source: "test",
+    resume: "Une convocation et un devoir a rendre.",
+    actions: [{ titre, jour: jourDans(3) }, { titre: "relire la lecon", jour: "" }],
+  });
+  assert.equal(r.statut, "traite");
+  assert.equal(r.taches.length, 2);
+  const etat = await espaceAction(c, { action: "etat" });
+  assert.ok(etat.taches.some((t) => t.titre === titre));
+  assert.ok(etat.projets.some((p) => p.titre === "Ecole"));
+});
+
+test("une capture texte devient une note dans Captures", async () => {
+  const c = await propre();
+  const texte = "note de test " + Date.now();
+  const r = await agentCapture(c, { type: "note", texte, source: "test" });
+  assert.equal(r.statut, "traite");
+  const etat = await espaceAction(c, { action: "etat" });
+  assert.ok(etat.notes.some((n) => n.contenu === texte));
+  assert.ok(etat.dossiers.some((d) => d.nom === "Captures"));
 });
 
 test("objectif, jalons et progression", async () => {
@@ -161,6 +202,16 @@ test("le serveur refuse une URL douteuse et une action inconnue", async () => {
   await assert.rejects(() => espaceAction(c, { action: "pc", op: "creer", action_pc: "formater_disque" }), /inconnue/);
 });
 
+test("les applications autorisees s'ouvrent, une commande libre est refusee", async () => {
+  const c = await propre();
+  const r = await espaceAction(c, { action: "pc", op: "creer", action_pc: "ouvrir_app", cible: "Chrome" });
+  assert.equal(r.confirmation, false);
+  const prise = await pcPrendre(c);
+  assert.equal(prise.action, "ouvrir_app");
+  assert.equal(prise.cible, "chrome");
+  await assert.rejects(() => espaceAction(c, { action: "pc", op: "creer", action_pc: "ouvrir_app", cible: "cmd /c calc" }), /application/);
+});
+
 test("l'outil action_pc propose bien une action au lieu de refuser", async () => {
   const c = await propre();
   const texte = await espaceExecuter(c, "action_pc", { action: "ouvrir_url", cible: "https://www.ecoledirecte.com" });
@@ -191,6 +242,8 @@ test("« ouvre ecoledirecte.com » devient un ordre direct, pas un refus", () =>
   assert.equal(commandeDirecte("éteins le pc").args.action, "eteindre");
   assert.equal(commandeDirecte("verrouille la session").args.action, "verrouiller");
   assert.equal(commandeDirecte("capture l'écran").args.action, "capture_ecran");
+  assert.deepEqual(commandeDirecte("ouvre l'application chrome"), { outil: "action_pc", args: { action: "ouvrir_app", cible: "chrome" } });
+  assert.deepEqual(commandeDirecte("ouvre Chrome"), { outil: "action_pc", args: { action: "ouvrir_app", cible: "chrome" } });
 });
 
 test("les phrases qui ne sont pas des ordres nets ne sont pas detournees", () => {
@@ -213,7 +266,7 @@ test("un site inconnu ne part pas en recherche : on demande l'adresse", () => {
 });
 
 test("les salutations, l'heure et la date se repondent sans Gemini", () => {
-  for (const q of ["Salut Jarvis.", "bonjour", "Bonsoir, ça va ?", "Salut Jarvis, ça va ?", "Jarvis, tu es là ?", "merci beaucoup", "au revoir"]) {
+  for (const q of ["Salut Jarvis.", "bonjour", "Bonsoir, ça va ?", "Salut Jarvis, ça va ?", "Jarvis, tu es là ?", "Tu m'entends, Javis ?", "merci beaucoup", "au revoir"]) {
     assert.ok(intentionLocale(q), q);
   }
   for (const q of ["ouvre école directe", "explique Pythagore", "quel temps fait-il", "mon plan de la journée"]) {

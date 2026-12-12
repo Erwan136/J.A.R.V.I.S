@@ -13,6 +13,7 @@ const TABLES = {
 };
 
 let pret = false;
+let pretAgent = false;
 
 export const CONSIGNE_ESPACE = " Tu disposes aussi de son ESPACE personnel (taches du jour, projets, dossiers, notes) :"
   + " quand il demande de noter, ranger, planifier ou retenir une chose a faire, utilise les outils espace_*"
@@ -211,6 +212,163 @@ export async function espacePreparer(ctx) {
     ctx.env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_esp_pc_statut ON espace_actions_pc(statut)"),
   ]);
   pret = true;
+}
+
+/* ---------- boite de captures ----------
+   Les raccourcis iPhone, l'agent PC et les webhooks deversent ici. Chaque
+   capture est tracee, puis transformee en note, tache ou evenement. */
+async function agentPreparer(ctx) {
+  if (!ctx.env.DB) throw new Error("base absente");
+  if (pretAgent) return;
+  await ctx.env.DB.batch([
+    ctx.env.DB.prepare("CREATE TABLE IF NOT EXISTS agent_captures (id INTEGER PRIMARY KEY AUTOINCREMENT, empreinte TEXT DEFAULT '', source TEXT DEFAULT '', type TEXT DEFAULT 'note', texte TEXT DEFAULT '', resume TEXT DEFAULT '', resultat TEXT DEFAULT '', statut TEXT DEFAULT 'recu', cree TEXT)"),
+    ctx.env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_captures_empreinte ON agent_captures(empreinte)"),
+    ctx.env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_agent_captures_cree ON agent_captures(cree)"),
+  ]);
+  pretAgent = true;
+}
+
+async function empreinteCapture(valeur) {
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(valeur || "")));
+  return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function jourValide(v) {
+  const j = normaliserJour(v);
+  return j || "";
+}
+
+export async function agentCapturesLire(ctx, limite) {
+  await espacePreparer(ctx);
+  await agentPreparer(ctx);
+  const n = Math.max(1, Math.min(Number(limite) || 20, 50));
+  const lignes = await dbTous(ctx,
+    "SELECT id, source, type, texte, resume, resultat, statut, cree FROM agent_captures ORDER BY id DESC LIMIT ?", [n]);
+  return {
+    ok: true,
+    captures: lignes.map((c) => ({
+      id: c.id,
+      source: c.source,
+      type: c.type,
+      texte: String(c.texte || "").slice(0, 300),
+      resume: String(c.resume || "").slice(0, 500),
+      statut: c.statut,
+      cree: c.cree,
+    })),
+  };
+}
+
+export async function agentCaptureSupprimer(ctx, id) {
+  await espacePreparer(ctx);
+  await agentPreparer(ctx);
+  const n = Number(id) || 0;
+  if (!n) throw new Error("capture inconnue");
+  await dbExec(ctx, "DELETE FROM agent_captures WHERE id = ?", [n]);
+  return { ok: true, id: n };
+}
+
+export async function agentCapture(ctx, o) {
+  await espacePreparer(ctx);
+  await agentPreparer(ctx);
+  const source = texte(o.source, 40) || "api";
+  let type = texte(o.type, 20).toLowerCase() || "note";
+  if (["photo", "ecole", "note", "tache", "evenement"].indexOf(type) < 0) type = "note";
+  const contenu = texte(o.texte, 20000);
+  const resume = texte(o.resume, 1000);
+  const empreinte = texte(o.empreinte, 80)
+    || await empreinteCapture(type + "|" + contenu + "|" + resume + "|" + texte(o.debut, 40));
+
+  const deja = await dbUn(ctx,
+    "SELECT id, statut, resume FROM agent_captures WHERE empreinte = ?", [empreinte]);
+  if (deja) return { ok: true, id: deja.id, type, statut: deja.statut, resume: deja.resume, deja: true };
+
+  let statut = "recu";
+  let resultat = {};
+  let message = resume;
+  const taches = [];
+  const now = maintenant();
+
+  try {
+    if (type === "tache") {
+      const titre = texte(o.titre, 300) || contenu.split("\n")[0].slice(0, 300);
+      if (!titre) throw new Error("tache vide");
+      const t = await tacheCreer(ctx, {
+        titre,
+        notes: contenu ? "Capture " + source + "\n" + contenu : "",
+        jour: jourValide(o.jour) || jourParis(),
+        priorite: Number(o.priorite) || 0,
+      });
+      taches.push(t.id);
+      resultat.taches = taches;
+      message = message || "Tache ajoutee : " + titre;
+      statut = "traite";
+    } else if (type === "photo" || type === "ecole") {
+      const actions = (Array.isArray(o.actions) ? o.actions : []).slice(0, 8);
+      for (const a of actions) {
+        const titre = texte(a && a.titre, 300);
+        if (!titre) continue;
+        const t = await tacheCreer(ctx, {
+          titre,
+          notes: "Depuis une photo (" + source + ")" + (resume ? "\n" + resume : ""),
+          jour: jourValide(a && a.jour) || jourParis(),
+          echeance: /^\d{4}-\d{2}-\d{2}$/.test(String((o && o.echeance) || "")) ? o.echeance : "",
+          projet: type === "ecole" ? "Ecole" : "",
+        });
+        taches.push(t.id);
+      }
+      resultat.taches = taches;
+      if (!taches.length) {
+        const dossier = await dossierParNom(ctx, "Captures");
+        const n = await noteAction(ctx, {
+          op: "creer",
+          dossier_id: dossier.id,
+          titre: "Photo " + new Date().toLocaleDateString("fr-FR"),
+          contenu: [resume, contenu].filter(Boolean).join("\n\n") || "Photo capturee, sans texte reconnu.",
+        });
+        resultat.note = n.id;
+      }
+      message = message || (taches.length ? taches.length + " tache(s) creee(s)" : "photo rangee dans Captures");
+      statut = "traite";
+    } else if (type === "evenement") {
+      if (!o.debut) throw new Error("date de debut vide");
+      const ev = await evenementAction(ctx, {
+        op: "creer",
+        titre: texte(o.titre, 200) || contenu.slice(0, 200) || "Evenement",
+        debut: o.debut,
+        fin: o.fin,
+        journee: !!o.journee,
+        lieu: texte(o.lieu, 200),
+        notes: contenu,
+        compte: o.compte === "ecole" ? "ecole" : "perso",
+      });
+      resultat.evenement = ev.id;
+      resultat.lien = ev.lien || "";
+      message = message || "Evenement ajoute a l'agenda.";
+      statut = "traite";
+    } else {
+      const dossier = await dossierParNom(ctx, "Captures");
+      const titre = texte(o.titre, 200) || ("Capture " + source + " " + new Date().toLocaleString("fr-FR"));
+      const n = await noteAction(ctx, {
+        op: "creer",
+        dossier_id: dossier.id,
+        titre,
+        contenu: contenu || resume,
+      });
+      resultat.note = n.id;
+      message = message || (contenu || resume).slice(0, 200) || "Note vide.";
+      statut = "traite";
+    }
+  } catch (e) {
+    statut = "erreur";
+    resultat.erreur = String((e && e.message) || e).slice(0, 300);
+    message = resume || resultat.erreur;
+  }
+
+  const r = await dbExec(ctx,
+    "INSERT OR IGNORE INTO agent_captures (empreinte, source, type, texte, resume, resultat, statut, cree) VALUES (?,?,?,?,?,?,?,?)",
+    [empreinte, source, type, contenu, message, JSON.stringify(resultat), statut, now]);
+  const id = (r.meta && r.meta.last_row_id) || null;
+  return { ok: true, id, type, statut, resume: message, taches, resultat, deja: false };
 }
 
 async function etat(ctx) {

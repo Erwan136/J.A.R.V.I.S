@@ -643,6 +643,16 @@
     .gsujetbar { padding: 0 10px 8px; }
     .gdetailbar { gap: 6px; }
   }
+  #agent-autonome .esp-bouton {
+    min-height: 32px; padding: 0 10px; border: 1px solid rgba(255, 179, 71, 0.38);
+    border-radius: 7px; background: rgba(255, 179, 71, 0.08); color: var(--gold);
+    font-family: var(--mono); font-size: 11.5px; text-decoration: none; cursor: pointer;
+  }
+  #agent-autonome .esp-bouton.principal {
+    border-color: rgba(255, 179, 71, 0.65); background: rgba(255, 179, 71, 0.2); color: #ffd79a;
+  }
+  #agent-autonome .esp-bouton.petit { min-height: 26px; padding: 0 8px; font-size: 10.5px; }
+  #agent-autonome pre { max-height: 230px; overflow: auto; }
   @media (max-width: 380px) {
     .hud-droite { gap: 4px; }
     .hud-bouton { height: 25px; min-width: 25px; font-size: 11px; }
@@ -668,7 +678,7 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v132 &middot; interface mobile</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v133 &middot; interface mobile</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="veille-bouton" type="button" title="écoute de « hey jarvis » coupée">👂</button>
     <button class="hud-bouton" id="matiere-bouton" type="button" title="choisir la matière" hidden>Cours</button>
@@ -905,6 +915,7 @@
       <button class="outil" id="brancher-site" type="button"><b>🌐 Brancher un site</b><span>ajouter une page à surveiller</span></button>
       <button class="outil" id="cle-appareil" type="button"><b>🔑 Clé de l'appareil</b><span>code pour relier ton PC</span></button>
       <button class="outil" id="outil-widget" type="button"><b>📱 Widget iPhone</b><span>les données JARVIS sur l'écran d'accueil</span></button>
+      <button class="outil" id="outil-agent" type="button"><b>🤖 Agent autonome</b><span>captures iPhone, PC en veille, webhooks</span></button>
       <button class="outil" id="outil-export" type="button"><b>⤓ Conversation</b><span>télécharger l'échange en fichier Markdown</span></button>
       <button class="outil" id="outil-ecole" type="button"><b>🏫 Synchroniser l'école</b><span>lancer le relevé depuis ton PC</span></button>
       <button class="outil" id="outil-qcm" type="button"><b>📝 QCM Interactif</b><span>lancer un questionnaire à choix multiples cliquable</span></button>
@@ -944,6 +955,58 @@
         </details>
       </div>
       <p id="widget-message" class="etat" style="margin:0; line-height:1.45;"></p>
+    </div>
+  </div>
+</div>
+
+<div class="voile" id="agent-autonome" hidden>
+  <div class="panneau">
+    <div class="panneau-tete">
+      <b>Agent autonome</b>
+      <button id="fermer-agent" type="button" title="fermer">✕</button>
+    </div>
+    <div class="panneau-liste" style="padding:14px 16px; gap:10px;">
+      <p class="etat" style="margin:0; line-height:1.5;">Trois entrées font vivre JARVIS sans ouvrir l'application : les raccourcis iPhone, l'agent PC et les webhooks. Tout arrive dans la même boîte de captures, puis devient une note, une tâche ou un événement.</p>
+
+      <details open style="border:1px solid rgba(255,179,71,.18); border-radius:8px; padding:9px;">
+        <summary style="cursor:pointer; color:var(--gold); font-size:12.5px;">📱 Captures iPhone</summary>
+        <div style="display:flex; flex-direction:column; gap:7px; margin-top:9px;">
+          <button id="agent-preparer" type="button" class="esp-bouton principal" style="align-self:flex-start;">Créer ma clé et afficher les liens</button>
+          <div id="agent-liens" hidden style="display:flex; flex-direction:column; gap:6px;">
+            <div class="etat" style="line-height:1.5;">Adresse de capture :<br /><code id="agent-url" style="color:var(--gold); word-break:break-all; user-select:all;"></code></div>
+            <div class="etat" style="line-height:1.5;">Clé (montrée une seule fois) :<br /><code id="agent-cle" style="color:var(--gold); word-break:break-all; user-select:all;"></code></div>
+            <div class="etat" style="line-height:1.5;">Adresse du webhook :<br /><code id="agent-webhook" style="color:var(--gold); word-break:break-all; user-select:all;"></code></div>
+            <button id="agent-copier-liens" type="button" class="esp-bouton">Copier les liens et la clé</button>
+          </div>
+          <p class="etat" style="margin:0; line-height:1.5;">Dans Raccourcis, crée trois raccourcis. Pour chacun : <b>Obtenir le contenu de l'URL</b>, méthode <b>POST</b>, en-tête <b>X-Token</b> = la clé.</p>
+          <pre id="agent-modele" style="white-space:pre-wrap; font-size:10px; line-height:1.5; color:var(--txt); background:rgba(255,179,71,.05); border:1px solid rgba(255,179,71,.18); border-radius:6px; padding:8px; margin:0;"></pre>
+          <button id="agent-copier-modele" type="button" class="esp-bouton">Copier le mode d'emploi</button>
+        </div>
+      </details>
+
+      <details style="border:1px solid rgba(255,179,71,.18); border-radius:8px; padding:9px;">
+        <summary style="cursor:pointer; color:var(--gold); font-size:12.5px;">💻 Agent PC en veille</summary>
+        <div style="display:flex; flex-direction:column; gap:7px; margin-top:9px;">
+          <p class="etat" style="margin:0; line-height:1.5;">Télécharge le fichier, place-le dans <code>C:\Users\Antoine\jarvis</code>, puis lance l'installation. L'agent démarre avec Windows, exécute les actions autorisées et surveille <code>JARVIS\Inbox</code>.</p>
+          <a href="/agent-pc.py" download class="esp-bouton principal" style="align-self:flex-start; text-decoration:none;">Télécharger agent_pc.py</a>
+          <pre id="agent-commande-pc" style="white-space:pre-wrap; font-size:10px; line-height:1.5; color:var(--txt); background:rgba(255,179,71,.05); border:1px solid rgba(255,179,71,.18); border-radius:6px; padding:8px; margin:0;"></pre>
+          <button type="button" class="esp-bouton" data-copie="agent-commande-pc">Copier les commandes</button>
+        </div>
+      </details>
+
+      <details style="border:1px solid rgba(255,179,71,.18); border-radius:8px; padding:9px;">
+        <summary style="cursor:pointer; color:var(--gold); font-size:12.5px;">🔗 Webhook</summary>
+        <div style="display:flex; flex-direction:column; gap:7px; margin-top:9px;">
+          <p class="etat" style="margin:0; line-height:1.5;">Un service (Make, Zapier, Google Apps Script, calendrier) envoie un JSON à cette adresse. JARVIS crée la note, la tâche ou l'événement.</p>
+          <pre id="agent-exemple-webhook" style="white-space:pre-wrap; font-size:10px; line-height:1.5; color:var(--txt); background:rgba(255,179,71,.05); border:1px solid rgba(255,179,71,.18); border-radius:6px; padding:8px; margin:0;"></pre>
+          <button type="button" class="esp-bouton" data-copie="agent-exemple-webhook">Copier l'exemple</button>
+        </div>
+      </details>
+
+      <div style="display:flex; flex-direction:column; gap:6px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;"><b style="font-size:12px;">Dernières captures</b><button id="agent-rafraichir" type="button" class="esp-bouton petit">Actualiser</button></div>
+        <div id="agent-captures" class="etat" style="line-height:1.5;">Aucune capture pour l'instant.</div>
+      </div>
     </div>
   </div>
 </div>
@@ -3529,6 +3592,167 @@ if (boutonWidget && voileWidget) {
     } catch (e) {
       message.textContent = "Échec : " + String((e && e.message) || e);
     }
+  });
+}
+
+/* Agent autonome : captures iPhone, agent PC et webhook. */
+const voileAgent = document.getElementById("agent-autonome");
+const boutonAgent = document.getElementById("outil-agent");
+if (boutonAgent && voileAgent) {
+  let cleAgent = "";
+  const adresseCapture = location.origin + "/capture";
+  const adresseWebhook = location.origin + "/webhook";
+
+  function modeleAgent() {
+    const cle = cleAgent || "<ta clé>";
+    return [
+      "1) Note dictée",
+      "Méthode : POST " + adresseCapture,
+      "En-tête : X-Token = " + cle,
+      'JSON : {"type":"note","texte":<Texte dicté>}',
+      "",
+      "2) Photo école",
+      "Méthode : POST " + adresseCapture + "?type=ecole&nom=ecole.jpg",
+      "En-tête : X-Token = " + cle,
+      "Corps : Fichier (la photo)",
+      "",
+      "3) Nouvelle tâche",
+      "Méthode : POST " + adresseCapture,
+      "En-tête : X-Token = " + cle,
+      'JSON : {"type":"tache","texte":<Texte dicté>}',
+    ].join("\n");
+  }
+
+  function commandesPcAgent() {
+    return "# dans C:\\Users\\Antoine\\jarvis\\.env\n"
+      + "JARVIS_SITE=" + location.origin + "\n"
+      + "JARVIS_CLE=" + (cleAgent || "<ta clé>") + "\n\n"
+      + "# dans PowerShell\n"
+      + "cd C:\\Users\\Antoine\\jarvis\n"
+      + "python agent_pc.py --installer\n"
+      + "python agent_pc.py --boucle";
+  }
+
+  function exempleWebhook() {
+    return "POST " + adresseWebhook + "\n"
+      + "Content-Type: application/json\n"
+      + "X-Token: " + (cleAgent || "<ta clé>") + "\n\n"
+      + '{"type":"tache","titre":"Réviser les maths","jour":"2026-12-12"}\n'
+      + '{"type":"note","texte":"Une idée à garder"}\n'
+      + '{"type":"evenement","titre":"Rendez-vous","debut":"2026-12-12T18:00:00+01:00","fin":"2026-12-12T19:00:00+01:00"}';
+  }
+
+  function afficherLiensAgent() {
+    const url = document.getElementById("agent-url");
+    const cle = document.getElementById("agent-cle");
+    const webhook = document.getElementById("agent-webhook");
+    if (url) url.textContent = adresseCapture;
+    if (cle) cle.textContent = cleAgent;
+    if (webhook) webhook.textContent = adresseWebhook;
+    const modele = document.getElementById("agent-modele");
+    if (modele) modele.textContent = modeleAgent();
+    const pc = document.getElementById("agent-commande-pc");
+    if (pc) pc.textContent = commandesPcAgent();
+    const exemple = document.getElementById("agent-exemple-webhook");
+    if (exemple) exemple.textContent = exempleWebhook();
+  }
+
+  function dessinerCapturesAgent(captures) {
+    const zone = document.getElementById("agent-captures");
+    if (!zone) return;
+    if (!captures.length) {
+      zone.textContent = "Aucune capture pour l'instant.";
+      return;
+    }
+    const noms = { note: "note", tache: "tâche", photo: "photo", ecole: "photo école", evenement: "événement" };
+    zone.innerHTML = "";
+    for (const c of captures) {
+      const bloc = document.createElement("div");
+      bloc.className = "prop";
+      const titre = document.createElement("b");
+      titre.textContent = (noms[c.type] || c.type) + " · " + (c.source || "api");
+      const texte = document.createElement("span");
+      texte.textContent = c.resume || c.texte || "sans texte";
+      const etat = document.createElement("span");
+      etat.className = "etat";
+      etat.textContent = c.statut + " · " + new Date(c.cree).toLocaleString("fr-FR");
+      const suppr = document.createElement("button");
+      suppr.type = "button";
+      suppr.className = "esp-mini-icone";
+      suppr.title = "retirer cette capture de la liste";
+      suppr.textContent = "✕";
+      suppr.addEventListener("click", async () => {
+        try {
+          const r = await fetch("/captures?id=" + encodeURIComponent(c.id), { method: "DELETE" });
+          if (!r.ok) throw new Error("refus " + r.status);
+          await chargerCapturesAgent();
+        } catch (err) {
+          toast("suppression impossible");
+        }
+      });
+      bloc.appendChild(titre);
+      bloc.appendChild(texte);
+      bloc.appendChild(etat);
+      bloc.appendChild(suppr);
+      zone.appendChild(bloc);
+    }
+  }
+
+  async function chargerCapturesAgent() {
+    const zone = document.getElementById("agent-captures");
+    if (zone) zone.textContent = "chargement…";
+    try {
+      const r = await fetch("/captures", { cache: "no-store" });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.ok === false) throw new Error(d.erreur || ("refus " + r.status));
+      dessinerCapturesAgent(d.captures || []);
+    } catch (e) {
+      if (zone) zone.textContent = "Captures indisponibles : " + String((e && e.message) || e);
+    }
+  }
+
+  async function preparerAgent() {
+    const message = document.getElementById("agent-captures");
+    if (message) message.textContent = "Création de la clé…";
+    try {
+      const r = await fetch("/acces?cle=1", { method: "POST" });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.cle) throw new Error(d.erreur || "Impossible de créer la clé.");
+      cleAgent = d.cle;
+      afficherLiensAgent();
+      const liens = document.getElementById("agent-liens");
+      if (liens) liens.hidden = false;
+      toast("clé agent créée");
+      await chargerCapturesAgent();
+    } catch (e) {
+      if (message) message.textContent = "Échec : " + String((e && e.message) || e);
+    }
+  }
+
+  boutonAgent.addEventListener("click", () => {
+    if (voileOutils) voileOutils.hidden = true;
+    voileAgent.hidden = false;
+    afficherLiensAgent();
+    chargerCapturesAgent();
+  });
+  document.getElementById("fermer-agent").addEventListener("click", () => { voileAgent.hidden = true; });
+  voileAgent.addEventListener("click", (e) => { if (e.target === voileAgent) voileAgent.hidden = true; });
+  document.getElementById("agent-preparer").addEventListener("click", preparerAgent);
+  document.getElementById("agent-rafraichir").addEventListener("click", chargerCapturesAgent);
+  document.getElementById("agent-copier-liens").addEventListener("click", () => {
+    copier(adresseCapture + "\n" + adresseWebhook + "\n" + cleAgent);
+    toast("liens et clé copiés");
+  });
+  document.getElementById("agent-copier-modele").addEventListener("click", () => {
+    copier(modeleAgent());
+    toast("mode d'emploi copié");
+  });
+  voileAgent.querySelectorAll("[data-copie]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const el = document.getElementById(b.dataset.copie);
+      if (el) copier(el.textContent || "");
+      toast("copié");
+    });
   });
 }
 
