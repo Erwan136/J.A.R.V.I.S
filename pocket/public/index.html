@@ -668,7 +668,7 @@
     .md { font-size: 14.5px; }
   }
 </style>
-<link rel="stylesheet" href="espace.css?v=133" />
+<link rel="stylesheet" href="espace.css?v=140" />
 </head>
 <body>
 <button id="disposition-flottant" type="button" title="mise en page de l'accueil">☷</button>
@@ -685,7 +685,7 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v137 &middot; interface mobile</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v140 &middot; interface mobile</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="veille-bouton" type="button" title="écoute de « hey jarvis » coupée">👂</button>
     <button class="hud-bouton" id="matiere-bouton" type="button" title="choisir la matière" hidden>Cours</button>
@@ -1947,14 +1947,20 @@ function ajouter(qui, texte, iso, image) {
 let derniereNote = "";
 let derniereNoteAt = 0;
 function note(texte, estErreur) {
-  const cle = (estErreur ? "!" : "") + texte;
+  let doux = String(texte || "");
+  // Ne jamais laisser un message technique anglais dans le fil.
+  if (estErreur && /aborted due to timeout|operation was aborted|timeout/i.test(doux)) {
+    doux = "Le serveur a mis trop de temps, Monsieur. Réessaie dans un instant.";
+  }
+  const cle = (estErreur ? "!" : "") + doux;
   const t = Date.now();
-  if (cle === derniereNote && t - derniereNoteAt < 4000) return;
+  // Deux expirations proches ne doivent pas produire deux lignes rouges.
+  if (cle === derniereNote && t - derniereNoteAt < (estErreur ? 30000 : 4000)) return;
   derniereNote = cle;
   derniereNoteAt = t;
   const n = document.createElement("div");
   n.className = "note" + (estErreur ? " err" : "");
-  n.textContent = texte;
+  n.textContent = doux;
   fil.appendChild(n);
   notesVives.push(n);
   enBas();
@@ -2467,6 +2473,13 @@ async function reponseFlux(texte, image, t0, dejaOuvert) {
       dejaOuvert = true;
       try { window.open(String(o.ouvrir), "_blank"); } catch (e) { /* bloque par le navigateur */ }
     }
+    if (o.espace) {
+      try {
+        if (typeof window.ouvrirEspaceVue === "function") {
+          window.ouvrirEspaceVue(String(o.espace), "", "", String(o.filtre || ""));
+        }
+      } catch (e) { /* espace indisponible */ }
+    }
     if (typeof o.t === "string" && o.t) {
       complet += o.t;
       messages[place].texte = complet;
@@ -2500,6 +2513,10 @@ async function parler(texte) {
   // Un nouveau message ne doit jamais etre ignore en silence : s'il y a deja
   // une reponse en cours, on l'arrete et on traite celui-ci.
   if (occupe) interrompre();
+  // Une nouvelle tentative peut avoir sa propre erreur : le filtre anti-doublon
+  // ne doit pas confondre deux envois successifs.
+  derniereNote = "";
+  derniereNoteAt = 0;
   const lien = mode === "revisions" ? "" : lienDemande(texte);
   if (lien) {
     try { window.open(lien, "_blank"); } catch (e) { /* le serveur le renverra */ }
@@ -2552,6 +2569,10 @@ async function parler(texte) {
     boutonStop.hidden = true;
     arreterEcouteStop();
     if (!capture) repos();
+    if (rechargementVersion && !occupe) {
+      rechargementVersion = false;
+      setTimeout(() => { try { location.reload(); } catch (e) {} }, 250);
+    }
   }
 
   if (suiteEnAttente) {
@@ -4539,9 +4560,22 @@ function exporterConversation() {
 
 document.getElementById("export-conv")?.addEventListener("click", exporterConversation);
 
+let rechargementVersion = false;
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js").then((r) => r.update()).catch(() => {});
+    navigator.serviceWorker.register("/sw.js").then((r) => {
+      r.update().catch(() => {});
+      // Une app laissee ouverte doit passer sur la nouvelle coquille des que
+      // le service worker est remplace, sans rester bloquee en v133.
+      setInterval(() => { r.update().catch(() => {}); }, 60000);
+    }).catch(() => {});
+  });
+  let dejaControle = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!dejaControle) { dejaControle = true; return; }
+    // Jamais couper une reponse ou une dictee en cours.
+    if (typeof occupe !== "undefined" && occupe) { rechargementVersion = true; return; }
+    location.reload();
   });
 }
 
@@ -5866,7 +5900,7 @@ verifierAcces();
   } catch (e) { /* navigation privee */ }
 })();
 </script>
-<script src="espace.js?v=136"></script>
+<script src="espace.js?v=140"></script>
 <script>
 async function viderHistorique() {
   if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;

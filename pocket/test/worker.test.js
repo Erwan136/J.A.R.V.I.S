@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 
-import { ressemblance, mecontentement, modelePrincipal, clesGemini, detailsQuota, finJourParis, consigneMode, cleMemoire, categorieMemoire, doitMemoriserAuto, extraitMemoireLocale, memoireDirecte, correspondMemoire, memoireTroisieme, memoireSansConflit, relationMemoire, relationQuestionMemoire } from "../worker.js";
+import { ressemblance, mecontentement, modelePrincipal, clesGemini, detailsQuota, finJourParis, consigneMode, cleMemoire, categorieMemoire, doitMemoriserAuto, extraitMemoireLocale, memoireDirecte, correspondMemoire, memoireTroisieme, memoireSansConflit, relationMemoire, relationQuestionMemoire, estDouteTache } from "../worker.js";
 import { CATALOGUE as catalogue } from "../catalogue.js";
 import { normaliserHeure } from "../espace_serveur.js";
 
@@ -107,6 +107,12 @@ test("relationQuestionMemoire : une question directe, pas une phrase qui parle d
   assert.equal(relationQuestionMemoire("En quelle classe suis-je ?"), "classe");
   assert.equal(relationQuestionMemoire("Quel est mon objectif sportif ?"), "objectif");
   assert.equal(relationQuestionMemoire("Mon objectif sportif est-il realiste ?"), "");
+});
+
+test("estDouteTache : « je la vois pas » parle d'une tache, pas d'autre chose", () => {
+  assert.equal(estDouteTache("je la vois pas"), true);
+  assert.equal(estDouteTache("je ne la trouve pas dans mes taches"), true);
+  assert.equal(estDouteTache("je ne vois pas le rapport"), false);
 });
 
 test("correspondMemoire : une question reformulee retrouve le souvenir", () => {

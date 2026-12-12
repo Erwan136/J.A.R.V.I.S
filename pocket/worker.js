@@ -273,7 +273,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v137";
+const VERSION = "v140";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -1326,7 +1326,7 @@ async function amorcerCatalogue(env) {
 let dernierDiag = 0;
 let dernierDiagEcole = 0;
 
-export { amorcerCatalogue, gmailVider, ressemblance, mecontentement, modelePrincipal, clesGemini, consigneMode, cleMemoire, categorieMemoire, doitMemoriserAuto, extraitMemoireLocale, memoireDirecte, correspondMemoire, memoireTroisieme, memoireSansConflit, relationMemoire, relationQuestionMemoire };
+export { amorcerCatalogue, gmailVider, ressemblance, mecontentement, modelePrincipal, clesGemini, consigneMode, cleMemoire, categorieMemoire, doitMemoriserAuto, extraitMemoireLocale, memoireDirecte, correspondMemoire, memoireTroisieme, memoireSansConflit, relationMemoire, relationQuestionMemoire, estDouteTache };
 
 async function lireSite(env, nom) {
   const cherche = String(nom || "").trim();
@@ -2189,6 +2189,61 @@ async function memoireDirecte(env, texte) {
   return null;
 }
 
+// « Je la vois pas » juste apres une creation de tache : ne pas repartir
+// vers Gemini (qui peut expirer), mais verifier la derniere tache et ouvrir
+// directement la bonne liste.
+function estDouteTache(texte) {
+  const t = sansAccents(texte).toLowerCase().replace(/\s+/g, " ").trim();
+  return /\b(?:je\s+)?(?:ne\s+)?(?:la|le)\s+(?:vois|trouve)\s+pas\b/.test(t)
+    || /\b(?:ou\s+est|elle\s+est\s+ou)\s+(?:la\s+|ma\s+)?tache\b/.test(t)
+    || /\btache\s+introuvable\b/.test(t)
+    || /\bpas\s+dans\s+(?:mes|les)\s+taches\b/.test(t)
+    || /\bje\s+ne\s+vois\s+pas\s+(?:la|ma|une)\s+tache\b/.test(t);
+}
+
+async function tacheVoisPas(env, texte, canal) {
+  if (!env || !env.DB) return null;
+  const t = sansAccents(texte).toLowerCase().replace(/\s+/g, " ").trim();
+  if (!estDouteTache(t)) return null;
+  // « Je la vois pas » seul peut parler d'autre chose : on exige alors une
+  // confirmation de tache dans les tout derniers echanges.
+  if (!/tache/.test(t)) {
+    try {
+      const fil = await filLire(env, 24, canal || null);
+      const recents = fil.filter((m) => m.role === "assistant").slice(-8);
+      if (!recents.some((m) => /tache|T[âa]ches\s*>/i.test(String(m.texte || "")))) return null;
+    } catch (e) {
+      return null;
+    }
+  }
+  try {
+    const r = await env.DB.prepare(
+      "SELECT titre, jour, heure, fait, cree FROM espace_taches ORDER BY id DESC LIMIT 1",
+    ).first();
+    // Sans le mot « tache », on ne repond que si la creation est recente.
+    const age = Date.now() - (Date.parse((r && r.cree) || "") || 0);
+    if (r && !/tache/.test(t) && age > 2 * 3600000) return null;
+    if (!r) {
+      return { rep: "Je ne trouve aucune tâche récente, Monsieur. Ouvre Tâches : la liste À venir est peut-être vide.", espace: "taches" };
+    }
+    const jour = String(r.jour || "");
+    const aujourdhui = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Paris" });
+    const lieu = !jour ? "Tâches > Sans date"
+      : (jour === aujourdhui ? "Tâches > Aujourd'hui" : "Tâches > À venir");
+    const heure = String(r.heure || "").trim();
+    const quand = heure ? " à " + heure.replace(":", " h ") : "";
+    const etat = Number(r.fait) ? " Elle est déjà cochée." : "";
+    return {
+      rep: "Elle est bien là, Monsieur : « " + String(r.titre || "tâche").slice(0, 160) + " »"
+        + quand + ", dans " + lieu + "." + etat + " Je vous ouvre la liste.",
+      espace: "taches",
+      filtre: !jour ? "sans" : (jour === aujourdhui ? "jour" : "avenir"),
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
 const CANAL_NOM = { pc: "son ordinateur", telephone: "son telephone", telegram: "Telegram" };
 
 async function propositionsTable(env) {
@@ -2511,6 +2566,8 @@ async function pourquoiReponse(env) {
 async function repondreRapide(env, o, url) {
   const texte = o.texte;
   const rep = o.rep;
+  const espace = o.espace || "";
+  const filtre = o.filtre || "";
   await budgetAjouter(env, texte, rep);
   await Promise.all([
     filEcrire(env, o.canal, "user", texte),
@@ -2524,13 +2581,13 @@ async function repondreRapide(env, o, url) {
   if (sortie === "flux") {
     const corps = JSON.stringify({ debut: true }) + "\n"
       + JSON.stringify({ t: rep }) + "\n"
-      + JSON.stringify({ fin: true, reponse: rep, pourquoi, ouvrir }) + "\n";
+      + JSON.stringify({ fin: true, reponse: rep, pourquoi, ouvrir, espace, filtre }) + "\n";
     return new Response(corps, {
       headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", ...CORS },
     });
   }
   if (sortie === "text") {
-    return json({ question: texte, reponse: rep, ouvrir, outils: o.outils || [], pourquoi });
+    return json({ question: texte, reponse: rep, ouvrir, espace, filtre, outils: o.outils || [], pourquoi });
   }
   const audio = await demanderAFish(rep, env);
   return new Response(audio, {
@@ -3270,7 +3327,7 @@ async function fetchGemini(env, url, init, useCase, attente) {
     let panne = null;
     try {
       // Aucune requete ne doit rester pendue : 60 s maximum par appel modele.
-      const avecDelai = init.signal ? init : { ...init, signal: AbortSignal.timeout(rapide ? 20000 : 45000) };
+      const avecDelai = init.signal ? init : { ...init, signal: AbortSignal.timeout(rapide ? 20000 : 55000) };
       reponse = await client.fetch(avecCle(url, cles[index]), avecDelai);
     } catch (e) {
       panne = e;
@@ -3812,7 +3869,8 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
       let tacheSeule = null;
       for (const p of r.appels) {
         const f = p.functionCall;
-        if (f && f.name === "espace_tache" && r.appels.length === 1) {
+        if (f && f.name === "espace_tache"
+          && r.appels.filter((x) => x.name === "espace_tache").length === 1) {
           tacheSeule = f.args || {};
           if (!tacheSeule.heure) {
             const trouve = String((tacheSeule.notes || "") + " " + (tacheSeule.titre || "")).match(/\b(\d{1,2})\s*h(?:\s*(\d{2}))?\b/i);
@@ -5495,6 +5553,18 @@ export default {
             return await repondreRapide(env, {
               texte, rep: mem, canal,
               outils: [{ outil: "memoire", args: { action: "locale" } }],
+            }, url);
+          }
+        }
+
+        // Une tache vient d'etre creee et Monsieur ne la trouve pas : reponse
+        // locale, avec la liste exacte et ouverture de l'espace.
+        if (!image && !revisions) {
+          const tacheVue = await tacheVoisPas(env, texte, canal);
+          if (tacheVue) {
+            return await repondreRapide(env, {
+              texte, rep: tacheVue.rep, canal, espace: tacheVue.espace, filtre: tacheVue.filtre,
+              outils: [{ outil: "espace", args: { action: "voir-tache" } }],
             }, url);
           }
         }

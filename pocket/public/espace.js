@@ -238,7 +238,8 @@
 
   /* ---------- chargement ---------- */
   async function charger(silencieux) {
-    if (!silencieux) { S.chargement = true; rendre(); }
+    S.chargement = true;
+    if (!silencieux) rendre();
     try {
       const [d, ob, al, jo, pc] = await Promise.all([
         api("etat"),
@@ -300,6 +301,7 @@
     const rech = $("esp-recherche");
     if (rech) rech.value = "";
     document.body.classList.add("espace-ouvert");
+    S.chargement = true;
     rendre();
     // Toujours relire les taches : JARVIS peut en avoir ajoute une pendant
     // que l'espace etait ferme, ou juste avant que Monsieur le rouvre.
@@ -783,6 +785,9 @@
 
   /* ---------- tâches ---------- */
   function vueTaches() {
+    if (!S.charge || (S.chargement && !taches().length)) {
+      return '<div class="esp-vide" style="padding:24px 4px">Chargement des tâches…</div>';
+    }
     const today = S.data.today || aujourdhui();
     const filtres = [["jour", "Aujourd'hui"], ["retard", "En retard"], ["avenir", "À venir"], ["sans", "Sans date"], ["faites", "Faites"], ["tout", "Tout"]];
     let liste = taches();
@@ -1944,12 +1949,15 @@
   brancher();
   demarrerRappels();
   window.ouvrirEspace = ouvrir;
-  window.ouvrirEspaceVue = function (section, action, photo) {
+  window.ouvrirEspaceVue = function (section, action, photo, filtre) {
     ouvrir();
     if (["aujourdhui", "calendrier", "taches", "projets", "dossiers", "objectifs", "reglages"].includes(section)) {
       S.vue = section;
       S.vuePrecedente = "aujourdhui";
       S.haut = true;
+      if (section === "taches" && ["jour", "retard", "avenir", "sans", "faites", "tout"].includes(filtre)) {
+        S.filtre = filtre;
+      }
       if (section === "calendrier") chargerAgenda();
       rendre();
     }
