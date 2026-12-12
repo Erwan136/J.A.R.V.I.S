@@ -49,6 +49,28 @@ jobs:
           npm ci --prefer-offline --no-audit --no-fund
           npm run build
 
+      # Une cle Serper refusee ne doit pas laisser croire que la recherche
+      # Google est active. Un incident reseau ou un quota ne bloque pas le
+      # deploiement : seul un refus d'authentification est fatal.
+      - name: Verifier la cle Serper
+        if: steps.config.outputs.pret == 'true'
+        env:
+          SERPER_API_KEY: ${{ secrets.SERPER_API_KEY }}
+        run: |
+          if [ -z "$SERPER_API_KEY" ]; then
+            echo "::notice::SERPER_API_KEY absent : la recherche utilise Brave/Gemini."
+            exit 0
+          fi
+          code=$(curl -sS -o /tmp/serper.json -w '%{http_code}' --max-time 20 \
+            -X POST https://google.serper.dev/search \
+            -H "X-API-KEY: $SERPER_API_KEY" -H 'Content-Type: application/json' \
+            -d '{"q":"jarvis","gl":"fr","hl":"fr","num":1}' || echo 000)
+          case "$code" in
+            200) echo "Cle Serper valide." ;;
+            401|403) echo "::error::La cle Serper est refusee (HTTP $code)."; exit 1 ;;
+            *) echo "::warning::Serper indisponible (HTTP $code), deploiement maintenu." ;;
+          esac
+
       # Le Worker Cloudflare doit voir les memes secrets que GitHub : sans
       # JARVIS_CLE, l'agent planifie ne peut pas lire les propositions ; sans
       # les cles Gemini/Groq, le chat perd son secours. On les recopie avant
@@ -69,24 +91,17 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           SERPER_API_KEY: ${{ secrets.SERPER_API_KEY }}
         run: |
-          poser() {
-            nom="$1"; val="$2"
-            if [ -z "$val" ]; then return 0; fi
+          for nom in JARVIS_CLE GH_AGENT_TOKEN CODEBUFF_API_KEY \
+            GEMINI_API_KEY GEMINI_API_KEY_2 GEMINI_API_KEY_3 GEMINI_API_KEYS \
+            GROQ_API_KEY SERPER_API_KEY; do
+            val="${!nom:-}"
+            if [ -z "$val" ]; then continue; fi
             if printf '%s' "$val" | npx --yes wrangler@4 secret put "$nom" >/dev/null 2>&1; then
               echo "secret $nom synchronise"
             else
               echo "::warning::secret $nom non synchronise (verifie les droits du jeton Cloudflare)"
             fi
-          }
-          poser JARVIS_CLE "$JARVIS_CLE"
-          poser GH_AGENT_TOKEN "$GH_AGENT_TOKEN"
-          poser CODEBUFF_API_KEY "$CODEBUFF_API_KEY"
-          poser GEMINI_API_KEY "$GEMINI_API_KEY"
-          poser GEMINI_API_KEY_2 "$GEMINI_API_KEY_2"
-          poser GEMINI_API_KEY_3 "$GEMINI_API_KEY_3"
-          poser GEMINI_API_KEYS "$GEMINI_API_KEYS"
-          poser GROQ_API_KEY "$GROQ_API_KEY"
-          poser SERPER_API_KEY "$SERPER_API_KEY"
+          done
 
       # Appel direct a wrangler : en cas d'echec, les dernieres lignes partent
       # dans une annotation lisible depuis l'exterieur, sans ouvrir les logs.
@@ -108,9 +123,26 @@ jobs:
 
       - name: Verifier la version publiee
         if: steps.config.outputs.pret == 'true'
+        env:
+          SERPER_API_KEY: ${{ secrets.SERPER_API_KEY }}
         run: |
           curl -fsS --max-time 30 https://jarvis-de-poche.erwanprevost9.workers.dev/health \
             | tee /tmp/health.json
           grep -q '"automatique":true' /tmp/health.json || echo "::warning::la version automatique ne repond pas encore"
-          grep -q '"serper":true' /tmp/health.json \
-            || echo "::notice::SERPER_API_KEY absent : la recherche utilise le secours Brave/Gemini"
+          if [ -z "$SERPER_API_KEY" ]; then
+            echo "::notice::SERPER_API_KEY absent : la recherche utilise le secours Brave/Gemini"
+            exit 0
+          fi
+          ok=0
+          for i in $(seq 1 12); do
+            if grep -q '"serper":true' /tmp/health.json; then ok=1; break; fi
+            sleep 5
+            curl -fsS --max-time 30 https://jarvis-de-poche.erwanprevost9.workers.dev/health \
+              > /tmp/health.json || true
+          done
+          if [ "$ok" -ne 1 ]; then
+            echo "::error::SERPER_API_KEY est fourni mais Cloudflare ne l'utilise pas."
+            cat /tmp/health.json || true
+            exit 1
+          fi
+          echo "Serper actif sur Cloudflare."

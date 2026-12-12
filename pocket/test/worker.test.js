@@ -280,7 +280,11 @@ test("discuterFlux : un prix passe par la recherche web, cite la source et ne la
 test("discuterFlux : Serper fournit un prix source sans appeler Gemini", async () => {
   const original = globalThis.fetch;
   const vus = [];
-  globalThis.fetch = async (url) => {
+  const entetesSerper = [];
+  globalThis.fetch = async (url, init) => {
+    if (String(url).includes("google.serper.dev")) {
+      entetesSerper.push((init && init.headers) || {});
+    }
     vus.push(String(url));
     if (String(url).includes("google.serper.dev/shopping")) {
       return new Response(JSON.stringify({
@@ -317,6 +321,11 @@ test("discuterFlux : Serper fournit un prix source sans appeler Gemini", async (
     assert.match(rep, /Welcome Surf Shop/);
     assert.match(rep, /Sources :/);
     assert.ok(vus.length > 0 && vus.every((u) => u.includes("google.serper.dev")), "aucun appel Gemini quand Serper repond");
+    assert.ok(entetesSerper.length > 0, "Serper doit recevoir au moins un appel");
+    assert.ok(
+      entetesSerper.every((h) => h["X-API-KEY"] === "serper-test"),
+      "chaque appel Serper doit porter la cle X-API-KEY",
+    );
   } finally {
     globalThis.fetch = original;
   }
