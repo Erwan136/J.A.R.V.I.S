@@ -2,6 +2,13 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8" />
+<script>
+  /* La preview Freebuff ne peut pas se publier depuis GitHub. Elle renvoie
+     vers l'application Cloudflare, qui se deploie automatiquement. */
+  if (location.hostname.endsWith("freebuff.site")) {
+    location.replace("https://jarvis-de-poche.erwanprevost9.workers.dev" + location.pathname + location.search);
+  }
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
 <meta name="theme-color" content="#04070d" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
