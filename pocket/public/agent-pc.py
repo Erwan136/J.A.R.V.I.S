@@ -267,24 +267,49 @@ def une_passe():
     return fait
 
 
+def planifier_tache(lanceur, script):
+    """Cree une tache Windows au demarrage de session. False si refusee."""
+    commande = '"' + str(lanceur) + '" "' + str(script) + '" --boucle'
+    try:
+        r = subprocess.run(
+            ["schtasks", "/Create", "/TN", "JARVIS Agent", "/SC", "ONLOGON", "/TR", commande, "/F"],
+            capture_output=True, text=True, timeout=30,
+        )
+        if r.returncode == 0:
+            print("Tache Windows creee : JARVIS Agent (au demarrage de session).")
+            return True
+        detail = (r.stderr or r.stdout or "").strip().splitlines()
+        print("Planificateur Windows refuse" + (" : " + detail[-1][:160] if detail else "") + ".")
+    except Exception as e:  # noqa: BLE001 - on bascule sur le dossier Demarrage
+        print("Planificateur Windows indisponible : " + str(e)[:160] + ".")
+    return False
+
+
 def installer():
-    """Ajoute l'agent au demarrage de session, sans droits administrateur."""
-    dossier = Path(os.environ.get("APPDATA", str(Path.home()))) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
-    dossier.mkdir(parents=True, exist_ok=True)
+    """Ajoute l'agent au demarrage : Task Scheduler, sinon dossier Demarrage."""
     python = Path(sys.executable)
     pythonw = python.with_name("pythonw.exe")
     lanceur = pythonw if pythonw.exists() else python
+    script = ICI / "agent_pc.py"
+    dossier = Path(os.environ.get("APPDATA", str(Path.home()))) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
+    dossier.mkdir(parents=True, exist_ok=True)
     cmd = dossier / "JARVIS-Agent.cmd"
-    contenu = (
-        "@echo off\r\n"
-        "cd /d \"" + str(ICI) + "\"\r\n"
-        "start \"\" /min \"" + str(lanceur) + "\" \"" + str(ICI / "agent_pc.py") + "\" --boucle\r\n"
-    )
-    cmd.write_text(contenu, encoding="utf-8")
+    if planifier_tache(lanceur, script):
+        try:
+            cmd.unlink()
+        except OSError:
+            pass
+    else:
+        contenu = (
+            "@echo off\r\n"
+            "cd /d \"" + str(ICI) + "\"\r\n"
+            "start \"\" /min \"" + str(lanceur) + "\" \"" + str(script) + "\" --boucle\r\n"
+        )
+        cmd.write_text(contenu, encoding="utf-8")
+        print("Demarrage automatique installe dans le dossier Demarrage :")
+        print("  " + str(cmd))
     inbox = dossier_inbox()
     inbox.mkdir(parents=True, exist_ok=True)
-    print("Demarrage automatique installe :")
-    print("  " + str(cmd))
     print("Dossier surveille :")
     print("  " + str(inbox))
     print("La cle doit etre dans " + str(ICI / ".env") + " sous la forme JARVIS_CLE=...")
