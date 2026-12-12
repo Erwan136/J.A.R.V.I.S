@@ -3818,13 +3818,6 @@ document.getElementById("biblio-export").addEventListener("click", async () => {
     morceaux.push("---");
     morceaux.push("");
   });
-  const blob = new Blob([morceaux.join("\n")], { type: "text/markdown;charset=utf-8" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = "jarvis-reponses.md";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
   toast("export markdown");
 });
 
