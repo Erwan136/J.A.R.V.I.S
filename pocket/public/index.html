@@ -67,7 +67,6 @@
   .marque a { color: inherit; text-decoration: none; }
   .marque .lien-cockpit { display: inline-block; margin-left: 7px; color: var(--cy-dim); font-size: 10px; letter-spacing: 0; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; vertical-align: 2px; }
   .marque small { display: block; font-size: 9px; letter-spacing: 0.2em; color: var(--muted); margin-top: 3px; }
-  body.mode-rev .marque .lien-cockpit { color: #6b7280; border-color: rgba(20, 24, 29, 0.16); }
   .hud-droite { display: flex; align-items: center; gap: 10px; font-size: 10px; color: var(--muted); letter-spacing: 0.14em; }
   #horloge { color: var(--gold); }
   .etat-pastille { display: inline-flex; align-items: center; gap: 6px; }
@@ -399,10 +398,9 @@
     z-index: 60; animation: apparait 0.2s ease both;
   }
 
-  /* revisions */
+  /* veille, dossiers et Gemini */
   #veille-bouton { width: 28px; min-width: 28px; padding: 0; font-size: 13px; }
   #veille-bouton.actif { border-color: var(--gold); color: var(--gold); background: rgba(255, 179, 71, 0.16); box-shadow: 0 0 12px rgba(255, 179, 71, 0.25); }
-  body.mode-rev #veille-bouton.actif { border-color: #1f6feb; color: #1f6feb; background: rgba(31, 111, 235, 0.10); box-shadow: none; }
   #matiere-bouton { width: auto; min-width: 0; max-width: 92px; padding: 0 8px; font-size: 9px;
     letter-spacing: 0.06em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .choix-matiere {
@@ -420,117 +418,6 @@
   .choix-matiere button:active { background: #eef0f2; }
   #gemini-bouton { width: auto; min-width: 0; padding: 0 8px; font-size: 9px; letter-spacing: 0.1em; }
   #gemini-compte { width: 22px; min-width: 22px; padding: 0; font-size: 9px; }
-  .rev-hote { padding: 0 14px 8px; flex: 0 0 auto; }
-  .barre-mode .mode[data-mode="revisions"].actif { color: #b8ff9e; border-color: rgba(150, 255, 130, 0.45); background: rgba(150, 255, 130, 0.09); box-shadow: inset 0 0 18px rgba(150, 255, 130, 0.10); }
-  .rev { border: 1px solid var(--line); border-radius: 12px; padding: 13px; background: rgba(6, 12, 20, 0.75); }
-  .rev h3 { margin: 0 0 6px; font-size: 10px; letter-spacing: 0.2em; color: var(--cy); font-weight: 600; }
-  .rev p { margin: 0 0 10px; font-size: 10.5px; line-height: 1.55; color: var(--muted); }
-  .rev-gemini { width: 100%; height: 40px; border-radius: 8px; border: 1px solid rgba(255, 179, 71, 0.5);
-    background: rgba(255, 179, 71, 0.12); color: var(--gold); font-family: var(--mono);
-    font-size: 11px; letter-spacing: 0.14em; cursor: pointer; }
-  .rev-gemini:active { background: rgba(255, 179, 71, 0.24); }
-  .rev-comptes { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
-  .rev-comptes span { color: var(--muted); font-size: 9px; letter-spacing: 0.14em; }
-  .rev-compte { width: 30px; height: 26px; border-radius: 6px; border: 1px solid var(--line);
-    background: transparent; color: var(--txt); font-family: var(--mono); font-size: 10px; cursor: pointer; }
-  .rev-compte.actif { border-color: rgba(255, 179, 71, 0.6); color: var(--gold); background: rgba(255, 179, 71, 0.14); }
-  .rev-comptes .rev-lien { width: auto; margin: 0; padding: 0 2px; font-size: 9px; }
-  .rev-lien { width: 100%; margin-top: 6px; padding: 4px 0; background: none; border: 0;
-    color: var(--muted); font-family: var(--mono); font-size: 9.5px; letter-spacing: 0.06em;
-    text-decoration: underline; cursor: pointer; }
-  .rev-sujet { width: 100%; margin: 11px 0 8px; height: 38px; padding: 0 11px; border-radius: 8px;
-    border: 1px solid var(--line); background: rgba(0, 0, 0, 0.35); color: var(--txt);
-    font-family: var(--mono); font-size: 12px; }
-  .rev-sujet::placeholder { color: var(--muted); }
-  .rev-actes { display: flex; gap: 7px; }
-  .rev-actes button { flex: 1 1 0; height: 34px; border-radius: 8px; border: 1px solid var(--line);
-    background: transparent; color: var(--txt); font-family: var(--mono); font-size: 9px;
-    letter-spacing: 0.1em; cursor: pointer; }
-  .rev-actes button:active { background: rgba(95, 230, 255, 0.12); }
-
-  /* ---------- mode revisions : page blanche, sobre ---------- */
-  body.mode-rev {
-    color-scheme: light;
-    background: #ffffff;
-    background-image: none;
-    color: #14181d;
-    --bg: #ffffff;
-    --txt: #14181d;
-    --muted: #6b7280;
-    --line: rgba(20, 24, 29, 0.12);
-    --cy: #1f6feb;
-    --cy-dim: #6b7280;
-    --gold: #b45309;
-    --rouge: #b42318;
-  }
-  body.mode-rev header { background: #ffffff; border-bottom: 1px solid rgba(20, 24, 29, 0.10); }
-  body.mode-rev header::after { display: none; }
-  body.mode-rev .marque { color: #14181d; text-shadow: none; letter-spacing: 0.26em; }
-  body.mode-rev .marque small { color: #8a8f98; }
-  body.mode-rev .hud-droite, body.mode-rev #horloge { color: #6b7280; }
-  body.mode-rev .hud-bouton { background: #ffffff; border-color: rgba(20, 24, 29, 0.16); color: #14181d; }
-  body.mode-rev .hud-bouton:active { background: #f3f4f6; }
-  body.mode-rev .etat-pastille,
-  body.mode-rev #ouvrir-propositions,
-  body.mode-rev #ouvrir-biblio,
-  body.mode-rev .reacteur,
-  body.mode-rev #statut { display: none !important; }
-  body.mode-rev .barre-mode { padding-top: 10px; }
-  body.mode-rev .mode {
-    background: #ffffff; border-color: rgba(20, 24, 29, 0.14); color: #6b7280;
-    border-radius: 8px; letter-spacing: 0.12em;
-  }
-  body.mode-rev .mode.actif,
-  body.mode-rev .mode[data-mode="fluide"].actif,
-  body.mode-rev .mode[data-mode="revisions"].actif {
-    color: #14181d; border-color: #14181d; background: #f3f4f6; box-shadow: none;
-  }
-  body.mode-rev .fil { background: #ffffff; }
-  body.mode-rev .fil::-webkit-scrollbar-thumb { background: rgba(20, 24, 29, 0.18); }
-  body.mode-rev .vide { color: #9aa0a6; text-transform: none; letter-spacing: 0.04em; }
-  body.mode-rev .vide b { color: #14181d; letter-spacing: 0.12em; text-transform: uppercase; }
-  body.mode-rev .entete-ligne { color: #9aa0a6; letter-spacing: 0.12em; }
-  body.mode-rev .lui .entete-ligne b { color: #1f6feb; }
-  body.mode-rev .moi .entete-ligne b { color: #6b7280; }
-  body.mode-rev .bulle {
-    background: #ffffff; border: 1px solid rgba(20, 24, 29, 0.12); border-radius: 12px;
-    color: #14181d; font-family: var(--sans); font-size: 15px;
-  }
-  body.mode-rev .moi .bulle {
-    background: #f3f4f6; border: 1px solid rgba(20, 24, 29, 0.08); color: #14181d;
-  }
-  body.mode-rev .lui .bulle { border-left: 1px solid rgba(20, 24, 29, 0.12); }
-  body.mode-rev .lui .bulle::before { display: none; }
-  body.mode-rev .note { color: #8a8f98; }
-  body.mode-rev .note.err { color: #b42318; }
-  body.mode-rev form { background: #ffffff; border-top: 1px solid rgba(20, 24, 29, 0.10); }
-  body.mode-rev .champ { background: #ffffff; border: 1px solid rgba(20, 24, 29, 0.18); border-radius: 10px; }
-  body.mode-rev .champ span { color: #9aa0a6; }
-  body.mode-rev input[type="text"] { color: #14181d; font-family: var(--sans); letter-spacing: 0; }
-  body.mode-rev .mode { font-family: var(--sans); font-size: 11px; }
-  body.mode-rev input::placeholder { color: #9aa0a6; }
-  body.mode-rev button { background: #ffffff; border-color: rgba(20, 24, 29, 0.16); color: #14181d; border-radius: 10px; }
-  body.mode-rev button:active { background: #f3f4f6; }
-  body.mode-rev #envoyer { background: #14181d; border-color: #14181d; color: #ffffff; }
-  body.mode-rev #micro.enregistre { background: #1f6feb; border-color: #1f6feb; color: #ffffff; }
-  body.mode-rev #stop { background: #ffffff; border-color: rgba(180, 35, 24, 0.35); color: #b42318; }
-  body.mode-rev .apercu span { color: #6b7280; }
-  body.mode-rev .apercu img { border-color: rgba(20, 24, 29, 0.14); border-radius: 8px; }
-  body.mode-rev .vignette { border-color: rgba(20, 24, 29, 0.12); }
-  body.mode-rev .md { color: #14181d; }
-  body.mode-rev .md h1, body.mode-rev .md h2, body.mode-rev .md h3, body.mode-rev .md h4 { color: #14181d; border-color: rgba(20, 24, 29, 0.12); }
-  body.mode-rev .md strong { color: #000000; }
-  body.mode-rev .md em { color: #374151; }
-  body.mode-rev .md a { color: #1f6feb; border-color: rgba(31, 111, 235, 0.35); }
-  body.mode-rev .md code { background: #f3f4f6; color: #14181d; }
-  body.mode-rev .md pre { background: #f7f7f8; border-color: rgba(20, 24, 29, 0.12); }
-  body.mode-rev .md pre code { color: #14181d; }
-  body.mode-rev .md blockquote { background: #f7f7f8; border-left-color: #1f6feb; color: #374151; }
-  body.mode-rev .md hr { border-top-color: rgba(20, 24, 29, 0.12); }
-  body.mode-rev .tbl { border-color: rgba(20, 24, 29, 0.12); }
-  body.mode-rev .md th { background: #f3f4f6; color: #14181d; }
-  body.mode-rev .md th, body.mode-rev .md td { border-bottom-color: rgba(20, 24, 29, 0.10); }
-  body.mode-rev .bulle-toast { background: #14181d; border-color: #14181d; color: #ffffff; border-radius: 10px; }
   /* ---------- chats Gemini importés ---------- */
   .gvoile { position: fixed; inset: 0; z-index: 70; display: flex; background: #ffffff; }
   .gboite { width: 100%; max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; background: #ffffff; }
@@ -692,16 +579,16 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v153 &middot; automatique</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v154 &middot; automatique</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="veille-bouton" type="button" title="écoute de « hey jarvis » coupée">👂</button>
-    <button class="hud-bouton" id="matiere-bouton" type="button" title="choisir la matière" hidden>Cours</button>
-    <button class="hud-bouton" id="gemini-bouton" type="button" title="ouvrir Gemini" hidden>GEMINI</button>
-    <button class="hud-bouton" id="gemini-compte" type="button" title="compte Gemini par défaut" hidden>?</button>
+    <button class="hud-bouton" id="matiere-bouton" type="button" title="dossiers et mes chats Gemini">Dossiers</button>
+    <button class="hud-bouton" id="gemini-bouton" type="button" title="ouvrir Gemini">GEMINI</button>
+    <button class="hud-bouton" id="gemini-compte" type="button" title="compte Gemini par défaut">?</button>
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
     <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="demander une modification de JARVIS">✎<i id="nb-props" hidden></i></button>
-    <a class="hud-bouton" href="/atelier_page?v=153" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
+    <a class="hud-bouton" href="/atelier_page?v=154" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
     <button class="hud-bouton" id="questionnaire-bouton" type="button" title="questionnaire de configuration">📋</button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <a class="hud-bouton" href="/agents_page" title="agents IA" style="text-decoration:none">🤖</a>
@@ -769,7 +656,6 @@
 <div class="barre-mode">
   <button class="mode" data-mode="questions">QUESTIONS</button>
   <button class="mode" data-mode="fluide">CONVERSATION</button>
-  <button class="mode" data-mode="revisions">RÉVISIONS</button>
   <button class="mode mode-pilote" id="pilote-bouton" type="button" aria-haspopup="dialog" title="pilote : actions, applications, sites, écran">PILOTE</button>
 </div>
 
@@ -884,7 +770,7 @@
   <div class="panneau">
     <div class="panneau-tete">
       <b>Modifications du code</b>
-      <a href="/atelier_page?v=153" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
+      <a href="/atelier_page?v=154" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
       <button id="fermer-propositions" type="button" title="fermer">✕</button>
     </div>
     <form class="demande-agent" id="demande-agent">
@@ -1277,11 +1163,10 @@ let autoCoupe = false;
 let lectureId = 0;
 let joint = null;
 const filChat = [];
-const filRev = {};
 let propositionsChat = [];
 let propositionsSignature = "";
 const memoMode = localStorage.getItem(MEMO_MODE);
-let mode = (memoMode === "fluide" || memoMode === "revisions") ? memoMode : "questions";
+let mode = memoMode === "fluide" ? "fluide" : "questions";
 
 const MATIERES = [
   ["maths", "Maths"],
@@ -1330,23 +1215,13 @@ function dossiersTous() {
   return cours.concat(plusCours, perso, plusPerso);
 }
 function sauverDossiers() { try { localStorage.setItem(MEMO_DOSSIERS, JSON.stringify(dossiersPerso)); } catch (e) {} }
-let matiereRev = localStorage.getItem("jarvis_matiere_rev") || "";
-if (!MATIERES.some((m) => m[0] === matiereRev)) matiereRev = "";
-
-function filRevision(slug) {
-  if (!filRev[slug]) filRev[slug] = [];
-  return filRev[slug];
-}
-
 function nomMatiere(slug) {
   const t = dossiersTous().filter((m) => m[0] === slug)[0];
   if (!t) return "Cours";
   return slug ? t[1] : "Cours";
 }
 
-function messagesDe(m) { return m === "revisions" ? filRevision(matiereRev) : filChat; }
-
-let messages = messagesDe(mode);
+let messages = filChat;
 
 const SEUIL_PAROLE = 0.03;
 const SEUIL_SILENCE = 0.015;
@@ -1389,17 +1264,14 @@ function repos() {
 function majModes() {
   document.querySelectorAll(".mode").forEach((b) => b.classList.toggle("actif", b.dataset.mode === mode));
   document.body.classList.toggle("mode-doc", enQuestion());
-  document.body.classList.toggle("mode-rev", mode === "revisions");
   fil.classList.toggle("doc", enQuestion());
   boutonJoindre.hidden = false;
-  champ.placeholder = enQuestion() ? "pose ta question…" : (mode === "revisions" ? "demande-moi de t'interroger…" : "parler à jarvis…");
-  if (geminiBouton) geminiBouton.hidden = mode !== "revisions";
-  if (geminiCompte) geminiCompte.hidden = mode !== "revisions";
+  champ.placeholder = enQuestion() ? "pose ta question…" : "parler à jarvis…";
   if (voixQuestion) voixQuestion.hidden = !enQuestion();
   if (coupe) coupe.hidden = enQuestion();
   majVoix();
   majMatiere();
-  if (mode !== "revisions") fermerMatiere();
+  fermerMatiere();
 }
 
 function enBas() { fil.scrollTop = fil.scrollHeight; }
@@ -1437,14 +1309,14 @@ if (geminiBouton) geminiBouton.addEventListener("click", ouvrirGemini);
 if (geminiCompte) geminiCompte.addEventListener("click", basculerCompteGemini);
 majCompteGemini();
 
-/* ---------- matieres des revisions ---------- */
+/* ---------- dossiers et Gemini ---------- */
 const matiereBouton = document.getElementById("matiere-bouton");
 const choixMatiere = document.getElementById("choix-matiere");
 
 function majMatiere() {
   if (!matiereBouton) return;
-  matiereBouton.textContent = mode === "revisions" ? nomMatiere(matiereRev) : "Dossiers";
-  matiereBouton.title = mode === "revisions" ? "matière : " + nomMatiere(matiereRev) : "dossiers et mes chats Gemini";
+  matiereBouton.textContent = "Dossiers";
+  matiereBouton.title = "dossiers et mes chats Gemini";
   matiereBouton.hidden = false;
 }
 
@@ -1455,19 +1327,6 @@ function fermerMatiere() {
 function ouvrirMatiere() {
   if (!choixMatiere) return;
   choixMatiere.innerHTML = "";
-  if (mode === "revisions") {
-    MATIERES.forEach((paire) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = paire[0] === matiereRev ? "actif" : "";
-      b.textContent = paire[1];
-      b.addEventListener("click", () => choisirMatiere(paire[0]));
-      choixMatiere.appendChild(b);
-    });
-  }
-  const sep = document.createElement("div");
-  sep.className = "gsep";
-  choixMatiere.appendChild(sep);
   const bChats = document.createElement("button");
   bChats.type = "button";
   bChats.textContent = "🗂 Mes chats Gemini" + (gChats && gChats.length ? " (" + gChats.length + ")" : "");
@@ -1479,18 +1338,6 @@ function ouvrirMatiere() {
   bImport.addEventListener("click", () => { fermerMatiere(); if (fichierGemini) fichierGemini.click(); });
   choixMatiere.appendChild(bImport);
   choixMatiere.hidden = false;
-}
-
-function choisirMatiere(slug) {
-  matiereRev = slug;
-  try { localStorage.setItem("jarvis_matiere_rev", slug); } catch (e) {}
-  fermerMatiere();
-  majMatiere();
-  if (mode === "revisions") {
-    messages = filRevision(slug);
-    rendre();
-    chargerRevision(slug);
-  }
 }
 
 if (matiereBouton) {
@@ -1558,7 +1405,6 @@ function ordreVocal(dit) {
   if (!mots.length || mots.length > 8) return "";
   if (/\b(tais toi|taisez vous|silence|chut|arrete|arretez|stop|calme toi|coupe la voix|coupe le son)\b/.test(t)) return "silence";
   if (/\bmode\b/.test(t) && /\bquestions?\b/.test(t)) return "question";
-  if (/\bmode\b/.test(t) && /\b(revisions?|reviser|revisionner)\b/.test(t)) return "revisions";
   if (/\bmode\b/.test(t) && /\b(conversation|conversationnel|vocal)\b/.test(t)) return "conversation";
   if (/\b(reveille toi|reveil toi|passe en vocal|mode vocal)\b/.test(t)) return "conversation";
   return "";
@@ -1579,10 +1425,9 @@ function reveil(dit) {
 function changerMode(nouveau, lancer) {
   mode = nouveau;
   localStorage.setItem(MEMO_MODE, mode);
-  messages = messagesDe(mode);
+  messages = filChat;
   majModes();
   rendre();
-  if (mode === "revisions") chargerRevision(matiereRev);
   if (mode === "questions") {
     arreter();
     repos();
@@ -1934,9 +1779,7 @@ function rendre() {
   if (!messages.length && !propositionsChat.length) {
     const v = document.createElement("div");
     v.className = "vide";
-    v.innerHTML = mode === "revisions"
-      ? "<b>" + nomMatiere(matiereRev) + "</b>demande-moi de t'interroger"
-      : "<b>Aucun échange</b>parle ou écris";
+    v.innerHTML = "<b>Aucun échange</b>parle ou écris";
     fil.appendChild(v);
     return;
   }
@@ -2040,33 +1883,11 @@ async function historique() {
     (d.messages || []).forEach((m) => {
       filChat.push({ qui: m.role === "user" ? "moi" : "lui", texte: m.texte, iso: m.cree });
     });
-    if (mode !== "revisions") {
-      messages = filChat;
-      // Le resume existant est deja en place : on attend 12 nouveaux
-      // echanges avant de le reecrire, pas un simple rechargement de page.
-      resumeJusqua = filChat.length;
-      rendre();
-    }
-  } catch (e) { /* facultatif */ }
-}
-
-async function chargerRevision(slug) {
-  const canal = "revisions" + (slug ? ":" + slug : "");
-  try {
-    const r = await fetch("last?canal=" + encodeURIComponent(canal) + "&n=20", { cache: "no-store" });
-    if (!r.ok) return;
-    const d = await r.json();
-    const liste = filRevision(slug);
-    liste.length = 0;
-    (d.messages || []).forEach((m) => liste.push({
-      qui: m.role === "user" ? "moi" : "lui",
-      texte: m.texte,
-      iso: m.cree,
-    }));
-    if (mode === "revisions" && matiereRev === slug) {
-      messages = liste;
-      rendre();
-    }
+    messages = filChat;
+    // Le resume existant est deja en place : on attend 12 nouveaux
+    // echanges avant de le reecrire, pas un simple rechargement de page.
+    resumeJusqua = filChat.length;
+    rendre();
   } catch (e) { /* facultatif */ }
 }
 
@@ -2327,8 +2148,6 @@ function voixContinue() {
 let resumeJusqua = 0;
 
 async function resumerSiBesoin() {
-  // Une question de cours ne doit pas entrer dans la memoire personnelle.
-  if (mode === "revisions") return;
   if (messages.length < 20 || messages.length - resumeJusqua < 12) return;
   resumeJusqua = messages.length;
   try {
@@ -2407,8 +2226,7 @@ function lienDemande(texte) {
 
 async function reponseFlux(texte, image, t0, dejaOuvert) {
   const corps = { text: texte, mode };
-  if (mode === "revisions") corps.matiere = matiereRev;
-  corps.archive = await archiveBridee(texte, mode === "revisions" ? matiereRev : null);
+  corps.archive = await archiveBridee(texte, null);
   if (image) corps.image = { mime: image.mime, data: image.base64 };
   tracer("envoi", (mode || "") + " " + String(texte || "").slice(0, 60));
   // Si le serveur ne repond rien en 20 s, on le dit : plus jamais de silence.
@@ -2527,7 +2345,7 @@ async function parler(texte) {
   // ne doit pas confondre deux envois successifs.
   derniereNote = "";
   derniereNoteAt = 0;
-  const lien = mode === "revisions" ? "" : lienDemande(texte);
+  const lien = lienDemande(texte);
   if (lien) {
     try { window.open(lien, "_blank"); } catch (e) { /* le serveur le renverra */ }
   }
@@ -4526,14 +4344,6 @@ async function traiterAudio(blob, but) {
       veiller(800);
       return;
     }
-    if (ordre === "revisions") {
-      couper();
-      changerMode("revisions", false);
-      note("mode révisions — fil à part, bouton Gemini en haut à droite");
-      if (sonActif) await jouer("Mode révisions.");
-      setTimeout(() => ecouter(true), 120);
-      return;
-    }
     if (ordre === "silence") {
       couper();
       autoCoupe = true;
@@ -5857,8 +5667,6 @@ function appliquerLienProfond() {
   if (modeLien === "conversation" || modeLien === "fluide") {
     changerMode("fluide", false);
     setTimeout(() => { try { champ.focus(); } catch (e) { /* champ absent */ } }, 350);
-  } else if (modeLien === "revisions") {
-    changerMode("revisions", false);
   }
   if (p.get("vue") === "espace") {
     const section = p.get("section") || "aujourdhui";
@@ -5886,7 +5694,6 @@ function demarrer() {
   majModes();
   repos();
   historique();
-  if (mode === "revisions") chargerRevision(matiereRev);
   majBadge();
   appliquerLienProfond();
   setInterval(majBadge, 15000);
