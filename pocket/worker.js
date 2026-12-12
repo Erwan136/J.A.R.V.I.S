@@ -481,7 +481,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v150";
+const VERSION = "v151";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -3009,11 +3009,31 @@ async function restaurerDonnees(env, snap) {
     if (t.sql) {
       try { await env.DB.prepare(String(t.sql)).run(); } catch (e) { /* table deja la */ }
     }
-    try { await env.DB.prepare('DELETE FROM "' + nom + '"').run(); } catch (e) { continue; }
     const lignes = Array.isArray(t.rows) ? t.rows : [];
-    if (!lignes.length) { faits.push({ table: nom, lignes: 0 }); continue; }
+    if (!lignes.length) {
+      try { await env.DB.prepare('DELETE FROM "' + nom + '"').run(); } catch (e) { /* rien */ }
+      faits.push({ table: nom, lignes: 0 });
+      continue;
+    }
     const cols = Object.keys(lignes[0] || {}).filter((c) => /^[A-Za-z0-9_]+$/.test(c));
     if (!cols.length) { faits.push({ table: nom, lignes: 0 }); continue; }
+    // La table Cloudflare peut etre plus ancienne que la preview : on ajoute
+    // les colonnes manquantes avant de recopier les lignes.
+    try {
+      const infos = await env.DB.prepare('PRAGMA table_info("' + nom + '")').all();
+      const existantes = new Set((infos.results || []).map((c) => String(c.name)));
+      for (const c of cols) {
+        if (existantes.has(c)) continue;
+        const exemple = lignes.find((l) => l[c] != null);
+        const type = typeof (exemple && exemple[c]) === "number"
+          ? (Number.isInteger(exemple[c]) ? "INTEGER" : "REAL")
+          : "TEXT";
+        try {
+          await env.DB.prepare('ALTER TABLE "' + nom + '" ADD COLUMN "' + c + '" ' + type).run();
+        } catch (e) { /* colonne deja presente ou type non modifiable */ }
+      }
+    } catch (e) { /* table sans PRAGMA : l'insertion signalera le probleme */ }
+    try { await env.DB.prepare('DELETE FROM "' + nom + '"').run(); } catch (e) { continue; }
     const placeholders = cols.map(() => "?").join(",");
     const paquet = Math.max(1, Math.min(20, Math.floor(90 / cols.length)));
     for (let i = 0; i < lignes.length; i += paquet) {
