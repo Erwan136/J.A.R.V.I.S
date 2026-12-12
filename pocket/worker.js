@@ -481,7 +481,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v149";
+const VERSION = "v150";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -3015,11 +3015,12 @@ async function restaurerDonnees(env, snap) {
     const cols = Object.keys(lignes[0] || {}).filter((c) => /^[A-Za-z0-9_]+$/.test(c));
     if (!cols.length) { faits.push({ table: nom, lignes: 0 }); continue; }
     const placeholders = cols.map(() => "?").join(",");
-    const requete = 'INSERT INTO "' + nom + '" (' + cols.map((c) => '"' + c + '"').join(",")
-      + ") VALUES (" + placeholders + ")";
-    const paquet = Math.max(1, Math.min(20, Math.floor(900 / cols.length)));
+    const paquet = Math.max(1, Math.min(20, Math.floor(90 / cols.length)));
     for (let i = 0; i < lignes.length; i += paquet) {
       const morceau = lignes.slice(i, i + paquet);
+      const valeursSql = morceau.map(() => "(" + placeholders + ")").join(",");
+      const requete = 'INSERT INTO "' + nom + '" (' + cols.map((c) => '"' + c + '"').join(",")
+        + ") VALUES " + valeursSql;
       const valeurs = [];
       for (const ligne of morceau) {
         for (const c of cols) valeurs.push(ligne[c] === undefined ? null : ligne[c]);
