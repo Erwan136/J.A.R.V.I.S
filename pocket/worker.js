@@ -3317,7 +3317,13 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
       let tacheSeule = null;
       for (const p of r.appels) {
         const f = p.functionCall;
-        if (f && f.name === "espace_tache" && r.appels.length === 1) tacheSeule = f.args || {};
+        if (f && f.name === "espace_tache" && r.appels.length === 1) {
+          tacheSeule = f.args || {};
+          if (!tacheSeule.heure) {
+            const trouve = String((tacheSeule.notes || "") + " " + (tacheSeule.titre || "")).match(/\b(\d{1,2})\s*h(?:\s*(\d{2}))?\b/i);
+            if (trouve) tacheSeule.heure = trouve[1] + ":" + (trouve[2] || "00");
+          }
+        }
         if (outilsFaits >= 3) {
           reponses.push({ functionResponse: { name: f.name, response: { resultat: "Limite d'outils atteinte pour cette question. Reponds maintenant avec ce que tu sais deja, sans nouvel appel." } } });
           continue;
