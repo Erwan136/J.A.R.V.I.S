@@ -481,7 +481,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v147";
+const VERSION = "v148";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -491,7 +491,7 @@ const CHEMINS_PRIVES = [
   "/fil", "/faits", "/souvenirs", "/diag", "/ecole", "/ecole-sync",
   "/tg-envoi", "/tg-chats", "/gemini-lien", "/espace", "/pouls", "/actions-pc",
   "/agent-cle", "/memoire", "/dim", "/preferences", "/widget", "/widget-boutons",
-  "/capture", "/captures", "/webhook", "/agents",
+  "/capture", "/captures", "/webhook", "/agents", "/transfert",
 ];
 
 function lireCookie(request, nom) {
@@ -2977,6 +2977,55 @@ const CANAL_NOM = { pc: "son ordinateur", telephone: "son telephone", telegram: 
 // une PR, la fusionne apres les tests, puis Cloudflare publie le push.
 function statutDemandeWeb() {
   return "a_generer_web";
+}
+
+// Copie complete de la base : sert a passer de la preview Freebuff a
+// l'application Cloudflare automatique sans perdre la memoire ni les taches.
+async function snapshotDonnees(env) {
+  const tables = await env.DB.prepare(
+    "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+  ).all();
+  const sortie = [];
+  for (const t of tables.results || []) {
+    const nom = String(t.name || "");
+    if (!/^[A-Za-z0-9_]+$/.test(nom) || !t.sql) continue;
+    const lignes = await env.DB.prepare('SELECT * FROM "' + nom + '"').all();
+    sortie.push({ name: nom, sql: String(t.sql), rows: lignes.results || [] });
+  }
+  return { version: 1, quand: new Date().toISOString(), tables: sortie };
+}
+
+async function restaurerDonnees(env, snap) {
+  if (!snap || snap.version !== 1 || !Array.isArray(snap.tables)) {
+    throw new Error("sauvegarde invalide");
+  }
+  const faits = [];
+  for (const t of snap.tables) {
+    const nom = String(t.name || "");
+    if (!/^[A-Za-z0-9_]+$/.test(nom)) continue;
+    if (t.sql) {
+      try { await env.DB.prepare(String(t.sql)).run(); } catch (e) { /* table deja la */ }
+    }
+    try { await env.DB.prepare('DELETE FROM "' + nom + '"').run(); } catch (e) { continue; }
+    const lignes = Array.isArray(t.rows) ? t.rows : [];
+    if (!lignes.length) { faits.push({ table: nom, lignes: 0 }); continue; }
+    const cols = Object.keys(lignes[0] || {}).filter((c) => /^[A-Za-z0-9_]+$/.test(c));
+    if (!cols.length) { faits.push({ table: nom, lignes: 0 }); continue; }
+    const placeholders = cols.map(() => "?").join(",");
+    const requete = 'INSERT INTO "' + nom + '" (' + cols.map((c) => '"' + c + '"').join(",")
+      + ") VALUES (" + placeholders + ")";
+    const paquet = Math.max(1, Math.min(20, Math.floor(900 / cols.length)));
+    for (let i = 0; i < lignes.length; i += paquet) {
+      const morceau = lignes.slice(i, i + paquet);
+      const valeurs = [];
+      for (const ligne of morceau) {
+        for (const c of cols) valeurs.push(ligne[c] === undefined ? null : ligne[c]);
+      }
+      await env.DB.prepare(requete).bind(...valeurs).run();
+    }
+    faits.push({ table: nom, lignes: lignes.length });
+  }
+  return faits;
 }
 
 async function propositionsTable(env) {
@@ -6314,6 +6363,52 @@ export default {
         return json(await etatAgentCode(env));
       } catch (e) {
         return json({ ok: false, configure: true, erreur: String((e && e.message) || e) }, 502);
+      }
+    }
+
+    if (url.pathname === "/transfert/export" && request.method === "GET") {
+      try {
+        if (!env.DB) return json({ erreur: "pas de base" }, 500);
+        return json(await snapshotDonnees(env));
+      } catch (e) {
+        return json({ erreur: String((e && e.message) || e) }, 502);
+      }
+    }
+
+    if (url.pathname === "/transfert/import" && request.method === "POST") {
+      try {
+        if (!env.DB) return json({ erreur: "pas de base" }, 500);
+        const brut = await request.text();
+        if (brut.length > 80000000) return json({ erreur: "sauvegarde trop grosse" }, 413);
+        let snap = null;
+        try { snap = JSON.parse(brut || "{}"); } catch (e) { return json({ erreur: "json invalide" }, 400); }
+        const faits = await restaurerDonnees(env, snap);
+        return json({ ok: true, tables: faits.length, faits });
+      } catch (e) {
+        return json({ erreur: String((e && e.message) || e) }, 502);
+      }
+    }
+
+    if (url.pathname === "/transfert/vers-cloudflare" && request.method === "POST") {
+      try {
+        if (!env.DB) return json({ erreur: "pas de base" }, 500);
+        if (url.hostname === "jarvis-de-poche.erwanprevost9.workers.dev") {
+          return json({ erreur: "deja sur la version automatique" }, 400);
+        }
+        const cle = String(env.JARVIS_CLE || "").trim();
+        if (!cle) return json({ erreur: "JARVIS_CLE absent sur cette instance" }, 500);
+        const snap = await snapshotDonnees(env);
+        const cible = "https://jarvis-de-poche.erwanprevost9.workers.dev/transfert/import";
+        const r = await fetch(cible, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Token": cle },
+          body: JSON.stringify(snap),
+          signal: AbortSignal.timeout(90000),
+        });
+        const d = await r.json().catch(() => ({}));
+        return json({ ok: r.ok, statut: r.status, cible: "cloudflare", tables: snap.tables.length, resultat: d }, r.ok ? 200 : 502);
+      } catch (e) {
+        return json({ erreur: String((e && e.message) || e) }, 502);
       }
     }
 
