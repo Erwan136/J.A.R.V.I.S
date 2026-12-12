@@ -1343,13 +1343,7 @@ async function generer(proposition, cleCB) {
   // immediatement le workflow Cloudflare. Si la fusion echoue (protection de
   // branche, conflit), la PR reste ouverte et l'atelier propose la validation.
   try {
-    try {
-      gh(["pr", "merge", branche, "--squash", "--delete-branch"]);
-    } catch (e) {
-      // Si une protection de branche attend un check, le proprietaire peut
-      // forcer la fusion : les tests viennent de passer dans ce run.
-      gh(["pr", "merge", branche, "--squash", "--delete-branch", "--admin"]);
-    }
+    gh(["pr", "merge", branche, "--squash", "--delete-branch"]);
     await majProposition(
       proposition.id,
       "appliquee",

@@ -481,7 +481,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v152";
+const VERSION = "v153";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -491,7 +491,7 @@ const CHEMINS_PRIVES = [
   "/fil", "/faits", "/souvenirs", "/diag", "/ecole", "/ecole-sync",
   "/tg-envoi", "/tg-chats", "/gemini-lien", "/espace", "/pouls", "/actions-pc",
   "/agent-cle", "/memoire", "/dim", "/preferences", "/widget", "/widget-boutons",
-  "/capture", "/captures", "/webhook", "/agents", "/transfert",
+  "/capture", "/captures", "/webhook", "/agents",
 ];
 
 function lireCookie(request, nom) {
@@ -5939,18 +5939,6 @@ export default {
 
     if (url.pathname === "/health") {
       await quotaCharger(env);
-      let donnees = null;
-      if (env.DB) {
-        try {
-          const [f, t, p, m] = await Promise.all([
-            env.DB.prepare("SELECT COUNT(*) AS n FROM fil").first(),
-            env.DB.prepare("SELECT COUNT(*) AS n FROM espace_taches").first(),
-            env.DB.prepare("SELECT COUNT(*) AS n FROM propositions").first(),
-            env.DB.prepare("SELECT COUNT(*) AS n FROM memoire").first(),
-          ]);
-          donnees = { fil: Number(f && f.n) || 0, taches: Number(t && t.n) || 0, propositions: Number(p && p.n) || 0, memoire: Number(m && m.n) || 0 };
-        } catch (e) { donnees = null; }
-      }
       let ecoleInfo = null;
       try {
         const e = await ecoleLire(env);
@@ -6003,7 +5991,6 @@ export default {
         })(),
         automatique: true,
         publication: "github-cloudflare",
-        donnees,
         agentPC: !!(env.SYNC_KEY || env.ECOLODIRECTE_MDP || env.APP_TOKEN),
         agentPCLe: ["SYNC_KEY", "ECOLODIRECTE_MDP", "APP_TOKEN"].filter((n) => !!env[n]),
         agentGithub: !!jetonGH,
@@ -6404,83 +6391,6 @@ export default {
       }
     }
 
-    if (url.pathname === "/transfert/agent-token" && request.method === "POST") {
-      try {
-        if (url.hostname === "jarvis-de-poche.erwanprevost9.workers.dev") {
-          const b = await request.json().catch(() => ({}));
-          const token = String(b.token || "").trim();
-          if (!/^(gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+)$/.test(token)) {
-            return json({ erreur: "jeton GitHub invalide" }, 400);
-          }
-          await env.DB.prepare("CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT)").run();
-          await env.DB.prepare(
-            "INSERT INTO reglages (cle, valeur) VALUES ('gh_agent_token', ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur",
-          ).bind(token).run();
-          return json({ ok: true, agent: true });
-        }
-        const token = String(env.GH_AGENT_TOKEN || "").trim();
-        if (!token) return json({ erreur: "GH_AGENT_TOKEN absent sur cette instance" }, 500);
-        const cle = String(env.JARVIS_CLE || "").trim();
-        if (!cle) return json({ erreur: "JARVIS_CLE absent sur cette instance" }, 500);
-        const r = await fetch("https://jarvis-de-poche.erwanprevost9.workers.dev/transfert/agent-token", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-Token": cle },
-          body: JSON.stringify({ token }),
-          signal: AbortSignal.timeout(20000),
-        });
-        const d = await r.json().catch(() => ({}));
-        return json({ ok: r.ok, statut: r.status, resultat: d }, r.ok ? 200 : 502);
-      } catch (e) {
-        return json({ erreur: String((e && e.message) || e) }, 502);
-      }
-    }
-
-    if (url.pathname === "/transfert/export" && request.method === "GET") {
-      try {
-        if (!env.DB) return json({ erreur: "pas de base" }, 500);
-        return json(await snapshotDonnees(env));
-      } catch (e) {
-        return json({ erreur: String((e && e.message) || e) }, 502);
-      }
-    }
-
-    if (url.pathname === "/transfert/import" && request.method === "POST") {
-      try {
-        if (!env.DB) return json({ erreur: "pas de base" }, 500);
-        const brut = await request.text();
-        if (brut.length > 80000000) return json({ erreur: "sauvegarde trop grosse" }, 413);
-        let snap = null;
-        try { snap = JSON.parse(brut || "{}"); } catch (e) { return json({ erreur: "json invalide" }, 400); }
-        const faits = await restaurerDonnees(env, snap);
-        return json({ ok: true, tables: faits.length, faits });
-      } catch (e) {
-        return json({ erreur: String((e && e.message) || e) }, 502);
-      }
-    }
-
-    if (url.pathname === "/transfert/vers-cloudflare" && request.method === "POST") {
-      try {
-        if (!env.DB) return json({ erreur: "pas de base" }, 500);
-        if (url.hostname === "jarvis-de-poche.erwanprevost9.workers.dev") {
-          return json({ erreur: "deja sur la version automatique" }, 400);
-        }
-        const cle = String(env.JARVIS_CLE || "").trim();
-        if (!cle) return json({ erreur: "JARVIS_CLE absent sur cette instance" }, 500);
-        const snap = await snapshotDonnees(env);
-        const cible = "https://jarvis-de-poche.erwanprevost9.workers.dev/transfert/import";
-        const r = await fetch(cible, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-Token": cle },
-          body: JSON.stringify(snap),
-          signal: AbortSignal.timeout(90000),
-        });
-        const d = await r.json().catch(() => ({}));
-        return json({ ok: r.ok, statut: r.status, cible: "cloudflare", tables: snap.tables.length, resultat: d }, r.ok ? 200 : 502);
-      } catch (e) {
-        return json({ erreur: String((e && e.message) || e) }, 502);
-      }
-    }
-
     if (url.pathname === "/propositions") {
       try {
         if (!env.DB) return json({ erreur: "pas de base" }, 500);
@@ -6515,6 +6425,11 @@ export default {
           }
           const demande = String(b.demande || "").trim();
           if (!demande) return json({ erreur: "demande vide" }, 400);
+          // Une cle machine peut lire et mettre a jour une proposition, mais
+          // seule une session proprietaire peut en creer une nouvelle.
+          if (!(await sessionValide(request, env))) {
+            return json({ erreur: "session propriétaire requise pour créer une demande" }, 401);
+          }
           const cible = String(b.cible || "pc") === "web" ? "web" : "pc";
           const statut = cible === "web" ? statutDemandeWeb() : "attente";
           const info = await env.DB.prepare(
