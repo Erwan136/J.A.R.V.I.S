@@ -481,7 +481,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v148";
+const VERSION = "v149";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -2989,6 +2989,8 @@ async function snapshotDonnees(env) {
   for (const t of tables.results || []) {
     const nom = String(t.name || "");
     if (!/^[A-Za-z0-9_]+$/.test(nom) || !t.sql) continue;
+    // Tables internes de Cloudflare D1 : non lisibles et inutiles a copier.
+    if (nom.startsWith("_cf_") || nom.startsWith("sqlite_") || nom.startsWith("d1_")) continue;
     const lignes = await env.DB.prepare('SELECT * FROM "' + nom + '"').all();
     sortie.push({ name: nom, sql: String(t.sql), rows: lignes.results || [] });
   }
@@ -3003,6 +3005,7 @@ async function restaurerDonnees(env, snap) {
   for (const t of snap.tables) {
     const nom = String(t.name || "");
     if (!/^[A-Za-z0-9_]+$/.test(nom)) continue;
+    if (nom.startsWith("_cf_") || nom.startsWith("sqlite_") || nom.startsWith("d1_")) continue;
     if (t.sql) {
       try { await env.DB.prepare(String(t.sql)).run(); } catch (e) { /* table deja la */ }
     }
