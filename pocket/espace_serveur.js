@@ -38,7 +38,11 @@ export async function reamenagerEspace(env) {
   await sql.prepare("DELETE FROM espace_dossiers").run();
   await sql.prepare("DELETE FROM espace_projets").run();
   await sql.prepare("DELETE FROM espace_fichiers").run();
-  return { ok: true, message: "Espace intégralement réaménagé et remis à neuf." };
+  await sql.prepare("DELETE FROM espace_objectifs").run();
+  await sql.prepare("DELETE FROM espace_jalons").run();
+  await sql.prepare("DELETE FROM espace_journal").run();
+  await sql.prepare("DELETE FROM espace_alertes").run();
+  return { ok: true, message: "Espace intégralement réaménagé de zéro." };
 }
 
 export const ESPACE_OUTILS = [
