@@ -31,6 +31,8 @@ const CONSIGNE_PERTINENCE = [
 const CONSIGNE_FRAICHEUR = [
   "Pour un prix, un produit, un modele, une disponibilite, une date ou une information qui peut changer (actualite, tarif, stock, sortie), tu cherches sur internet AVANT de repondre.",
   "Tu ne dis jamais 'je ne sais pas' avant d'avoir cherche. Si une recherche web est fournie dans le contexte, tu reprends ses chiffres exactement, avec le millesime et le nom du site.",
+  "Tu ne dis jamais que tu n'as pas acces a internet : l'outil recherche_web existe et le serveur fait la recherche lui-meme. Si une recherche echoue, tu dis que la recherche a echoue, sans inventer ni panne ni quota.",
+  "Si un nom de produit ne donne rien avec son orthographe exacte, tu essaies l'orthographe developpee (Skystyle -> Sky Style) avant de conclure qu'il n'existe pas.",
   "Tu n'inventes jamais un prix, un modele, une date ni une source. Si aucune source fiable n'est trouvee, tu le dis clairement et tu ne donnes aucun chiffre.",
   "Pour une reponse sourcee, tu peux terminer par une ligne Sources avec les liens reels fournis par la recherche.",
 ].join(" ");
@@ -481,7 +483,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v155";
+const VERSION = "v156";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -1686,6 +1688,10 @@ function besoinRechercheWeb(texte) {
   return /[?]|combien|quel|quelle|quels|quelles|où|ou\b|vaut|co[ûu]te|prix|tarif|\bacheter\b|achat|dispo|stock/i.test(bas);
 }
 
+export function veutRechercheWeb(texte) {
+  return besoinRechercheWeb(texte) || demandeRecherche(texte);
+}
+
 function sourcesTexte(liste) {
   const vues = new Set();
   return (Array.isArray(liste) ? liste : dernieresSources)
@@ -2092,42 +2098,264 @@ async function rechercheJinaWeb(question) {
   };
 }
 
-async function rechercheSerper(question, env) {
+// Dernier etat Serper, lisible dans /health : sans cela, une cle morte ou un
+// compte sans credit ressemblait a « aucune source en ligne ».
+let serperEtat = { quand: "", question: "", statuts: [], resultats: 0, prix: 0, pages: 0, erreur: "" };
+
+function normaliserRecherche(texte) {
+  return String(texte || "").toLowerCase().normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+const MOTS_RECHERCHE_VIDES = ["prix", "tarif", "tarifs", "combien", "coute", "coutent", "cout",
+  "euro", "euros", "acheter", "achat", "neuf", "neuve", "occasion", "dispo", "disponibilite",
+  "stock", "cher", "pour", "avec", "dans", "sur", "les", "des", "une", "que", "quel", "quelle",
+  "quels", "quelles", "est", "regarde", "cherche", "verifie", "trouve", "internet", "web",
+  "google", "fais", "recherche", "renseigne", "toi", "moi", "svp", "merci"];
+
+function motsRecherche(texte) {
+  return [...new Set(normaliserRecherche(texte).split(" ")
+    .filter((m) => m.length >= 3 && MOTS_RECHERCHE_VIDES.indexOf(m) < 0))].slice(0, 8);
+}
+
+// Un resultat doit partager un mot avec la question. Sans ce filtre, une
+// recherche « Skystyle SLS » ramenait des trottinettes d'autres marques et
+// JARVIS les presentait comme la reponse.
+function pertinentRecherche(titre, texte, mots) {
+  if (!mots || !mots.length) return true;
+  const t = normaliserRecherche(String(titre || "") + " " + String(texte || ""));
+  if (!t) return false;
+  const dansTitre = t.split(" ");
+  const compact = t.replace(/ /g, "");
+  const requeteCompacte = mots.join("");
+  if (requeteCompacte && compact.indexOf(requeteCompacte) >= 0) return true;
+  const trouves = mots.filter((m) => dansTitre.indexOf(m) >= 0 || compact.indexOf(m) >= 0);
+  if (trouves.length === mots.length) return true;
+  if (mots.length === 1) return trouves.length === 1;
+  // Un seul mot commun ne suffit pas : « SLS » existe dans des trottinettes
+  // sans rapport. Il faut deux mots, ou un mot long et distinctif.
+  if (trouves.length >= 2) return true;
+  return trouves.length === 1 && trouves[0].length >= 5;
+}
+
+// « Quel est le prix du Skystyle SLS ? » -> « Skystyle SLS ». Le moteur
+// shopping donne de bien meilleurs resultats avec le produit seul.
+function requeteRecherche(texte) {
+  return String(texte || "")
+    .replace(/\bquel(?:le|s)?\s+(?:est\s+)?(?:le\s+|la\s+|les\s+|l['’])?(?:prix|tarif|co[ûu]t)\b/gi, " ")
+    .replace(/\bcombien\s+(?:co[ûu]te(?:nt)?|vaut|font)\b/gi, " ")
+    .replace(/\b(?:c['’]est quoi|qu['’]est[- ]ce que|qui est|parle[- ]moi de)\b/gi, " ")
+    .replace(/\b(regarde|cherche|v[ée]rifie|trouve|renseigne[- ]toi|fais\s+une\s+recherche|recherche)\b(?:\s+(?:sur|dans)\s+(?:le\s+|la\s+)?(?:web|internet|google))?/gi, " ")
+    .replace(/\b(prix|tarifs?|co[ûu]t|en\s+euros?|neuf|neuve|occasion|dispo(?:nibilit[ée])?|stock|pas\s+cher)\b/gi, " ")
+    .replace(/^(?:(?:de|du|des|d['’]|le|la|les|un|une|l['’])\s+)+/i, "")
+    .replace(/[?!.,;:]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 160);
+}
+
+function demandeRecherche(texte) {
+  const t = String(texte || "").trim();
+  if (!t) return false;
+  if (/(regarde|cherche|v[ée]rifie|trouve|renseigne[- ]toi|fais une recherche|recherche)\b[^.!?]{0,40}\b(?:sur|dans)\b[^.!?]{0,15}\b(?:le\s+)?(?:web|internet|google)\b/i.test(t)) return true;
+  return /^(?:cherche|recherche|v[ée]rifie|trouve)\b/i.test(t);
+}
+
+function messagePrecedent(memes, texte) {
+  const ici = String(texte || "").trim();
+  for (let i = (memes || []).length - 1; i >= 0; i--) {
+    const m = memes[i];
+    if (!m || m.role !== "user") continue;
+    const t = String(m.texte || "").trim();
+    if (!t || t === ici) continue;
+    return t.slice(0, 400);
+  }
+  return "";
+}
+
+// « regarde sur internet » seul reprend le sujet precedent au lieu de
+// chercher la phrase « regarde sur internet » elle-meme.
+function requeteContexte(texte, memes) {
+  const q = requeteRecherche(texte);
+  if (q) return q;
+  if (!demandeRecherche(texte)) return String(texte || "").trim();
+  return requeteRecherche(messagePrecedent(memes, texte)) || String(texte || "").trim();
+}
+
+// Un sujet nomme (« le Skystyle SLS », « Emmanuel Macron ») dans une question
+// de fond : on cherche avant le modele, sinon il repond qu'il n'a pas acces au
+// web. En conversation orale, on ne paie pas ce cout.
+function sujetNomme(texte) {
+  const t = String(texte || "").trim();
+  if (t.length < 8) return false;
+  if (!/[?]|\b(quel(?:le|s)?|qui|quoi|combien|comment|pourquoi|où|est-ce que|c'est quoi)\b/i.test(t)) return false;
+  if (/(mod[èe]le|marque|produit|r[ée]f[ée]rence|version|gamme|fiche technique|date de sortie|disponibilit[ée]|existe)\b/i.test(t)) return true;
+  const mots = t.replace(/[?!.,;:«»"()]/g, " ").split(/\s+/).filter(Boolean);
+  return mots.slice(1).some((m) => /^[A-ZÀ-Ý][a-zà-ÿ0-9-]{2,}$/.test(m) || /^[A-Z0-9]{2,6}$/.test(m));
+}
+
+// Menu unique pour les deux dialogues : la recherche avant le modele renvoie
+// soit une reponse deja sourcee, soit un bloc a injecter dans le prompt.
+async function rechercheAvantModele(texte, memes, env, attente, o) {
+  const options = o || {};
+  if (options.image || options.revisions) return null;
+  const demandeWeb = demandeRecherche(texte);
+  const precedente = demandeWeb ? messagePrecedent(memes, texte) : "";
+  const recherchePrix = besoinRechercheWeb(texte) || (demandeWeb && besoinRechercheWeb(precedente));
+  const sujet = !recherchePrix && !demandeWeb && options.riche && sujetNomme(texte);
+  if (!recherchePrix && !demandeWeb && !sujet) return null;
+  const rw = await rechercheWeb(requeteContexte(texte, memes), env, attente, { prix: recherchePrix });
+  const sources = dernieresSources.slice();
+  if (recherchePrix) {
+    if (!rechercheSansResultat(rw, sources)) return { rep: reponseRechercheDirecte(rw, sources) };
+    etatChat.erreur = String(rw).slice(0, 160);
+    return { rep: "Je n'ai pas trouvé de prix fiable, Monsieur. La recherche web n'a pas donné de résultat exploitable ; je préfère ne pas inventer de chiffre. Réessayez dans un instant." };
+  }
+  const utilisable = sources.length > 0 || /^(?:Résultats web|Prix trouvés|Prix lus)/i.test(String(rw));
+  if (!utilisable) {
+    const raison = String(rw).replace(/^recherche web indisponible\s*/i, "").replace(/^\(/, "").replace(/\)$/, "").slice(0, 160);
+    return { rep: "La recherche web n'a pas abouti, Monsieur" + (raison ? " (" + raison + ")" : "") + ". Je ne réponds pas sans source." };
+  }
+  return {
+    bloc: "Résultats de recherche web réels, obtenus à l'instant :\n" + rw
+      + "\n\nRéponds à la question de Monsieur avec ces résultats. Reprends les chiffres exacts et cite les liens réels fournis. Ignore les résultats hors sujet.",
+  };
+}
+
+function montantDominant(montants) {
+  const compte = new Map();
+  for (const m of montants || []) compte.set(m, (compte.get(m) || 0) + 1);
+  const tri = [...compte.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0]);
+  return tri.length ? tri[0][0] : 0;
+}
+
+// Le titre Serper suffit rarement a porter le prix : on lit la fiche marchand
+// elle-meme et on ne reprend que les montants reellement ecrits sur la page.
+async function avecDelai(promesse, ms) {
+  let minuteur = null;
+  try {
+    return await Promise.race([
+      promesse,
+      new Promise((_, rejeter) => { minuteur = setTimeout(() => rejeter(new Error("delai")), ms); }),
+    ]);
+  } finally {
+    if (minuteur) clearTimeout(minuteur);
+  }
+}
+
+async function prixDepuisPages(sources) {
+  const cibles = (sources || []).filter((s) => s && /^https?:\/\//i.test(String(s.url || ""))).slice(0, 3);
+  if (!cibles.length) return "";
+  const lire = async (s) => {
+    try {
+      const texte = await avecDelai(lireJina(s.url), 14000);
+      const montants = [...new Set(prixDansTexte(texte))];
+      if (!montants.length) return null;
+      return {
+        titre: titrePropre(s.titre) || siteDe(s.url),
+        site: siteDe(s.url),
+        montant: montantDominant(montants),
+      };
+    } catch (e) { return null; }
+  };
+  const fiches = (await Promise.all(cibles.map(lire))).filter(Boolean);
+  if (!fiches.length) return "";
+  serperEtat.pages = fiches.length;
+  return "Prix lus sur les pages marchands :\n"
+    + fiches.map((f) => "- " + f.titre + " : " + formatEuro(f.montant) + " — " + f.site).join("\n");
+}
+
+async function rechercheSerper(question, env, opts) {
   const cle = String((env && env.SERPER_API_KEY) || "").trim();
   if (!cle) return null;
+  const q = String(question || "").trim();
+  if (!q) return null;
+  serperEtat = { quand: new Date().toISOString(), question: q.slice(0, 140), statuts: [], resultats: 0, prix: 0, pages: 0, erreur: "" };
   const entetes = { "X-API-KEY": cle, "Content-Type": "application/json" };
   const demande = (u, corps) => fetch(u, {
     method: "POST",
     headers: entetes,
     body: JSON.stringify(corps),
     signal: AbortSignal.timeout(18000),
-  }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  }).then(async (r) => {
+    serperEtat.statuts.push(r.status);
+    if (!r.ok) {
+      const detail = await r.text().catch(() => "");
+      serperEtat.erreur = "Serper " + r.status + " " + detail.replace(/\s+/g, " ").slice(0, 140);
+      return null;
+    }
+    return r.json().catch(() => null);
+  }).catch((e) => {
+    serperEtat.erreur = "Serper reseau " + String((e && e.message) || e).slice(0, 100);
+    return null;
+  });
   const [recherche, shopping] = await Promise.all([
-    demande("https://google.serper.dev/search", { q: question, gl: "fr", hl: "fr", num: 10 }),
-    demande("https://google.serper.dev/shopping", { q: question, gl: "fr", hl: "fr", num: 20 }),
+    demande("https://google.serper.dev/search", { q, gl: "fr", hl: "fr", num: 10 }),
+    demande("https://google.serper.dev/shopping", { q, gl: "fr", hl: "fr", num: 20 }),
   ]);
+  const mots = motsRecherche(q);
   const lignes = [];
+  const descriptions = [];
   const sources = [];
   const vues = new Set();
+  const titresPrix = new Set();
+  const urls = new Set();
+  const noterSource = (titre, url) => {
+    const u = String(url || "");
+    if (!/^https?:\/\//i.test(u) || urls.has(u)) return;
+    urls.add(u);
+    sources.push({ titre: titrePropre(titre), url: u });
+  };
   const ajouter = (titre, montants, site, url) => {
-    if (!montants.length || !titre) return;
+    if (!titre) return;
+    noterSource(titre, url);
+    if (!montants || !montants.length) return;
     const v = montants[0];
     const k = titre.toLowerCase() + "|" + v;
     if (vues.has(k)) return;
     vues.add(k);
+    titresPrix.add(titre.toLowerCase());
     lignes.push("- " + titre + " : " + formatEuro(v) + (site ? " — " + site : ""));
-    if (url) sources.push({ titre, url });
   };
   for (const it of (shopping && shopping.shopping) || []) {
     if (lignes.length >= 8) break;
-    ajouter(titrePropre(it.title), prixDansTexte(it.price || ""), titrePropre(it.source) || siteDe(it.link), it.link);
+    const titre = titrePropre(it.title);
+    if (!pertinentRecherche(titre, it.price, mots)) continue;
+    serperEtat.resultats++;
+    const site = titrePropre(it.source) || siteDe(it.link);
+    ajouter(titre, prixDansTexte(it.price || ""), site, it.link);
+    if (!titresPrix.has(titre.toLowerCase()) && descriptions.length < 6) {
+      descriptions.push("- " + titre + (site ? " — " + site : ""));
+    }
   }
   for (const it of (recherche && recherche.organic) || []) {
-    if (lignes.length >= 8) break;
-    ajouter(titrePropre(it.title), prixDansTexte(it.snippet || ""), siteDe(it.link), it.link);
+    if (lignes.length >= 8 && descriptions.length >= 6) break;
+    const titre = titrePropre(it.title);
+    const extrait = String(it.snippet || "").replace(/\s+/g, " ").trim().slice(0, 240);
+    if (!pertinentRecherche(titre, extrait, mots)) continue;
+    serperEtat.resultats++;
+    noterSource(titre, it.link);
+    const montants = prixDansTexte(extrait);
+    if (montants.length) ajouter(titre, montants, siteDe(it.link), it.link);
+    if (!titresPrix.has(titre.toLowerCase()) && descriptions.length < 6) {
+      descriptions.push("- " + titre + (siteDe(it.link) ? " — " + siteDe(it.link) : "")
+        + (extrait ? " : " + extrait : ""));
+    }
   }
-  if (!lignes.length) return null;
-  return { txt: "Prix trouvés sur le web :\n" + lignes.join("\n"), sources };
+  serperEtat.prix = lignes.length;
+  if (lignes.length) {
+    return {
+      txt: "Prix trouvés sur le web :\n" + lignes.join("\n")
+        + (descriptions.length ? "\n\nPages trouvées :\n" + descriptions.slice(0, 4).join("\n") : ""),
+      sources: sources.slice(0, 8),
+      prix: true,
+    };
+  }
+  if (descriptions.length) {
+    return { txt: "Résultats web :\n" + descriptions.join("\n"), sources: sources.slice(0, 8), prix: false };
+  }
+  serperEtat.erreur = serperEtat.erreur || "aucun résultat pertinent";
+  return null;
 }
 
 async function rechercheBrave(question, env) {
@@ -2160,20 +2388,32 @@ async function rechercheBrave(question, env) {
   return { txt: "Prix trouvés sur le web :\n" + lignes.join("\n"), sources };
 }
 
-async function rechercheWeb(question, env, attente) {
+async function rechercheWeb(question, env, attente, opts) {
+  const o = opts || {};
   dernieresSources = [];
-  const cle = String(question || "").trim().toLowerCase();
+  const q = requeteRecherche(question) || String(question || "").trim();
+  const cle = (o.prix ? "prix|" : "web|") + q.toLowerCase();
   if (cacheWeb.t && cacheWeb.q === cle && Date.now() < cacheWeb.exp) {
     dernieresSources = Array.isArray(cacheWeb.sources) ? cacheWeb.sources.slice() : [];
     return cacheWeb.t;
   }
   // Flash est souvent a court de quota gratuit ; Pro peut encore repondre et
   // son grounding Google donne de bien meilleurs prix que le petit modele.
-  const serper = await rechercheSerper(question, env);
-  if (serper && serper.txt) {
+  const serper = await rechercheSerper(q, env, o);
+  if (serper && serper.txt && (!o.prix || serper.prix)) {
     dernieresSources = serper.sources || [];
     cacheWeb = { q: cle, t: serper.txt, sources: dernieresSources.slice(), exp: Date.now() + 300000 };
     return serper.txt;
+  }
+  // Pages pertinentes trouvees mais aucun prix dans l'extrait : on lit la
+  // fiche marchand, seule source fiable pour un tarif.
+  if (o.prix && serper && serper.sources && serper.sources.length) {
+    const prix = await prixDepuisPages(serper.sources);
+    if (prix) {
+      dernieresSources = serper.sources.slice(0, 8);
+      cacheWeb = { q: cle, t: prix, sources: dernieresSources.slice(), exp: Date.now() + 300000 };
+      return prix;
+    }
   }
   const brave = await rechercheBrave(question, env);
   if (brave && brave.txt) {
@@ -2229,7 +2469,7 @@ async function rechercheWeb(question, env, attente) {
     cacheWeb = { q: cle, t: r, sources: dernieresSources.slice(), exp: Date.now() + 300000 };
     return r;
   }
-  const echec = "recherche web indisponible (" + derniere + ")";
+  const echec = "recherche web indisponible (" + (serperEtat.erreur || derniere) + ")";
   cacheWeb = { q: cle, t: echec, sources: [], exp: Date.now() + 120000 };
   return echec;
 }
@@ -4466,18 +4706,18 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
     + consigneExpert(o.expert)
     + " Quand il te donne un detail durable sur une personne, un lieu ou un objet, appelle retenir_relation."
     + " Ne rappelle jamais d'un bloc tout ce que tu sais : sers-t'en seulement si c'est utile a la question.";
-  // Prix, produit, disponibilite : la recherche passe AVANT le modele. Une
-  // reponse sourcee est rendue telle quelle ; si la recherche echoue, on le dit
-  // franchement plutot que d'inventer un chiffre.
-  if (!o.image && !o.revisions && !estRev(ici) && besoinRechercheWeb(texte)) {
-    if (o.sansGemini) {
-      return "Je ne peux pas vérifier un prix fiable sans la recherche web, Monsieur. Je préfère ne pas inventer de chiffre ; réessayez quand Gemini est disponible.";
+  // Prix, produit ou recherche explicite : le serveur cherche AVANT le modele,
+  // meme quand Gemini est indisponible. Une reponse sourcee est rendue telle
+  // quelle ; sinon le modele recoit de vrais resultats, jamais une panne inventee.
+  const avant = (!o.image && !o.revisions && !estRev(ici))
+    ? await rechercheAvantModele(texte, memes, env, attente, o)
+    : null;
+  if (avant && avant.rep) return avant.rep;
+  if (avant && avant.bloc) {
+    const dernier = contents[contents.length - 1];
+    if (dernier && dernier.parts && dernier.parts[0] && typeof dernier.parts[0].text === "string") {
+      dernier.parts[0].text = avant.bloc + "\n\n" + dernier.parts[0].text;
     }
-    const rw = await rechercheWeb(texte, env, attente);
-    const sources = dernieresSources.slice();
-    if (!rechercheSansResultat(rw, sources)) return reponseRechercheDirecte(rw, sources);
-    etatChat.erreur = String(rw).slice(0, 160);
-    return "Je n'ai pas trouvé de prix fiable, Monsieur. La recherche web n'a pas donné de résultat exploitable ; je préfère ne pas inventer de chiffre. Réessayez dans un instant.";
   }
   let outilsFaits = 0;
   for (let tour = 0; tour < 4; tour++) {
@@ -4808,20 +5048,19 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
     + consigneExpert(o.expert);
   // Meme garde que dans discuter(), mais le texte doit partir dans le flux :
   // le prix sourcé est ecrit tel quel, sans laisser le modele le reecrire.
-  if (!o.image && !o.revisions && !estRev(ici) && besoinRechercheWeb(texte)) {
-    let rep = "";
-    if (o.sansGemini) {
-      rep = "Je ne peux pas vérifier un prix fiable sans la recherche web, Monsieur. Je préfère ne pas inventer de chiffre ; réessayez quand Gemini est disponible.";
-    } else {
-      const rw = await rechercheWeb(texte, env, attente);
-      const sources = dernieresSources.slice();
-      if (rechercheSansResultat(rw, sources)) etatChat.erreur = String(rw).slice(0, 160);
-      rep = !rechercheSansResultat(rw, sources)
-        ? reponseRechercheDirecte(rw, sources)
-        : "Je n'ai pas trouvé de prix fiable, Monsieur. La recherche web n'a pas donné de résultat exploitable ; je préfère ne pas inventer de chiffre. Réessayez dans un instant.";
+  // Meme garde que dans discuter() : recherche serveur avant le modele.
+  const avant = (!o.image && !o.revisions && !estRev(ici))
+    ? await rechercheAvantModele(texte, memes, env, attente, o)
+    : null;
+  if (avant && avant.rep) {
+    onTexte(avant.rep);
+    return avant.rep;
+  }
+  if (avant && avant.bloc) {
+    const dernier = contents[contents.length - 1];
+    if (dernier && dernier.parts && dernier.parts[0] && typeof dernier.parts[0].text === "string") {
+      dernier.parts[0].text = avant.bloc + "\n\n" + dernier.parts[0].text;
     }
-    onTexte(rep);
-    return rep;
   }
   let complet = "";
   let outilsFaits = 0;
@@ -5957,6 +6196,15 @@ export default {
         gemini: clesGemini(env).length > 0,
         clesGemini: clesGemini(env).length,
         serper: !!env.SERPER_API_KEY,
+        recherche: {
+          quand: serperEtat.quand,
+          statuts: serperEtat.statuts.slice(-4),
+          resultats: serperEtat.resultats,
+          prix: serperEtat.prix,
+          pages: serperEtat.pages,
+          erreur: serperEtat.erreur,
+          sources: dernieresSources.length,
+        },
         brave: !!env.BRAVE_SEARCH_API_KEY,
         groq: !!env.GROQ_API_KEY,
         secours: (() => {

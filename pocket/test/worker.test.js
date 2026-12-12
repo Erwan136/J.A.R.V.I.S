@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 
-import { ressemblance, mecontentement, modelePrincipal, clesGemini, detailsQuota, finJourParis, consigneMode, cleMemoire, categorieMemoire, doitMemoriserAuto, extraitMemoireLocale, memoireDirecte, correspondMemoire, memoireTroisieme, memoireSansConflit, relationMemoire, relationQuestionMemoire, estDouteTache, secoursGratuit, messagesSecours, secoursPossible, lireFluxSecours, appelGemini, envoyerAuSecours, discuterFlux, modeExpert, consigneExpert, besoinRechercheWeb, statutDemandeWeb, etatAgentCode } from "../worker.js";
+import { ressemblance, mecontentement, modelePrincipal, clesGemini, detailsQuota, finJourParis, consigneMode, cleMemoire, categorieMemoire, doitMemoriserAuto, extraitMemoireLocale, memoireDirecte, correspondMemoire, memoireTroisieme, memoireSansConflit, relationMemoire, relationQuestionMemoire, estDouteTache, secoursGratuit, messagesSecours, secoursPossible, lireFluxSecours, appelGemini, envoyerAuSecours, discuterFlux, modeExpert, consigneExpert, besoinRechercheWeb, veutRechercheWeb, statutDemandeWeb, etatAgentCode } from "../worker.js";
 import worker from "../worker.js";
 import { CATALOGUE as catalogue } from "../catalogue.js";
 import { normaliserHeure } from "../espace_serveur.js";
@@ -168,6 +168,20 @@ test("besoinRechercheWeb : un prix ou un produit declenche une recherche, pas un
   ]) assert.equal(besoinRechercheWeb(phrase), false, phrase);
 });
 
+test("veutRechercheWeb : une demande explicite de recherche est reconnue", () => {
+  for (const phrase of [
+    "regarde sur internet",
+    "cherche sur le web le Sky Style SLS",
+    "vérifie sur internet la disponibilité",
+    "Trouve-moi une fiche technique",
+  ]) assert.equal(veutRechercheWeb(phrase), true, phrase);
+  for (const phrase of [
+    "Quelle heure est-il ?",
+    "Raconte-moi une histoire",
+    "Ajoute une tâche pour acheter du pain",
+  ]) assert.equal(veutRechercheWeb(phrase), false, phrase);
+});
+
 test("modeExpert : une question de prix passe en mode questions source", () => {
   assert.equal(modeExpert("Combien coûte une Sky Style SLS neuve ?"), "savoir");
   assert.equal(modeExpert("Quel est le prix de la Duotone Sky Style SLS ?"), "savoir");
@@ -326,6 +340,214 @@ test("discuterFlux : Serper fournit un prix source sans appeler Gemini", async (
       entetesSerper.every((h) => h["X-API-KEY"] === "serper-test"),
       "chaque appel Serper doit porter la cle X-API-KEY",
     );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("discuterFlux : une recherche ignore les resultats hors sujet et garde le bon prix", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("google.serper.dev/shopping")) {
+      return new Response(JSON.stringify({
+        shopping: [
+          { title: "Trottinette électrique SLS 500W", price: "499,00 €", source: "Scooter Shop", link: "https://scooter.test/sls-500" },
+          { title: "Duotone Sky Style SLS 2027", price: "2 099,00 €", source: "Welcome Surf Shop", link: "https://www.welcomesurfshop.com/products/duotone-sky-style-sls-2027" },
+        ],
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (String(url).includes("google.serper.dev/search")) {
+      return new Response(JSON.stringify({
+        organic: [
+          { title: "Trottinette freestyle pas chère", link: "https://scooter.test/freestyle", snippet: "Une trottinette à 399,00 €." },
+          { title: "Duotone Sky Style SLS 2027", link: "https://glissevolution.test/sky-style-sls", snippet: "La planche de wing foil est à 2 149,00 €." },
+        ],
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response("{}", { status: 404 });
+  };
+  try {
+    const rep = await discuterFlux(
+      "Combien coûte une Skystyle SLS ?",
+      { DB: fauxDbComplet(), SERPER_API_KEY: "serper-test" },
+      "",
+      "telephone",
+      {},
+      null,
+      () => {},
+    );
+    assert.match(rep, /2[^\d]{0,3}099/);
+    assert.doesNotMatch(rep, /499|399/);
+    assert.match(rep, /Sources :/);
+    assert.match(rep, /welcomesurfshop/);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("discuterFlux : « regarde sur internet » cherche vraiment et transmet les liens au modele", async () => {
+  const original = globalThis.fetch;
+  const vus = [];
+  globalThis.fetch = async (url, init) => {
+    vus.push({ url: String(url), body: String((init && init.body) || "") });
+    if (String(url).includes("google.serper.dev/shopping")) {
+      return new Response(JSON.stringify({ shopping: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (String(url).includes("google.serper.dev/search")) {
+      return new Response(JSON.stringify({
+        organic: [{
+          title: "Duotone Sky Style SLS 2099",
+          link: "https://glissevolution.test/sky-style-sls-2099",
+          snippet: "Planche de wing foil freestyle, sept tailles de 30 à 95 litres.",
+        }],
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    const sse = 'data: {"candidates":[{"content":{"parts":[{"text":"Réponse avec source."}]}}]}\n\n';
+    return new Response(sse, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+  };
+  try {
+    const rep = await discuterFlux(
+      "regarde sur internet la Sky Style SLS 2099",
+      { DB: fauxDbComplet(), SERPER_API_KEY: "serper-test", GEMINI_API_KEY: "gem" },
+      "",
+      "telephone",
+      { riche: true },
+      null,
+      () => {},
+    );
+    assert.equal(rep, "Réponse avec source.");
+    const gemini = vus.filter((v) => v.url.includes("generativelanguage.googleapis.com"));
+    assert.ok(gemini.length > 0, "le modele doit repondre apres la recherche");
+    assert.match(gemini[0].body, /Résultats de recherche web réels/);
+    assert.match(gemini[0].body, /glissevolution\.test/);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("discuterFlux : sans Gemini, un prix passe quand meme par Serper", async () => {
+  const original = globalThis.fetch;
+  const vus = [];
+  globalThis.fetch = async (url) => {
+    vus.push(String(url));
+    if (String(url).includes("google.serper.dev/shopping")) {
+      return new Response(JSON.stringify({
+        shopping: [{ title: "Duotone Sky Style SLS 2026", price: "2 049,00 €", source: "Boardhouse", link: "https://boardhouse.test/sls-2026" }],
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (String(url).includes("google.serper.dev/search")) {
+      return new Response(JSON.stringify({ organic: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response("{}", { status: 404 });
+  };
+  try {
+    const rep = await discuterFlux(
+      "Quel est le prix de la Sky Style SLS 2026 ?",
+      { DB: fauxDbComplet(), SERPER_API_KEY: "serper-test" },
+      "",
+      "telephone",
+      { sansGemini: true },
+      null,
+      () => {},
+    );
+    assert.match(rep, /2[^\d]{0,3}049/);
+    assert.match(rep, /Sources :/);
+    assert.ok(vus.some((u) => u.includes("google.serper.dev")), "Serper doit etre appele sans Gemini");
+    assert.ok(!vus.some((u) => u.includes("generativelanguage.googleapis.com")), "aucun appel Gemini");
+    assert.doesNotMatch(rep, /quota|pas accès|aucun accès/i);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("discuterFlux : une recherche generale ne bloque pas la recherche de prix suivante", async () => {
+  const original = globalThis.fetch;
+  let appelsShopping = 0;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("google.serper.dev/shopping")) {
+      appelsShopping++;
+      const prix = appelsShopping > 1;
+      return new Response(JSON.stringify({
+        shopping: prix
+          ? [{ title: "Duotone Sky Style SLS 2088", price: "2 099,00 €", source: "Welcome Surf Shop", link: "https://welcomesurfshop.test/sls-2088" }]
+          : [],
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (String(url).includes("google.serper.dev/search")) {
+      return new Response(JSON.stringify({
+        organic: [{
+          title: "Duotone Sky Style SLS 2088",
+          link: "https://glissevolution.test/sls-2088",
+          snippet: appelsShopping > 1 ? "La planche est à 2 099,00 €." : "Planche de wing foil freestyle, sept tailles.",
+        }],
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    const sse = 'data: {"candidates":[{"content":{"parts":[{"text":"Voici la planche."}]}}]}\n\n';
+    return new Response(sse, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+  };
+  try {
+    const generale = await discuterFlux(
+      "regarde sur internet la Sky Style SLS 2088",
+      { DB: fauxDbComplet(), SERPER_API_KEY: "serper-test", GEMINI_API_KEY: "gem" },
+      "",
+      "telephone",
+      { riche: true },
+      null,
+      () => {},
+    );
+    assert.equal(generale, "Voici la planche.");
+    const prix = await discuterFlux(
+      "Combien coûte une Sky Style SLS 2088 ?",
+      { DB: fauxDbComplet(), SERPER_API_KEY: "serper-test", GEMINI_API_KEY: "gem" },
+      "",
+      "telephone",
+      {},
+      null,
+      () => {},
+    );
+    assert.match(prix, /2[^\d]{0,3}099/);
+    assert.match(prix, /Sources :/);
+    assert.equal(appelsShopping, 2, "la recherche de prix doit appeler Serper meme apres une recherche generale");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("discuterFlux : « c'est quoi le Skystyle SLS » cherche le sujet nomme avant le modele", async () => {
+  const original = globalThis.fetch;
+  const vus = [];
+  globalThis.fetch = async (url, init) => {
+    vus.push({ url: String(url), body: String((init && init.body) || "") });
+    if (String(url).includes("google.serper.dev/shopping")) {
+      return new Response(JSON.stringify({ shopping: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (String(url).includes("google.serper.dev/search")) {
+      return new Response(JSON.stringify({
+        organic: [{
+          title: "Duotone Sky Style SLS 2077",
+          link: "https://duotone.test/sls-2077",
+          snippet: "Planche de wing foil freestyle pour le saut et les rotations.",
+        }],
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    const sse = 'data: {"candidates":[{"content":{"parts":[{"text":"Une planche de wing foil freestyle."}]}}]}\n\n';
+    return new Response(sse, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+  };
+  try {
+    const rep = await discuterFlux(
+      "C'est quoi le Skystyle SLS 2077 ?",
+      { DB: fauxDbComplet(), SERPER_API_KEY: "serper-test", GEMINI_API_KEY: "gem" },
+      "",
+      "telephone",
+      { riche: true },
+      null,
+      () => {},
+    );
+    assert.equal(rep, "Une planche de wing foil freestyle.");
+    assert.ok(vus.some((v) => v.url.includes("google.serper.dev/search")), "le sujet nomme doit partir en recherche");
+    const gemini = vus.find((v) => v.url.includes("generativelanguage.googleapis.com"));
+    assert.ok(gemini, "le modele repond apres la recherche");
+    assert.match(gemini.body, /Résultats de recherche web réels/);
   } finally {
     globalThis.fetch = original;
   }
