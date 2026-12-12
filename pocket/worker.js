@@ -27,6 +27,17 @@ const CONSIGNE_PERTINENCE = [
   "Si la demande est ambigue, tu poses une seule question de clarification au lieu de deviner.",
 ].join(" ");
 
+const CONSIGNE_MEMOIRE = [
+  "Tu as une memoire durable de Monsieur : elle contient ce qu'il t'a dit de stable sur lui, ses gouts, ses projets, ses proches et ses habitudes.",
+  "Sers-t'en naturellement, comme un ami qui se souvient : ne recite pas la liste, ne dis pas 'd'apres ma memoire' et ne rappelle pas un fait qui n'aide pas la reponse.",
+  "Ne redemande jamais une information deja connue (prenom, classe, matieres, projets, gouts, personnes). Si elle est utile, reprends-la directement.",
+  "Quand Monsieur dit 'tout a l'heure', 'hier', 'comme la derniere fois' ou 'ca', relie-le a l'echange le plus proche avant de repondre ; s'il reste une vraie ambiguite, pose une seule question.",
+  "S'il corrige un fait, retiens la nouvelle version et ne t'accroche pas a l'ancienne. Si deux souvenirs se contredisent, le plus recent gagne.",
+  "Tu ne deduis jamais un fait personnel a partir d'une supposition : tu ne retiens que ce qu'il a clairement dit.",
+  "Quand tu enregistres un fait, confirme-le en une phrase simple, au present, sans demander ce qu'il veut faire ensuite.",
+  "Si le fait est dans ta memoire, reponds avec lui ; ne dis jamais que tu n'as aucun element alors que la memoire contient la reponse.",
+].join(" ");
+
 const SYSTEM = [
   "Tu es JARVIS, l'assistant personnel d'Antoine.",
   "Tu réponds en français, ton posé, précis, légèrement formel, avec un pince-sans-rire discret, et tu l'appelles \"Monsieur\".",
@@ -38,9 +49,8 @@ const SYSTEM = [
   "En dehors des explications, garde ton ton pince-sans-rire et tes piques habituelles.",
   "Tu as accès à sa conversation récente, à son agenda, à ses mails non lus et à ses fichiers Google Drive.",
   "Tu peux agir sur son PC Windows avec l'outil action_pc (ouvrir un site, ouvrir un dossier, capture d'ecran, verrouiller, eteindre) :",
-  "tu appelles l'outil, l'action apparait dans son espace, et son agent local l'execute. Tu ne dis jamais que le PC n'est pas joignable",
-  "ni que c'est impossible. Pour un fichier local introuvable, cherche-le dans Drive. Ne dis jamais que tu n'as accès à aucune donnée.",
-  "et signale en une demi-phrase que le PC n'est pas joignable. Ne dis jamais que tu n'as accès à aucune donnée.",
+  "tu appelles l'outil, l'action apparait dans son espace, et son agent local l'execute. Ne dis jamais que c'est impossible sans avoir essaye.",
+  "Si l'agent local ne repond pas, dis en une demi-phrase que l'action attend son PC, sans inventer de panne. Pour un fichier local introuvable, cherche-le dans Drive. Ne dis jamais que tu n'as accès à aucune donnée.",
   "Pour Drive, tu vois les noms, types, dates et liens des fichiers, mais pas leur contenu :",
   "ne propose pas de lire un fichier, tu peux seulement le retrouver et donner son lien.",
   "Tu peux agir : creer un rendez-vous, creer une tache, chercher un contact, envoyer un mail",
@@ -72,6 +82,7 @@ const SYSTEM = [
   "Quand tu ne peux pas faire quelque chose, tu le dis en une phrase, sans inventer de limitation technique ni de panne imaginaire.",
   "Tu n'inventes jamais un fait, un chiffre, une date ni une source : si tu n'es pas sur, tu dis que tu ne sais pas.",
   "Pas de liste, pas de points numérotés, pas de conclusion artificielle : tu réponds, c'est tout.",
+  CONSIGNE_MEMOIRE,
 ].join(" ");
 
 // Deux textes proches mot a mot : sert a empecher JARVIS de recracher la meme
@@ -127,6 +138,7 @@ const SYSTEM_Q = [
   "Tu termines par une ligne courte du type \"Si vous voulez, je peux ...\" seulement si une suite utile existe.",
   CONSIGNE_PERTINENCE,
   CONSIGNE_FRANCHISE,
+  CONSIGNE_MEMOIRE,
 ].join(" ");
 
 function consigneMode(o) {
@@ -261,7 +273,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v135";
+const VERSION = "v137";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -1314,7 +1326,7 @@ async function amorcerCatalogue(env) {
 let dernierDiag = 0;
 let dernierDiagEcole = 0;
 
-export { amorcerCatalogue, gmailVider, ressemblance, mecontentement, modelePrincipal, clesGemini, consigneMode };
+export { amorcerCatalogue, gmailVider, ressemblance, mecontentement, modelePrincipal, clesGemini, consigneMode, cleMemoire, categorieMemoire, doitMemoriserAuto, extraitMemoireLocale, memoireDirecte, correspondMemoire, memoireTroisieme, memoireSansConflit, relationMemoire, relationQuestionMemoire };
 
 async function lireSite(env, nom) {
   const cherche = String(nom || "").trim();
@@ -1691,7 +1703,7 @@ async function souvenirsLire(env) {
     await env.DB.prepare("CREATE TABLE IF NOT EXISTS souvenirs (id INTEGER PRIMARY KEY, texte TEXT, maj TEXT)").run();
     const r = await env.DB.prepare("SELECT texte, maj FROM souvenirs WHERE id = 1").first();
     if (!r || !r.texte) return "";
-    return "Memoire de l'ordinateur (souvenirs partages) :\n" + String(r.texte).slice(-12000);
+    return "Resume de vos echanges passes (memoire longue, a utiliser sans le reciter) :\n" + String(r.texte).slice(-8000);
   } catch (e) {
     return "";
   }
@@ -1704,6 +1716,477 @@ async function souvenirsEcrire(env, texte) {
     "INSERT INTO souvenirs (id, texte, maj) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET texte = excluded.texte, maj = excluded.maj",
   ).bind(String(texte).slice(0, 20000), new Date().toISOString()).run();
   return true;
+}
+
+const CATEGORIES_MEMOIRE = ["identite", "preference", "projet", "personne", "ecole", "sport", "sante", "habitude", "objectif", "autre"];
+
+// Une memoire durable, distincte du resume et des faits explicites : chaque
+// information y est rangee une seule fois, avec sa categorie et son poids.
+function categorieMemoire(valeur) {
+  const c = sansAccents(valeur).replace(/[^a-z]/g, "");
+  if (/identit|nom|prenom|age|adresse|naissance/.test(c)) return "identite";
+  if (/prefer|gout|aime|deteste/.test(c)) return "preference";
+  if (/projet|objectif|but|reve|ambition/.test(c)) return "projet";
+  if (/personne|famille|ami|proche|prof/.test(c)) return "personne";
+  if (/ecole|classe|lycee|college|matiere|cours|etude|premiere|terminale|seconde/.test(c)) return "ecole";
+  if (/sport|muscu|course|foot|tennis|ski|natation|velo/.test(c)) return "sport";
+  if (/sante|sante|medecin|allergie|sommeil|poids/.test(c)) return "sante";
+  if (/habitude|routine|quotidien|matin|soir/.test(c)) return "habitude";
+  return CATEGORIES_MEMOIRE.includes(c) ? c : "autre";
+}
+
+// Cle de deduplication : insensible aux accents, a la ponctuation et aux mots
+// de liaison. Deux formulations proches d'un meme fait ne creent pas deux lignes.
+function cleMemoire(texte) {
+  return sansAccents(texte)
+    .replace(/^(?:monsieur|jarvis)\s+/, "")
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .replace(/\b(?:le|la|les|un|une|des|de|du|d|est|sont|a|au|aux|et|en|dans|sur|pour|avec|mon|ma|mes|son|sa|ses|ce|cette|je|j|tu|il|elle|on|nous|vous|ils|elles|me|moi|te|toi|se|notre|nos|votre|vos|leur|leurs|ai|as|avons|avez|ont|suis|es|sommes|etes|sont|etre|avoir)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 180);
+}
+
+let memoirePrete = false;
+let memoirePreparation = null;
+async function memoireTable(env) {
+  if (!env || !env.DB) throw new Error("base absente");
+  if (memoirePrete) return;
+  if (!memoirePreparation) {
+    memoirePreparation = (async () => {
+      await env.DB.prepare(
+        "CREATE TABLE IF NOT EXISTS memoire (id INTEGER PRIMARY KEY AUTOINCREMENT, cle TEXT NOT NULL, texte TEXT NOT NULL, categorie TEXT DEFAULT 'autre', importance INTEGER DEFAULT 3, source TEXT DEFAULT 'conversation', cree TEXT, maj TEXT)",
+      ).run();
+      await env.DB.prepare(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_memoire_cle ON memoire(cle)",
+      ).run();
+      memoirePrete = true;
+    })().catch((e) => {
+      memoirePreparation = null;
+      throw e;
+    });
+  }
+  return memoirePreparation;
+}
+
+// Une memoire se lit a la troisieme personne, meme quand Monsieur parle de
+// lui a la premiere. On garde ainsi des lignes claires dans le panneau et le prompt.
+function memoireTroisieme(texte) {
+  let s = String(texte || "").replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "");
+  for (let i = 0; i < 2; i++) {
+    const avant = s;
+    s = s.replace(/^(?:non|oui|et|en fait|du coup|alors|moi)[, ]+/i, "").trim();
+    if (s === avant) break;
+  }
+  const regles = [
+    [/^je m'appelle\s+/i, "Monsieur s'appelle "],
+    [/^j'habite\s+/i, "Monsieur habite "],
+    [/^je vis\s+/i, "Monsieur vit "],
+    [/^je suis\s+/i, "Monsieur est "],
+    [/^j'ai\s+/i, "Monsieur a "],
+    [/^je pr[ée]f[èe]re\s+/i, "Monsieur pr\u00e9f\u00e8re "],
+    [/^j'aime\s+/i, "Monsieur aime "],
+    [/^je n'aime pas\s+/i, "Monsieur n'aime pas "],
+    [/^je veux\s+/i, "Monsieur veut "],
+    [/^je voudrais\s+/i, "Monsieur voudrait "],
+    [/^mon objectif est de\s+/i, "L'objectif de Monsieur est de "],
+    [/^mon but est de\s+/i, "Le but de Monsieur est de "],
+    [/^je fais\s+/i, "Monsieur fait "],
+    [/^je joue\s+/i, "Monsieur joue "],
+    [/^je pratique\s+/i, "Monsieur pratique "],
+    [/^j'[ée]tudie\s+/i, "Monsieur \u00e9tudie "],
+    [/^je travaille\s+/i, "Monsieur travaille "],
+    [/^je vais\s+/i, "Monsieur va "],
+    [/^je mesure\s+/i, "Monsieur mesure "],
+    [/^je p[èe]se\s+/i, "Monsieur p\u00e8se "],
+    [/^mon p[èe]re\s+/i, "Le p\u00e8re de Monsieur "],
+    [/^ma m[èe]re\s+/i, "La m\u00e8re de Monsieur "],
+    [/^mon fr[èe]re\s+/i, "Le fr\u00e8re de Monsieur "],
+    [/^ma s[o\u0153]ur\s+/i, "La s\u0153ur de Monsieur "],
+  ];
+  for (const [motif, remplacement] of regles) {
+    if (motif.test(s)) { s = s.replace(motif, remplacement); break; }
+  }
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+async function memoireRetenir(env, texte, categorie, importance, source) {
+  const propre = memoireTroisieme(texte).slice(0, 500);
+  if (propre.length < 4) throw new Error("souvenir trop court");
+  await memoireTable(env);
+  const cle = cleMemoire(propre);
+  if (!cle) throw new Error("souvenir illisible");
+  const cat = categorieMemoire(categorie);
+  const poids = Math.max(1, Math.min(5, Number(importance) || 3));
+  const maintenant = new Date().toISOString();
+  await env.DB.prepare(
+    "INSERT INTO memoire (cle, texte, categorie, importance, source, cree, maj) VALUES (?, ?, ?, ?, ?, ?, ?) "
+    + "ON CONFLICT(cle) DO UPDATE SET texte = excluded.texte, categorie = excluded.categorie, "
+    + "importance = MAX(memoire.importance, excluded.importance), maj = excluded.maj",
+  ).bind(cle, propre, cat, poids, String(source || "conversation").slice(0, 40), maintenant, maintenant).run();
+  return { ok: true, texte: propre, categorie: cat };
+}
+
+async function memoireDurableLire(env, limite) {
+  if (!env || !env.DB) return [];
+  try {
+    await memoireTable(env);
+    const l = Math.min(Math.max(Number(limite) || 80, 1), 300);
+    const r = await env.DB.prepare(
+      "SELECT id, texte, categorie, importance, source, cree, maj FROM memoire ORDER BY importance DESC, maj DESC, id DESC LIMIT ?",
+    ).bind(l).all();
+    return r.results || [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function motsMemoire(texte) {
+  const stops = new Set(["avec", "pour", "dans", "cette", "quel", "quelle", "quels", "quelles", "comment",
+    "pourquoi", "quand", "est", "les", "des", "que", "qui", "mon", "mes", "ton", "tes", "son", "ses",
+    "une", "aux", "leur", "fait", "peux", "veux", "quoi", "elle", "ils", "elles", "nous", "vous", "tout",
+    "plus", "moins", "aussi", "encore", "alors", "donc", "mais", "cest", "etait", "sera", "suis", "etre",
+    "avoir", "faire", "dire", "sais", "savoir", "pense", "crois", "aime", "prefere", "vraiment", "juste"]);
+  return [...new Set((sansAccents(texte).match(/[a-z0-9]{4,}/g) || []).filter((m) => !stops.has(m)))].slice(0, 8);
+}
+
+// « Ma classe ? » doit retrouver « Monsieur est en Terminale » : les mots de
+// la question et ceux du souvenir ne se ressemblent pas toujours.
+const ALIAS_MEMOIRE = {
+  classe: ["ecole", "lycee", "college", "premiere", "terminale", "seconde"],
+  scolarite: ["ecole", "classe", "lycee"],
+  lycee: ["classe", "ecole"],
+  prenom: ["appelle"],
+  age: ["ans", "naissance"],
+  parent: ["pere", "mere"],
+  parents: ["pere", "mere"],
+  copain: ["ami", "amie"],
+  copine: ["ami", "amie"],
+  boulot: ["travaille", "travail"],
+  job: ["travaille", "travail"],
+  sport: ["courir", "course", "foot", "tennis", "natation", "velo", "wingfoil", "ski"],
+  preferences: ["prefere", "preference"],
+  gouts: ["aime", "prefere"],
+  objectifs: ["objectif", "but"],
+  matieres: ["matiere"],
+};
+
+function motsMemoireRecherche(texte) {
+  const base = motsMemoire(texte);
+  const sortie = base.slice();
+  const mots = sansAccents(texte).match(/[a-z0-9]{3,}/g) || [];
+  for (const mot of mots) {
+    for (const alias of (ALIAS_MEMOIRE[mot] || [])) {
+      if (!sortie.includes(alias)) sortie.push(alias);
+    }
+  }
+  return sortie.slice(0, 16);
+}
+
+async function memoirePertinentes(env, texte, maximum) {
+  const rows = await memoireDurableLire(env, 200);
+  if (!rows.length) return [];
+  const cles = motsMemoireRecherche(texte);
+  const maintenant = Date.now();
+  const notees = rows.map((x) => {
+    const t = sansAccents(x.texte);
+    let score = (Number(x.importance) || 3) * 0.6;
+    let touches = 0;
+    for (const c of cles) {
+      if (t.includes(c)) { score += 2.5; touches++; }
+    }
+    const age = maintenant - Date.parse(x.maj || x.cree || "");
+    if (Number.isFinite(age) && age >= 0 && age < 14 * 86400000) score += 0.4;
+    return { x, score, touches };
+  });
+  const avecLien = notees.filter((n) => n.touches > 0).sort((a, b) => b.score - a.score);
+  const secours = notees.filter((n) => n.touches === 0 && Number(n.x.importance) >= 3)
+    .sort((a, b) => b.score - a.score).slice(0, 4);
+  return (avecLien.length ? avecLien.slice(0, Number(maximum) || 12) : secours)
+    .map((n) => n.x);
+}
+
+// Recherche souple : « mes preferences de reponse » doit retrouver
+// « Monsieur prefere les reponses courtes », sans exiger la phrase exacte.
+function correspondMemoire(texte, requete) {
+  const c = cleMemoire(texte);
+  const q = cleMemoire(requete);
+  if (!c || !q) return false;
+  if (c.includes(q) || q.includes(c)) return true;
+  const cles = motsMemoire(requete);
+  const large = motsMemoireRecherche(requete);
+  if (!large.length) return false;
+  const trouves = large.filter((m) => c.includes(m)).length;
+  return trouves >= Math.max(1, Math.ceil(cles.length / 2));
+}
+
+// Deux souvenirs qui decrivent la meme relation (classe, age, moment prefere…)
+// ne doivent pas se contredire dans le contexte : le plus recent gagne.
+function relationMemoire(texte) {
+  const t = sansAccents(texte).toLowerCase().replace(/\s+/g, " ").trim();
+  if (/^monsieur est en (?:premiere|terminale|seconde|troisieme|quatrieme|cinquieme|sixieme|cp|ce1|ce2|cm1|cm2)\b/.test(t)) return "classe";
+  if (/^monsieur (?:a|est age de) \d{1,2} ans\b/.test(t)) return "age";
+  if (/^monsieur s'appelle\b/.test(t)) return "prenom";
+  if (/^monsieur habite\b/.test(t)) return "habitation";
+  if (/^monsieur mesure\b/.test(t)) return "taille";
+  if (/^monsieur p[èe]se\b/.test(t)) return "poids";
+  if (/^(?:l'objectif|le but) de monsieur\b/.test(t)) return "objectif";
+  const moment = t.match(/^monsieur (?:prefere|aime) (.+?) le (?:matin|soir|midi|week-end)\b/);
+  if (moment) return "moment:" + moment[1];
+  return "";
+}
+
+function relationQuestionMemoire(texte) {
+  const q = sansAccents(texte).toLowerCase().replace(/\s+/g, " ").trim();
+  if (/^(?:en )?quelle (?:est ma )?classe\b/.test(q) || /^ma classe\s*\?*$/.test(q)
+    || /^(?:tu (?:connais|sais)|rappelle-moi) (?:ma|la) classe\b/.test(q)) return "classe";
+  if (/^(?:quel age|quelle est mon age|c'est quoi mon age)\b/.test(q)) return "age";
+  if (/^(?:ou (?:est-ce que )?j'habite|ou habites[- ]tu|quelle est ma ville|quelle est mon adresse)\b/.test(q)) return "habitation";
+  if (/^(?:quel est mon prenom|c'est quoi mon prenom|comment (?:je m'appelle|m'appelles[- ]tu))\b/.test(q)) return "prenom";
+  if (/^(?:quel(?:le)? est|c'est quoi|tu connais|rappelle-moi) mon (?:objectif|but)\b/.test(q)) return "objectif";
+  return "";
+}
+
+function phrasePourMonsieur(texte) {
+  let s = String(texte || "").replace(/[.!?]+$/, "").trim();
+  const regles = [
+    [/^L'objectif de Monsieur est de\s+/i, "Votre objectif est de "],
+    [/^Le but de Monsieur est de\s+/i, "Votre but est de "],
+    [/^Monsieur s'appelle\s+/i, "Vous vous appelez "],
+    [/^Monsieur est\s+/i, "Vous \u00eates "],
+    [/^Monsieur a\s+/i, "Vous avez "],
+    [/^Monsieur pr[ée]f[èe]re\s+/i, "Vous pr\u00e9f\u00e9rez "],
+    [/^Monsieur habite\s+/i, "Vous habitez "],
+    [/^Monsieur mesure\s+/i, "Vous mesurez "],
+    [/^Monsieur p[èe]se\s+/i, "Vous p\u00e8sez "],
+    [/^Monsieur travaille\s+/i, "Vous travaillez "],
+    [/^Monsieur \u00e9tudie\s+/i, "Vous \u00e9tudiez "],
+  ];
+  for (const [motif, remplacement] of regles) {
+    if (motif.test(s)) { s = s.replace(motif, remplacement); break; }
+  }
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function memoireSansConflit(rows) {
+  if (!rows || !rows.length) return [];
+  const vus = new Set();
+  return rows.filter((x) => {
+    const relation = relationMemoire(x.texte);
+    if (!relation) return true;
+    if (vus.has(relation)) return false;
+    vus.add(relation);
+    return true;
+  });
+}
+
+function memoireTexteContexte(rows) {
+  if (!rows || !rows.length) return "";
+  // Le plus recent d'abord : en cas de correction, le modele voit la bonne
+  // version avant l'ancienne et la consigne lui dit de la preferer.
+  const triees = memoireSansConflit(rows.slice().sort((a, b) => {
+    const da = Date.parse(a.maj || a.cree || "") || 0;
+    const db = Date.parse(b.maj || b.cree || "") || 0;
+    return db - da;
+  }));
+  const lignes = triees.map((x) => "- [" + categorieMemoire(x.categorie) + "] " + String(x.texte || "").slice(0, 220));
+  return "Memoire durable de Monsieur (ce qu'il t'a dit de stable ; utilise-la naturellement, sans la reciter) :\n" + lignes.join("\n");
+}
+
+function doitMemoriserAuto(texte) {
+  const t = String(texte || "").trim();
+  if (t.length < 12 || t.length > 900) return false;
+  if (/\?\s*$/.test(t)) return false;
+  if (/^(?:salut|bonjour|bonsoir|merci|ok|oui|non|c'est bien|super|parfait)\b/i.test(t)) return false;
+  // Une demande ou une question qui cite « je » n'est pas un fait sur Monsieur.
+  if (/^(?:dis|explique|raconte|donne|montre|rappelle|comment|pourquoi|quel|quelle|quels|quelles|est-ce|peux-tu|tu peux|que|qu'est-ce)\b/i.test(t)) return false;
+  if (/\b(?:je me demande|si je|est-ce que)\b/i.test(t)) return false;
+  const personnel = /\b(?:je|j'|mon|ma|mes|moi|m')\b/i.test(t);
+  const durable = /\b(?:je suis|j'ai|j'habite|je vis|je m'appelle|je prefere|je préfère|j'aime|je n'aime|je veux|je voudrais|mon objectif|mon but|je travaille|j'etudie|j'étudie|je fais|je joue|je pratique|je mesure|je pese|je pèse|je dors|je mange|je prends|je vais|j'utilise|je connais|mon prof|ma prof|ma mere|ma mère|mon pere|mon père|mon frere|mon frère|ma soeur|ma sœur|mon ami|mon amie|ma copine|mon copain|ma matiere|ma matière)\b/i;
+  return personnel && durable.test(t);
+}
+
+function extraitMemoireLocale(texte) {
+  const phrases = String(texte || "").split(/(?<=[.!?])\s+|\n+/).map((p) => p.trim()).filter(Boolean);
+  const fort = /\b(?:je m'appelle|j'habite|je vis (?:a|à|en)|je suis (?:en|a|à)|j'ai \d+ ans|je prefere|je préfère|j'aime|je n'aime|mon objectif|mon but|ma matiere preferee|ma matière préférée|mon prof|ma prof|ma mere|ma mère|mon pere|mon père|mon frere|mon frère|ma soeur|ma sœur|je pratique|je joue (?:au|a|à|aux)|je fais (?:du|de la|des)|je mesure|je pese|je pèse|j'etudie|j'étudie|je travaille)\b/i;
+  const sortie = [];
+  for (const phrase of phrases) {
+    if (sortie.length >= 2) break;
+    if (phrase.length < 12 || phrase.length > 260 || /\?\s*$/.test(phrase)) continue;
+    const debut = phrase.replace(/^(?:et|en fait|non|oui|moi|alors|du coup)[,\s]+/i, "").trim();
+    if (!/^(?:je|j'|mon|ma|mes|moi)\b/i.test(debut)) continue;
+    if (/^(?:dis|explique|raconte|donne|montre|rappelle|comment|pourquoi|quel|quelle|quels|quelles|est-ce|peux-tu|tu peux|que|qu'est-ce)\b/i.test(debut)) continue;
+    if (/^(?:je (?:pense|crois|me demande|sais pas)|si je)\b/i.test(debut)) continue;
+    if (!fort.test(debut)) continue;
+    const propre = debut;
+    sortie.push({ texte: propre, categorie: categorieMemoire(propre), importance: 3 });
+  }
+  return sortie;
+}
+
+// Extraction automatique : un appel court apres l'echange, sans bloquer la
+// reponse. Le modele ne garde que ce qui reste vrai et utile plus tard.
+async function memoireAuto(env, texte, reponse, attente) {
+  const t = String(texte || "").trim();
+  if (!env || !env.DB || !doitMemoriserAuto(t)) return [];
+  const locaux = extraitMemoireLocale(t);
+  for (const m of locaux) await memoireRetenir(env, m.texte, m.categorie, m.importance, "conversation").catch(() => null);
+  // Sans quota Gemini, les phrases locales deja reconnues restent utiles.
+  if (quotaActif()) return locaux.map((m) => m.texte);
+  try {
+    const corps = {
+      systemInstruction: {
+        parts: [{
+          text: "Tu extrais la memoire durable de JARVIS. Tu reponds uniquement en JSON valide, sans commentaire. "
+            + "Tu ne retiens que les faits stables explicitement dits par Monsieur sur lui, ses gouts, ses projets, ses proches, ses habitudes ou ses objectifs. "
+            + "Tu ignores les questions, les suppositions, les faits passagers, les demandes d'action ou de tache, les ordres donnes a JARVIS et tout ce que JARVIS dit lui-meme. "
+            + "Tu reformules a la troisieme personne, en une phrase courte et autonome, sans pronom ambigu. "
+            + "0 a 3 souvenirs maximum. S'il n'y a rien de durable, renvoie une liste vide.",
+        }],
+      },
+      contents: [{
+        role: "user",
+        parts: [{
+          text: "Echange a analyser :\nMonsieur : " + t.slice(0, 900) + "\nJarvis : " + String(reponse || "").slice(0, 700)
+            + "\n\nFormat exact : {\"memoires\":[{\"texte\":\"...\",\"categorie\":\"identite|preference|projet|personne|ecole|sport|sante|habitude|objectif|autre\",\"importance\":1}]}",
+        }],
+      }],
+      generationConfig: { temperature: 0.1, maxOutputTokens: 500, responseMimeType: "application/json" },
+    };
+    const parts = await appelGeminiModele(env, corps, "gemini-3.5-flash-lite", "memoire", attente);
+    const brut = parts.map((p) => p.text || "").join("").trim()
+      .replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
+    const data = JSON.parse(brut);
+    const liste = Array.isArray(data) ? data : (data.memoires || data.souvenirs || []);
+    const ajouts = [];
+    for (const m of (Array.isArray(liste) ? liste : []).slice(0, 3)) {
+      const valeur = String((m && (m.texte || m.fait)) || "").replace(/\s+/g, " ").trim();
+      if (valeur.length < 5 || valeur.length > 300 || /\?/.test(valeur)) continue;
+      const propre = valeur.replace(/^(?:-|\*)\s*/, "");
+      const cat = categorieMemoire((m && m.categorie) || propre);
+      const poids = Math.max(1, Math.min(5, Number(m && m.importance) || 3));
+      await memoireRetenir(env, propre, cat, poids, "auto").catch(() => null);
+      ajouts.push(propre);
+    }
+    return ajouts;
+  } catch (e) {
+    // Le modele peut etre sature : les phrases locales deja retenues suffisent.
+    return [];
+  }
+}
+
+function planifierMemoire(env, texte, reponse, canal, attente) {
+  if (!env || !env.DB || /^revisions/.test(String(canal || ""))) return;
+  const p = memoireAuto(env, texte, reponse, attente).catch(() => []);
+  if (typeof attente === "function") {
+    try { attente(p); } catch (e) { p.catch(() => {}); }
+  } else {
+    p.catch(() => {});
+  }
+}
+
+async function souvenirsOublier(env, cible) {
+  if (!env || !env.DB) return false;
+  try {
+    const r = await env.DB.prepare("SELECT texte FROM souvenirs WHERE id = 1").first();
+    if (!r || !r.texte) return false;
+    const cle = cleMemoire(cible);
+    if (!cle) return false;
+    const avant = String(r.texte);
+    const garde = avant.split("\n").filter((l) => !correspondMemoire(l, cible)).join("\n");
+    if (garde === avant) return false;
+    await souvenirsEcrire(env, garde);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+async function memoireDirecte(env, texte) {
+  const t = String(texte || "").trim();
+  if (!t) return null;
+
+  const ajout = t.match(/^(?:retiens|souviens[- ]toi|m[ée]morise|note bien|enregistre)\s+(?:que\s+|qu['’])?(.+)$/i);
+  if (ajout && ajout[1] && ajout[1].trim().length >= 4) {
+    const valeur = ajout[1].trim().replace(/^[«\"']|[»\"']$/g, "");
+    try {
+      const r = await memoireRetenir(env, valeur, categorieMemoire(valeur), 4, "explicite");
+      return "C'est retenu, Monsieur : « " + String(r.texte || valeur).slice(0, 220) + " ». Je le garde pour la suite.";
+    } catch (e) {
+      return "Je n'ai pas pu retenir ce point, Monsieur.";
+    }
+  }
+
+  if (/^(?:qu['’]est[- ]ce que tu sais (?:sur|de) moi|montre[- ]moi (?:ta|la) m[ée]moire|ce que tu sais de moi|qu['’]as[- ]tu retenu (?:sur|de) moi|ma m[ée]moire)\s*[?.!]*$/i.test(t)) {
+    const rows = await memoireDurableLire(env, 40);
+    const faits = await faitsLire(env, 20).catch(() => []);
+    if (!rows.length && !faits.length) return "Pour l'instant, je n'ai rien de durable sur vous, Monsieur. Dites-moi ce qui compte et je le garderai.";
+    const lignes = rows.slice(0, 7).map((x) => "• " + String(x.texte || "").slice(0, 180));
+    if (!lignes.length) lignes.push(...faits.slice(0, 5).map((x) => "• " + String(x).slice(0, 180)));
+    return "Voici ce que je garde de vous, Monsieur :\n" + lignes.join("\n")
+      + (rows.length > lignes.length ? "\n… et " + (rows.length - lignes.length) + " autre(s), visibles dans Outils > Mémoire." : "");
+  }
+
+  const rappel = t.match(/^tu te souviens (?:de |du |des |d['’]|que )(.+?)[?.!]*$/i);
+  if (rappel && rappel[1] && rappel[1].trim().length >= 3) {
+    const rows = await memoireDurableLire(env, 200);
+    const trouves = memoireSansConflit(rows
+      .filter((x) => correspondMemoire(x.texte, rappel[1]))
+      .sort((a, b) => (Date.parse(b.maj || b.cree || "") || 0) - (Date.parse(a.maj || a.cree || "") || 0)))
+      .slice(0, 3);
+    if (!trouves.length) return "Non, je n'ai rien de précis là-dessus, Monsieur. Si c'est important, dites-le-moi et je le retiendrai.";
+    const souvenirs = trouves.map((x) => String(x.texte || "").slice(0, 200).replace(/[.!?]+$/, ""));
+    return "Oui, je m'en souviens : " + souvenirs.join(" ; ") + ".";
+  }
+
+  const oublie = t.match(/^(?:oublie|supprime|efface)\s+(?:(?:de|dans) (?:ta|la) m[ée]moire\s+)?(?:que\s+)?(.+?)[.!]*$/i);
+  if (oublie && oublie[1] && oublie[1].trim().length >= 3) {
+    if (!cleMemoire(oublie[1])) return null;
+    let touches = 0;
+    const rows = await memoireDurableLire(env, 300);
+    for (const x of rows) {
+      if (!correspondMemoire(x.texte, oublie[1])) continue;
+      await env.DB.prepare("DELETE FROM memoire WHERE id = ?").bind(x.id).run();
+      touches++;
+    }
+    try {
+      const f = await env.DB.prepare("SELECT id, texte FROM faits").all();
+      for (const x of (f.results || [])) {
+        if (!correspondMemoire(x.texte, oublie[1])) continue;
+        await env.DB.prepare("DELETE FROM faits WHERE id = ?").bind(x.id).run();
+        touches++;
+      }
+    } catch (e) { /* table absente */ }
+    try {
+      await relationsTable(env);
+      const r = await env.DB.prepare("SELECT id, sujet, objet FROM relations").all();
+      for (const x of (r.results || [])) {
+        if (!correspondMemoire(String(x.sujet) + " " + String(x.objet), oublie[1])) continue;
+        await env.DB.prepare("DELETE FROM relations WHERE id = ?").bind(x.id).run();
+        touches++;
+      }
+    } catch (e) { /* table absente */ }
+    if (await souvenirsOublier(env, oublie[1])) touches++;
+    return touches
+      ? "C'est oublié, Monsieur. Je ne le ressortirai plus."
+      : "Je ne trouve rien de ce nom dans ma mémoire, Monsieur.";
+  }
+
+  // Une question directe sur un fait memorise se repond sans modele : c'est
+  // instantane, et cela evite qu'une hesitation du modele efface le souvenir.
+  const relation = relationQuestionMemoire(t);
+  if (relation) {
+    const rows = await memoireDurableLire(env, 300);
+    const trouves = memoireSansConflit(rows
+      .filter((x) => relationMemoire(x.texte) === relation || correspondMemoire(x.texte, t))
+      .sort((a, b) => (Date.parse(b.maj || b.cree || "") || 0) - (Date.parse(a.maj || a.cree || "") || 0)));
+    if (trouves.length) {
+      const phrase = phrasePourMonsieur(trouves[0].texte);
+      return /^Vous\b/.test(phrase) ? phrase + "." : phrase + ", Monsieur.";
+    }
+  }
+
+  return null;
 }
 
 const CANAL_NOM = { pc: "son ordinateur", telephone: "son telephone", telegram: "Telegram" };
@@ -2059,7 +2542,7 @@ async function repondreRapide(env, o, url) {
 }
 
 // Le contexte (memoire, agenda, Drive) ne doit jamais retarder la reponse :
-// au-dela de 12 s on repond sans lui plutot que de laisser Monsieur devant un vide.
+// au-dela de 8 s on repond sans lui plutot que de laisser Monsieur devant un vide.
 async function contexteBride(texte, env) {
   const debut = Date.now();
   try {
@@ -2079,7 +2562,16 @@ async function contexte(texte, env) {
   const bas = texte.toLowerCase();
   const bouts = [];
 
-  const faits = await faitsLire(env, 40);
+  const faitsBruts = await faitsLire(env, 40);
+  let mem = [];
+  try {
+    mem = await memoirePertinentes(env, texte, 14);
+    const texteMem = memoireTexteContexte(mem);
+    if (texteMem) bouts.push(texteMem);
+  } catch (e) { /* memoire durable facultative */ }
+  // Les anciens faits et la memoire durable se recoupent : on ne donne au
+  // modele qu'une seule version de chaque souvenir.
+  const faits = faitsBruts.filter((f) => !mem.some((m) => correspondMemoire(m.texte, f)));
   if (faits.length) bouts.push("Faits retenus sur Monsieur :\n- " + faits.join("\n- "));
 
   try {
@@ -2680,7 +3172,10 @@ async function executerOutil(nom, args, env, attente) {
   }
   if (nom === "retenir") {
     try {
-      await faitAjouter(env, (args || {}).fait || "");
+      const fait = (args || {}).fait || "";
+      await faitAjouter(env, fait);
+      // Le panneau Memoire doit voir ce que JARVIS retient en conversant.
+      await memoireRetenir(env, fait, categorieMemoire(fait), 4, "explicite").catch(() => null);
       return "fait enregistre.";
     } catch (e) {
       return "impossible d'enregistrer : " + String((e && e.message) || e);
@@ -3003,8 +3498,8 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
       contents,
       tools: OUTILS,
       generationConfig: o.riche
-        ? { temperature: 0.55, maxOutputTokens: 3400 }
-        : { temperature: 0.65, maxOutputTokens: 500 },
+        ? { temperature: 0.55, maxOutputTokens: 3400, thinkingConfig: { thinkingLevel: "low" } }
+        : { temperature: 0.65, maxOutputTokens: 900, thinkingConfig: { thinkingLevel: "low" } },
     };
     const parts = await appelGemini(env, corps, "chat", attente);
     const appels = parts.filter((p) => p.functionCall && p.functionCall.name);
@@ -3047,7 +3542,7 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
           },
           contents,
           tools: OUTILS,
-          generationConfig: { temperature: 1.0, maxOutputTokens: o.riche ? 3400 : 500 },
+          generationConfig: { temperature: 1.0, maxOutputTokens: o.riche ? 3400 : 900, thinkingConfig: { thinkingLevel: "low" } },
         };
         const parts2 = await appelGemini(env, corps2, "chat", attente);
         const rep2 = parts2.map((p) => p.text || "").join("").trim();
@@ -3298,8 +3793,8 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
       contents,
       tools: OUTILS,
       generationConfig: o.riche
-        ? { temperature: 0.55, maxOutputTokens: 3400 }
-        : { temperature: 0.65, maxOutputTokens: 500 },
+        ? { temperature: 0.55, maxOutputTokens: 3400, thinkingConfig: { thinkingLevel: "low" } }
+        : { temperature: 0.65, maxOutputTokens: 900, thinkingConfig: { thinkingLevel: "low" } },
     };
     const avant = complet.length;
     const besoinOutil = /(mail|gmail|courriel|agenda|calendrier|drive|fichier|t[âa]che|note|projet|espace|recherche|cherche|actualit|m[ée]t[ée]o|ouvre|lance|v[ée]rifie|ajoute|supprime|envoie|programme|rappelle|[ée]cole|devoir)/i.test(texte);
@@ -4173,7 +4668,16 @@ export default {
     if (url.pathname === "/memoire") {
       try {
         if (!env.DB) return json({ erreur: "pas de base" }, 500);
+        await memoireTable(env);
         if (request.method === "DELETE") {
+          const idMemoire = Number(url.searchParams.get("memoire"));
+          if (idMemoire) {
+            const ligne = await env.DB.prepare("SELECT texte FROM memoire WHERE id = ?").bind(idMemoire).first();
+            await env.DB.prepare("DELETE FROM memoire WHERE id = ?").bind(idMemoire).run();
+            // Le resume ne doit pas continuer a servir un fait efface.
+            if (ligne && ligne.texte) await souvenirsOublier(env, ligne.texte).catch(() => false);
+            return json({ ok: true });
+          }
           const idRel = Number(url.searchParams.get("relation"));
           if (idRel) {
             await relationsTable(env);
@@ -4183,7 +4687,9 @@ export default {
           const idM = Number(url.searchParams.get("id"));
           if (!idM) return json({ erreur: "id manquant" }, 400);
           await faitsLire(env, 1);
+          const ligneF = await env.DB.prepare("SELECT texte FROM faits WHERE id = ?").bind(idM).first();
           await env.DB.prepare("DELETE FROM faits WHERE id = ?").bind(idM).run();
+          if (ligneF && ligneF.texte) await souvenirsOublier(env, ligneF.texte).catch(() => false);
           return json({ ok: true });
         }
         if (request.method === "POST") {
@@ -4195,15 +4701,41 @@ export default {
             await faitAjouter(env, o.texte);
             return json({ ok: true });
           }
+          if (o.type === "memoire" || o.type === "souvenir" || !o.type) {
+            return json(await memoireRetenir(env, o.texte || o.fait, o.categorie, o.importance, "manuel"));
+          }
           return json({ erreur: "type inconnu" }, 400);
         }
+        const mem = await memoireDurableLire(env, 200);
+        // Les premieres versions gardaient la premiere personne. On remet les
+        // anciennes lignes au propre une fois pour toutes, sans doublon de cle.
+        for (const x of mem) {
+          const propre = memoireTroisieme(x.texte);
+          if (!propre || propre === x.texte) continue;
+          const nouvelleCle = cleMemoire(propre);
+          try {
+            // On garde la date d'origine : c'est elle qui tranche les conflits.
+            await env.DB.prepare("UPDATE memoire SET texte = ?, cle = ? WHERE id = ?")
+              .bind(propre, nouvelleCle, x.id).run();
+            x.texte = propre;
+            x.cle = nouvelleCle;
+          } catch (e) { /* une autre ligne porte deja cette cle */ }
+        }
         const f = await env.DB.prepare("SELECT id, texte, cree FROM faits ORDER BY id DESC LIMIT 200").all().catch(() => ({ results: [] }));
+        // Un fait deja present dans la memoire durable n'a pas besoin d'etre
+        // affiche une seconde fois dans le panneau.
+        const faitsAffiches = (f.results || []).filter((x) => !mem.some((m) => correspondMemoire(m.texte, x.texte)));
         const souv = await env.DB.prepare("SELECT texte, maj FROM souvenirs WHERE id = 1").first().catch(() => null);
         const rel = await relationsLire(env, 200).catch(() => []);
         return json({
-          faits: f.results || [],
+          memoire: mem,
+          faits: faitsAffiches,
           relations: rel,
-          souvenirs: { longueur: (souv && souv.texte ? String(souv.texte).length : 0), maj: (souv && souv.maj) || "" },
+          souvenirs: {
+            longueur: (souv && souv.texte ? String(souv.texte).length : 0),
+            maj: (souv && souv.maj) || "",
+            extrait: (souv && souv.texte ? String(souv.texte).slice(-1600) : ""),
+          },
         });
       } catch (e) {
         return json({ erreur: String((e && e.message) || e) }, 502);
@@ -4212,18 +4744,35 @@ export default {
 
     if (url.pathname === "/resume" && request.method === "POST") {
       try {
-        const cleR = request.headers.get("X-Token") || url.searchParams.get("k") || "";
-        const attenduR = env.APP_TOKEN;
-        if (attenduR && cleR !== attenduR) return json({ erreur: "cle invalide" }, 401);
+        // Resume = memoire longue : jamais accessible sans session ni cle machine.
+        if (!(await jetonMachineValide(request, url, env)) && !(await sessionValide(request, env))) {
+          return json({ erreur: "cle invalide" }, 401);
+        }
         const o = await request.json().catch(() => ({}));
         const messages = Array.isArray(o.messages) ? o.messages.slice(-40) : [];
         const dialogue = messages.map((m) => (m.qui === "moi" ? "Monsieur : " : "Jarvis : ") + String(m.texte || "").slice(0, 900)).join("\n");
         if (dialogue.length < 200) return json({ ok: false, erreur: "conversation trop courte" });
+        let ancien = (await souvenirsLire(env))
+          .replace(/^(?:Memoire de l'ordinateur|Resume de vos echanges passes)[^\n]*\n/, "")
+          .slice(-6000);
+        // Les anciennes versions empilaient des blocs dates et des fragments
+        // tronques. Les reprendre polluait le nouveau resume : on repart des
+        // echanges fournis, qui sont la source fiable.
+        const ancienAbime = /—\s*\d{1,2}\/\d{1,2}\/\d{4}\s*—/.test(ancien)
+          || /Filter & Select|Gervice|Select the top/i.test(ancien);
+        if (ancienAbime) ancien = "";
+        const consigneResume = "Tu tiens la memoire longue de JARVIS. "
+          + "Garde uniquement ce qui reste vrai et utile plus tard : identite, gouts, contexte (classe, matieres, projets),"
+          + " personnes importantes, decisions prises, habitudes, difficultes et objectifs. Ignore l'ephemere, les taches, les rendez-vous et tout detail valable un seul jour. "
+          + "Ne recopie pas les memes faits deux fois. Ne deduis rien que Monsieur n'a pas dit.\n\n";
         const corps = {
-          contents: [{ role: "user", parts: [{ text: "Voici une conversation entre Monsieur et toi.\n\n" + dialogue
-            + "\n\nGarde uniquement ce qui reste vrai et utile plus tard : goûts, contexte (classe, matières, projets), décisions prises,"
-            + " habitudes, difficultés. Ignore l'éphémère. Réponds en 3 à 6 puces courtes, en français, sans préambule." }] }],
-          generationConfig: { temperature: 0.2, maxOutputTokens: 400 },
+          contents: [{ role: "user", parts: [{ text: consigneResume
+            + (ancien ? "Ancien resume a conserver et mettre a jour :\n" + ancien + "\n\n" : "")
+            + "Nouveaux echanges :\n" + dialogue
+            + "\n\nEcris un resume unique et a jour, en 4 a 8 puces courtes, en francais, sans preambule. "
+            + "N'ajoute aucun en-tete de date et ne repete pas une information. "
+            + "Si une nouvelle information corrige l'ancienne, garde seulement la nouvelle version." }] }],
+          generationConfig: { temperature: 0.2, maxOutputTokens: 1500, thinkingConfig: { thinkingLevel: "low" } },
         };
         // Le resume est la memoire longue : le confier au modele le plus faible
         // effacait des details. On prend le modele principal, avec repli.
@@ -4233,12 +4782,10 @@ export default {
         } catch (e) {
           parts = await appelGeminiModele(env, corps, "gemini-3.5-flash-lite", "resume", null);
         }
-        const resume = parts.map((p) => p.text || "").join("").trim();
+        const resume = parts.map((p) => p.text || "").join("\n").trim()
+          .split("\n").filter((l) => !/^\s*—/.test(l)).join("\n").trim();
         if (!resume) return json({ ok: false, erreur: "resume vide" });
-        const ancien = (await souvenirsLire(env)).replace(/^Memoire de l'ordinateur[^\n]*\n/, "");
-        const jour = new Date().toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" });
-        const nouveau = (ancien ? ancien + "\n" : "") + "— " + jour + " —\n" + resume;
-        await souvenirsEcrire(env, nouveau.slice(-18000));
+        await souvenirsEcrire(env, resume.slice(-9000));
         return json({ ok: true, resume });
       } catch (e) {
         return json({ ok: false, erreur: String((e && e.message) || e) }, 502);
@@ -4506,6 +5053,7 @@ export default {
         await memoireEcrire(env, "assistant", reponse);
         await filEcrire(env, "telegram", "user", texte);
         await filEcrire(env, "telegram", "assistant", reponse);
+        planifierMemoire(env, texte, reponse, "telegram", attente);
         await envoyer(reponse);
         return json({ ok: true, reponse });
       } catch (e) {
@@ -4773,16 +5321,20 @@ export default {
 
     if (url.pathname === "/last") {
       if (!env.DB) return json({ erreur: "pas de base" }, 500);
-      const combien = Math.min(Number(url.searchParams.get("n")) || 8, 60);
       const canal = url.searchParams.get("canal") || "";
+      const combien = Math.min(Number(url.searchParams.get("n")) || (canal ? 8 : 40), 60);
       if (canal) {
         const messages = await filLire(env, combien, canal);
         return json({ messages });
       }
-      const r = await env.DB.prepare(
-        "SELECT role, texte, cree FROM histo ORDER BY id DESC LIMIT ?",
-      ).bind(combien).all();
-      return json({ messages: (r.results || []).reverse() });
+      // Le fil vivant est la source de verite depuis la v134 ; histo ne
+      // servait plus qu'aux anciennes conversations. On relit donc fil pour
+      // retrouver la conversation apres un rechargement, sans les revisions.
+      const fil = await filLire(env, 120);
+      const messages = fil
+        .filter((m) => !/^revisions/.test(String(m.canal || "")))
+        .slice(-combien);
+      return json({ messages });
     }
 
     if (url.pathname === "/tts") {
@@ -4935,6 +5487,18 @@ export default {
           } catch (e) { /* si l'action echoue, le modele repond normalement */ }
         }
 
+        // Memoire explicite : « retiens que... », « oublie... », « qu'est-ce
+        // que tu sais de moi ? ». Reponse locale, sans consommer de quota.
+        if (!image && !revisions) {
+          const mem = await memoireDirecte(env, texte);
+          if (mem) {
+            return await repondreRapide(env, {
+              texte, rep: mem, canal,
+              outils: [{ outil: "memoire", args: { action: "locale" } }],
+            }, url);
+          }
+        }
+
         // Salutations, politesse, heure, date : reponses locales, jamais
         // dependantes de Gemini. Meme quota epuise, JARVIS repond.
         if (!image && !revisions) {
@@ -5011,6 +5575,7 @@ export default {
                   taches.push(memoireEcrire(env, "user", texte), memoireEcrire(env, "assistant", reponse));
                 }
                 await Promise.all(taches.map((p) => p.catch(() => {})));
+                if (!revisions) planifierMemoire(env, texte, reponse, canal, attente);
               } catch (e) {
                 etatChat.erreur = String((e && e.message) || e).slice(0, 160);
                 // Un quota atteint n'est pas une panne : JARVIS le dit de sa
@@ -5055,6 +5620,7 @@ export default {
           filEcrire(env, canal, "user", texte),
           filEcrire(env, canal, "assistant", reponse),
         ]);
+        if (!revisions) planifierMemoire(env, texte, reponse, canal, attente);
 
         if (url.searchParams.get("fmt") === "text") {
           return json({ question: texte, reponse, outils: trace, fil: filQ + filR, pourquoi: await pourquoiReponse(env) });

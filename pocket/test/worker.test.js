@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 
-import { ressemblance, mecontentement, modelePrincipal, clesGemini, detailsQuota, finJourParis, consigneMode } from "../worker.js";
+import { ressemblance, mecontentement, modelePrincipal, clesGemini, detailsQuota, finJourParis, consigneMode, cleMemoire, categorieMemoire, doitMemoriserAuto, extraitMemoireLocale, memoireDirecte, correspondMemoire, memoireTroisieme, memoireSansConflit, relationMemoire, relationQuestionMemoire } from "../worker.js";
 import { CATALOGUE as catalogue } from "../catalogue.js";
 import { normaliserHeure } from "../espace_serveur.js";
 
@@ -56,6 +56,73 @@ test("les modes conversation et questions imposent des formats distincts", () =>
   assert.match(questions, /etapes numerotees|étapes numérotées/);
 
   assert.equal(consigneMode({ revisions: true }), "");
+});
+
+test("cleMemoire : deux formulations du meme fait donnent la meme cle", () => {
+  assert.equal(cleMemoire("Je préfère réviser le matin"), cleMemoire("je prefere reviser le matin"));
+  assert.notEqual(cleMemoire("j'aime le ski"), cleMemoire("je n'aime pas le ski"));
+});
+
+test("categorieMemoire : les categories utiles sont reconnues", () => {
+  assert.equal(categorieMemoire("préférence"), "preference");
+  assert.equal(categorieMemoire("mon prof de maths"), "personne");
+  assert.equal(categorieMemoire("objectif de progression"), "projet");
+  assert.equal(categorieMemoire("inconnu"), "autre");
+});
+
+test("doitMemoriserAuto : un fait personnel durable passe, une question non", () => {
+  assert.equal(doitMemoriserAuto("Je m'appelle Antoine et j'habite à Rennes."), true);
+  assert.equal(doitMemoriserAuto("Qu'est-ce que j'aime déjà ?"), false);
+  assert.equal(doitMemoriserAuto("Bonjour"), false);
+  assert.equal(doitMemoriserAuto("Dis-moi ce que je prefere le soir."), false);
+});
+
+test("extraitMemoireLocale : garde les phrases personnelles, pas les questions", () => {
+  const m = extraitMemoireLocale("Je m'appelle Antoine. J'habite à Rennes. Tu peux me dire l'heure ?");
+  assert.equal(m.length, 2);
+  assert.match(m[0].texte, /Antoine/);
+  assert.match(m[1].texte, /Rennes/);
+  assert.equal(extraitMemoireLocale("Dis-moi ce que je prefere le soir.").length, 0);
+  assert.equal(extraitMemoireLocale("En fait, je prefere le soir.").length, 1);
+});
+
+test("memoireTroisieme : une confidence devient une ligne de memoire lisible", () => {
+  assert.equal(memoireTroisieme("Je préfère réviser le matin."), "Monsieur préfère réviser le matin");
+  assert.equal(memoireTroisieme("mon objectif est de courir le 5 km"), "L'objectif de Monsieur est de courir le 5 km");
+  assert.equal(memoireTroisieme("Monsieur prefere le soir"), "Monsieur prefere le soir");
+  assert.equal(memoireTroisieme("Non, en fait je suis en Terminale."), "Monsieur est en Terminale");
+});
+
+test("memoireSansConflit : la classe la plus recente remplace l'ancienne", () => {
+  assert.equal(relationMemoire("Monsieur est en Terminale."), "classe");
+  assert.equal(relationMemoire("Monsieur prefere reviser le soir."), "moment:reviser");
+  const rows = [
+    { texte: "Monsieur est en Terminale", maj: "2026-12-12T18:00:00.000Z" },
+    { texte: "Monsieur est en Premiere", maj: "2026-12-01T18:00:00.000Z" },
+  ];
+  assert.deepEqual(memoireSansConflit(rows).map((x) => x.texte), ["Monsieur est en Terminale"]);
+});
+
+test("relationQuestionMemoire : une question directe, pas une phrase qui parle du sujet", () => {
+  assert.equal(relationQuestionMemoire("En quelle classe suis-je ?"), "classe");
+  assert.equal(relationQuestionMemoire("Quel est mon objectif sportif ?"), "objectif");
+  assert.equal(relationQuestionMemoire("Mon objectif sportif est-il realiste ?"), "");
+});
+
+test("correspondMemoire : une question reformulee retrouve le souvenir", () => {
+  assert.equal(correspondMemoire("Monsieur prefere les reponses courtes et directes.", "mes preferences de reponse"), true);
+  assert.equal(correspondMemoire("Monsieur habite a Rennes.", "mes preferences de reponse"), false);
+  assert.equal(correspondMemoire("Monsieur est en Terminale.", "ma classe"), true);
+  assert.equal(correspondMemoire("Monsieur a 17 ans.", "mon age"), true);
+});
+
+test("memoireDirecte : une phrase ordinaire ne declenche aucune commande memoire", async () => {
+  assert.equal(await memoireDirecte({}, "Je préfère les réponses courtes et directes."), null);
+  assert.equal(await memoireDirecte({}, "Quelle heure est-il ?"), null);
+});
+
+test("memoireDirecte : un oubli sans base repond proprement au lieu de planter", async () => {
+  assert.match(await memoireDirecte({}, "Oublie le ski."), /rien/i);
 });
 
 test("normaliserHeure : 13h et 13h30 deviennent des heures lisibles", () => {

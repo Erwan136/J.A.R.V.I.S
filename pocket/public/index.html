@@ -327,13 +327,20 @@
   .prop-suivi a { color: var(--cy); text-decoration: underline; }
   .pref-ligne { display: flex; flex-direction: column; gap: 6px; }
   .pref-ligne > span { font-size: 9.5px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
-  .pref-ligne select, .pref-ligne textarea {
+  .pref-ligne select, .pref-ligne textarea, .pref-ligne input {
     width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 8px;
     border: 1px solid rgba(95, 230, 255, 0.22); background: #0a121d; color: var(--txt);
     font: inherit; font-size: 13px;
   }
-  .pref-ligne select:focus, .pref-ligne textarea:focus { outline: none; border-color: var(--cy); box-shadow: 0 0 0 2px rgba(95, 230, 255, 0.12); }
+  .pref-ligne select:focus, .pref-ligne textarea:focus, .pref-ligne input:focus { outline: none; border-color: var(--cy); box-shadow: 0 0 0 2px rgba(95, 230, 255, 0.12); }
   .pref-ligne textarea { min-height: 92px; resize: vertical; line-height: 1.5; }
+  .memoire-liste { display: flex; flex-direction: column; gap: 6px; }
+  .memoire-item { display: flex; align-items: flex-start; gap: 8px; padding: 7px 9px; border: 1px solid rgba(95, 230, 255, 0.16); border-radius: 7px; background: rgba(95, 230, 255, 0.035); }
+  .memoire-item .memoire-corps { flex: 1 1 auto; min-width: 0; }
+  .memoire-item .memoire-corps span { display: block; font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; }
+  .memoire-item .memoire-corps small { display: block; margin-top: 3px; font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+  .memoire-item button { flex: 0 0 auto; width: 24px; height: 24px; border-radius: 6px; border: 1px solid rgba(255, 100, 100, 0.25); background: transparent; color: #ff9d9d; font: inherit; font-size: 12px; cursor: pointer; }
+  .memoire-vide { color: var(--muted); font-size: 10.5px; line-height: 1.5; }
   .pref-section { font-size: 9.5px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--gold); margin-top: 4px; }
   .pref-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
   .pref-actions button { height: 38px; padding: 0 16px; border-radius: 8px; border: 1px solid rgba(95, 230, 255, 0.28); background: rgba(95, 230, 255, 0.08); color: var(--txt); font: inherit; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; }
@@ -678,7 +685,7 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v135 &middot; interface mobile</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v137 &middot; interface mobile</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="veille-bouton" type="button" title="écoute de « hey jarvis » coupée">👂</button>
     <button class="hud-bouton" id="matiere-bouton" type="button" title="choisir la matière" hidden>Cours</button>
@@ -910,6 +917,7 @@
     </div>
     <div class="panneau-liste" style="padding:14px 16px; display:flex; flex-direction:column; gap:10px;">
       <button class="outil" id="outil-prefs" type="button"><b>🗣 Préférences de réponse</b><span>ton, longueur, émojis, consignes libres</span></button>
+      <button class="outil" id="outil-memoire" type="button"><b>🧠 Mémoire de JARVIS</b><span>ce qu'il sait de toi, à corriger ou effacer</span></button>
       <button class="outil" id="outil-questionnaire" type="button"><b>📋 Questionnaire</b><span>régler JARVIS et la mise en page de ton espace</span></button>
       <button class="outil" id="sante-btn" type="button"><b>♥ État du système</b><span>clés, dernière dictée, mémoire et faits retenus</span></button>
       <button class="outil" id="brancher-site" type="button"><b>🌐 Brancher un site</b><span>ajouter une page à surveiller</span></button>
@@ -1053,6 +1061,51 @@
         <button class="principal" id="pref-enregistrer" type="button">Enregistrer</button>
         <span class="pref-etat" id="pref-etat"></span>
       </div>
+    </div>
+  </div>
+</div>
+
+<div class="voile" id="memoire-panneau" hidden>
+  <div class="panneau">
+    <div class="panneau-tete">
+      <b>Mémoire de JARVIS</b>
+      <button id="fermer-memoire" type="button" title="fermer">✕</button>
+    </div>
+    <div class="panneau-liste">
+      <p style="margin:0;color:var(--muted);font-size:11px;line-height:1.6;">JARVIS garde ici ce qu'il a compris de durable : goûts, projets, personnes, habitudes. Tu peux ajouter un souvenir ou supprimer une ligne. Il ne redemandera plus ces informations.</p>
+      <div class="pref-section">Ce qu'il a retenu</div>
+      <div class="memoire-liste" id="memoire-auto-liste"><span class="memoire-vide">chargement…</span></div>
+      <div class="pref-section">Faits que tu lui as donnés</div>
+      <div class="memoire-liste" id="memoire-faits-liste"></div>
+      <div class="pref-section">Liens entre les choses</div>
+      <div class="memoire-liste" id="memoire-relations-liste"></div>
+      <div class="pref-section">Résumé de vos échanges</div>
+      <div class="pref-actions">
+        <button id="memoire-resume-refaire" type="button">Réécrire le résumé</button>
+        <span class="pref-etat" id="memoire-resume-fait"></span>
+      </div>
+      <p id="memoire-resume-etat" class="memoire-vide" style="margin:0;">—</p>
+      <form id="memoire-formulaire" style="display:flex;flex-direction:column;gap:9px;border-top:1px solid rgba(255,179,71,.16);padding-top:12px;">
+        <label class="pref-ligne"><span>Ajouter un souvenir</span>
+          <input id="memoire-texte" type="text" maxlength="300" autocomplete="off" placeholder="Ex. : je préfère réviser le matin" />
+        </label>
+        <label class="pref-ligne"><span>Catégorie</span>
+          <select id="memoire-categorie">
+            <option value="preference">Préférence</option>
+            <option value="identite">Identité</option>
+            <option value="projet">Projet / objectif</option>
+            <option value="personne">Personne</option>
+            <option value="ecole">École</option>
+            <option value="sport">Sport</option>
+            <option value="habitude">Habitude</option>
+            <option value="autre">Autre</option>
+          </select>
+        </label>
+        <div class="pref-actions">
+          <button class="principal" type="submit">Retenir</button>
+          <span class="pref-etat" id="memoire-etat"></span>
+        </div>
+      </form>
     </div>
   </div>
 </div>
@@ -1962,13 +2015,22 @@ async function enregistrer(texte, question, bouton) {
 /* ---------- historique ---------- */
 async function historique() {
   try {
-    const r = await fetch("last", { cache: "no-store" });
+    const r = await fetch("last?n=40", { cache: "no-store" });
     if (!r.ok) return;
     const d = await r.json();
+    // Le serveur est la source de verite : on remplace le fil local au lieu
+    // d'empiler, sinon un deuxieme chargement duplique toute la conversation.
+    filChat.length = 0;
     (d.messages || []).forEach((m) => {
       filChat.push({ qui: m.role === "user" ? "moi" : "lui", texte: m.texte, iso: m.cree });
     });
-    rendre();
+    if (mode !== "revisions") {
+      messages = filChat;
+      // Le resume existant est deja en place : on attend 12 nouveaux
+      // echanges avant de le reecrire, pas un simple rechargement de page.
+      resumeJusqua = filChat.length;
+      rendre();
+    }
   } catch (e) { /* facultatif */ }
 }
 
@@ -2249,6 +2311,8 @@ function voixContinue() {
 let resumeJusqua = 0;
 
 async function resumerSiBesoin() {
+  // Une question de cours ne doit pas entrer dans la memoire personnelle.
+  if (mode === "revisions") return;
   if (messages.length < 20 || messages.length - resumeJusqua < 12) return;
   resumeJusqua = messages.length;
   try {
@@ -3067,6 +3131,159 @@ async function appliquerQuestionnaire() {
   } finally {
     if (bouton) bouton.disabled = false;
   }
+}
+
+/* ---------- memoire durable ---------- */
+const voileMemoire = document.getElementById("memoire-panneau");
+const outilMemoire = document.getElementById("outil-memoire");
+
+function ligneMemoire(conteneur, texte, meta, urlSuppression, description) {
+  const item = document.createElement("div");
+  item.className = "memoire-item";
+  const corps = document.createElement("div");
+  corps.className = "memoire-corps";
+  const valeur = document.createElement("span");
+  valeur.textContent = String(texte || "").slice(0, 500);
+  const petit = document.createElement("small");
+  petit.textContent = meta || "";
+  corps.appendChild(valeur);
+  if (meta) corps.appendChild(petit);
+  const bouton = document.createElement("button");
+  bouton.type = "button";
+  bouton.title = "effacer ce souvenir";
+  bouton.textContent = "✕";
+  bouton.addEventListener("click", async () => {
+    if (!confirm("Effacer « " + String(texte || "").slice(0, 80) + " » de la mémoire de JARVIS ?")) return;
+    bouton.disabled = true;
+    try {
+      const r = await fetch(urlSuppression, { method: "DELETE" });
+      if (!r.ok) throw new Error("suppression impossible");
+      await chargerMemoire();
+      toast(description || "souvenir effacé");
+    } catch (e) {
+      bouton.disabled = false;
+      toast(String((e && e.message) || e));
+    }
+  });
+  item.appendChild(corps);
+  item.appendChild(bouton);
+  conteneur.appendChild(item);
+}
+
+function listeMemoireVide(conteneur, texte) {
+  const p = document.createElement("p");
+  p.className = "memoire-vide";
+  p.style.margin = "0";
+  p.textContent = texte;
+  conteneur.appendChild(p);
+}
+
+async function chargerMemoire() {
+  const auto = document.getElementById("memoire-auto-liste");
+  const faits = document.getElementById("memoire-faits-liste");
+  const rels = document.getElementById("memoire-relations-liste");
+  const resume = document.getElementById("memoire-resume-etat");
+  if (!auto || !faits || !rels) return;
+  [auto, faits, rels].forEach((el) => { el.innerHTML = ""; });
+  try {
+    const r = await fetch("/memoire", { cache: "no-store" });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.erreur || "mémoire indisponible");
+    (d.memoire || []).forEach((m) => {
+      const cat = String(m.categorie || "autre");
+      const source = (m.source === "auto" || m.source === "conversation") ? "retenu en conversation"
+        : m.source === "explicite" ? "demandé par toi" : "ajouté à la main";
+      ligneMemoire(auto, m.texte, cat + " · " + source, "/memoire?memoire=" + encodeURIComponent(m.id), "souvenir effacé");
+    });
+    if (!(d.memoire || []).length) listeMemoireVide(auto, "Rien d'automatique pour l'instant. Parle normalement : JARVIS retiendra ce qui est durable.");
+    (d.faits || []).forEach((f) => {
+      ligneMemoire(faits, f.texte, "fait explicite", "/memoire?id=" + encodeURIComponent(f.id), "fait effacé");
+    });
+    if (!(d.faits || []).length) listeMemoireVide(faits, "Aucun fait ajouté à la main.");
+    (d.relations || []).forEach((x) => {
+      ligneMemoire(rels, x.sujet + " " + x.lien + " " + x.objet,
+        "lien · confiance " + (x.confiance || 1), "/memoire?relation=" + encodeURIComponent(x.id), "lien effacé");
+    });
+    if (!(d.relations || []).length) listeMemoireVide(rels, "Aucun lien entre deux choses pour l'instant.");
+    if (resume) {
+      const s = d.souvenirs || {};
+      resume.textContent = s.longueur
+        ? "Résumé de " + s.longueur + " caractères, mis à jour " + quand(s.maj) + ".\n" + String(s.extrait || "").slice(-900)
+        : "Pas encore de résumé : il se construit après quelques échanges.";
+      resume.style.whiteSpace = "pre-wrap";
+    }
+  } catch (e) {
+    listeMemoireVide(auto, "Mémoire indisponible : " + String((e && e.message) || e));
+  }
+}
+
+function ouvrirMemoire() {
+  if (!voileMemoire) return;
+  voileMemoire.hidden = false;
+  chargerMemoire();
+}
+
+if (outilMemoire) outilMemoire.addEventListener("click", () => { voileOutils.hidden = true; ouvrirMemoire(); });
+if (voileMemoire) {
+  const fermer = document.getElementById("fermer-memoire");
+  if (fermer) fermer.addEventListener("click", () => { voileMemoire.hidden = true; });
+  voileMemoire.addEventListener("click", (e) => { if (e.target === voileMemoire) voileMemoire.hidden = true; });
+}
+const formulaireMemoire = document.getElementById("memoire-formulaire");
+if (formulaireMemoire) {
+  formulaireMemoire.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const champ = document.getElementById("memoire-texte");
+    const categorie = document.getElementById("memoire-categorie");
+    const etat = document.getElementById("memoire-etat");
+    const texte = String((champ && champ.value) || "").trim();
+    if (texte.length < 4) { if (etat) etat.textContent = "écris un souvenir un peu plus précis"; return; }
+    if (etat) etat.textContent = "enregistrement…";
+    try {
+      const r = await fetch("/memoire", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "memoire", texte, categorie: categorie ? categorie.value : "autre", importance: 4 }),
+      });
+      if (!r.ok) throw new Error("enregistrement impossible");
+      if (champ) champ.value = "";
+      await chargerMemoire();
+      if (etat) etat.textContent = "retenu ✓";
+      toast("souvenir ajouté à la mémoire");
+    } catch (err) {
+      if (etat) etat.textContent = String((err && err.message) || err);
+    }
+  });
+}
+
+const boutonResume = document.getElementById("memoire-resume-refaire");
+if (boutonResume) {
+  boutonResume.addEventListener("click", async () => {
+    const etat = document.getElementById("memoire-resume-fait");
+    const source = filChat.filter((m) => String(m.texte || "").trim()).slice(-40);
+    if (source.length < 4) {
+      if (etat) etat.textContent = "pas assez d'échanges récents pour reconstruire";
+      return;
+    }
+    boutonResume.disabled = true;
+    if (etat) etat.textContent = "reconstruction…";
+    try {
+      const r = await fetch("/resume", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Token": jeton },
+        body: JSON.stringify({ messages: source.map((m) => ({ qui: m.qui, texte: m.texte })) }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(d.erreur || "résumé impossible");
+      await chargerMemoire();
+      if (etat) etat.textContent = "résumé reconstruit ✓";
+      toast("résumé de la mémoire réécrit");
+    } catch (e) {
+      if (etat) etat.textContent = String((e && e.message) || e);
+    } finally {
+      boutonResume.disabled = false;
+    }
+  });
 }
 
 const boutonPrefs = document.getElementById("prefs-reponse-bouton");
@@ -5649,7 +5866,7 @@ verifierAcces();
   } catch (e) { /* navigation privee */ }
 })();
 </script>
-<script src="espace.js?v=135"></script>
+<script src="espace.js?v=136"></script>
 <script>
 async function viderHistorique() {
   if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;
