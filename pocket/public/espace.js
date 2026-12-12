@@ -24,6 +24,7 @@
     { id: "tuiles", nom: "Tuiles de synthèse", col: "plein" },
     { id: "priorite", nom: "Priorité du jour", col: "gauche" },
     { id: "jour", nom: "Tâches du jour", col: "gauche" },
+    { id: "demain", nom: "Tâches de demain", col: "gauche" },
     { id: "retard", nom: "En retard", col: "gauche" },
     { id: "projets", nom: "Projets en cours", col: "gauche" },
     { id: "agenda", nom: "Agenda", col: "droite" },
@@ -300,7 +301,9 @@
     if (rech) rech.value = "";
     document.body.classList.add("espace-ouvert");
     rendre();
-    if (!S.charge) charger();
+    // Toujours relire les taches : JARVIS peut en avoir ajoute une pendant
+    // que l'espace etait ferme, ou juste avant que Monsieur le rouvre.
+    charger(true);
     fetch("/health", { cache: "no-store", signal: delai(15000) }).then((r) => r.json()).then((d) => { S.ecole = d.ecoleSync || null; if (S.ouvert) rendre(); }).catch(() => {});
     if (S.agendaCle !== isoJour(S.semaine)) chargerAgenda(true);
     demarrerRappels();
@@ -593,6 +596,8 @@
       + '<div class="esp-liste">' + (duJour.length ? duJour.map((t) => tacheHtml(t, { montrerJour: false })).join("") : vide("Rien pour aujourd'hui", "Écris une tâche ci-dessus, ou dis à JARVIS « ajoute une tâche… ».")) + "</div>"
       + '<input type="file" id="esp-doc-input" accept="image/*" capture="environment" hidden />'
       + "</section>";
+    const demainListe = taches().filter((t) => t.jour === demain());
+    const blocDemain = demainListe.length ? '<section class="esp-carte"><div class="esp-carte-tete"><h2>Demain</h2><span class="esp-sous-total">' + demainListe.length + "</span></div><div class=\"esp-liste\">" + demainListe.map((t) => tacheHtml(t, { montrerJour: false })).join("") + "</div></section>" : "";
     const blocRetard = enRetard.length ? '<section class="esp-carte"><div class="esp-carte-tete"><h2>En retard</h2><span class="esp-sous-total">' + enRetard.length + "</span></div><div class=\"esp-liste\">" + enRetard.map((t) => tacheHtml(t, { montrerJour: true })).join("") + "</div></section>" : "";
     const blocProjets = '<section class="esp-carte">'
       + '<div class="esp-carte-tete"><h2>Projets en cours</h2><button class="esp-mini-icone" data-action="nouveau-projet" type="button" title="nouveau projet">＋</button></div>'
@@ -603,7 +608,7 @@
       + (evs.length ? '<div class="esp-agenda-liste">' + evs.map((ev) => agendaLigne(ev)).join("") + "</div>" : vide("Agenda libre", "Aucun événement aujourd'hui sur les deux agendas."))
       + '<div class="esp-modale-pied"><button class="esp-bouton" type="button" data-action="ouvrir-calendrier">Voir la semaine</button><button class="esp-bouton" type="button" data-action="cal-event">＋ Événement</button></div>'
       + "</section>";
-    const blocAvenir = '<section class="esp-carte"><div class="esp-carte-tete"><h2>À venir (7 jours)</h2></div>'
+    const blocAvenir = '<section class="esp-carte"><div class="esp-carte-tete"><h2>Demain et à venir</h2><span class="esp-sous-total">7 jours</span></div>'
       + (aVenir7().length ? '<div class="esp-liste">' + aVenir7().map((t) => tacheHtml(t, { montrerJour: true })).join("") + "</div>" : vide("Rien de prévu", "Aucune tâche datée dans les sept prochains jours."))
       + "</section>";
     const blocRaccourcis = '<section class="esp-carte"><div class="esp-carte-tete"><h2>Raccourcis</h2></div>'
@@ -628,6 +633,7 @@
         ecole: carteEcole(),
         alertes: carteAlertes(),
         pc: cartePC(),
+        demain: blocDemain,
         avenir: blocAvenir,
         raccourcis: blocRaccourcis,
       };
@@ -642,14 +648,14 @@
     if (S.dispo === "essentiel") {
       return bandeSemaine() + tuiles
         + '<div class="esp-grille">'
-        + '<div class="esp-colonne">' + prochaineAction() + blocJour + blocRetard + "</div>"
+        + '<div class="esp-colonne">' + prochaineAction() + blocJour + blocDemain + blocRetard + "</div>"
         + '<div class="esp-colonne">' + carteAlertes() + blocAgenda + "</div>"
         + "</div>" + piedDispo;
     }
     if (S.dispo === "equilibre") {
       return bandeSemaine() + tuiles
         + '<div class="esp-grille">'
-        + '<div class="esp-colonne">' + prochaineAction() + blocJour + blocRetard + blocProjets + "</div>"
+        + '<div class="esp-colonne">' + prochaineAction() + blocJour + blocDemain + blocRetard + blocProjets + "</div>"
         + '<div class="esp-colonne">' + carteAlertes() + blocAgenda + cartePlan() + carteEcole() + "</div>"
         + "</div>" + blocOutils + piedDispo;
     }
@@ -665,6 +671,7 @@
       + '<div class="esp-liste">' + (duJour.length ? duJour.map((t) => tacheHtml(t, { montrerJour: false })).join("") : vide("Rien pour aujourd'hui", "Écris une tâche ci-dessus, ou dis à JARVIS « ajoute une tâche… ».")) + "</div>"
       + '<input type="file" id="esp-doc-input" accept="image/*" capture="environment" hidden />'
       + "</section>"
+      + blocDemain
       + cartePlan()
       + (enRetard.length ? '<section class="esp-carte"><div class="esp-carte-tete"><h2>En retard</h2><span class="esp-sous-total">' + enRetard.length + "</span></div><div class=\"esp-liste\">" + enRetard.map((t) => tacheHtml(t, { montrerJour: true })).join("") + "</div></section>" : "")
       + '<section class="esp-carte">'
@@ -697,7 +704,7 @@
     const today = S.data.today || aujourdhui();
     const fin = isoJour(ajoutJours(dateDepuisJour(today), 7));
     return taches().filter((t) => !t.fait && t.jour && t.jour > today && t.jour <= fin)
-      .sort((a, b) => String(a.jour).localeCompare(String(b.jour))).slice(0, 8);
+      .sort((a, b) => String(a.jour).localeCompare(String(b.jour)) || String(a.heure || "99:99").localeCompare(String(b.heure || "99:99"))).slice(0, 8);
   }
 
   function projetLigne(p) {
@@ -724,6 +731,7 @@
     const metas = [];
     if (p) metas.push('<span class="esp-meta projet">' + e(p.titre) + "</span>");
     if (o.montrerJour && t.jour) metas.push('<span class="esp-meta">' + e(formatJour(t.jour)) + "</span>");
+    if (t.heure) metas.push('<span class="esp-meta">🕒 ' + e(t.heure) + "</span>");
     if (t.echeance) metas.push('<span class="esp-meta' + (retard ? " retard" : "") + '">échéance ' + e(formatJour(t.echeance)) + "</span>");
     if (Number(t.reporte) > 0) metas.push('<span class="esp-meta reporte">reportée ×' + t.reporte + "</span>");
     if (t.rappel) metas.push('<span class="esp-meta rappel">⏰ ' + e(valeurDateHeure(t.rappel).replace("T", " ")) + "</span>");
@@ -754,7 +762,7 @@
         morceaux.push('<button class="esp-evenement ' + (ev.compte === "ecole" ? "ecole " : "") + (ev.journee ? "journee" : "") + '" type="button" data-action="evenement-editer" data-id="' + attr(ev.id) + '" data-compte="' + attr(ev.compte) + '"><b>' + e(h) + "</b>" + e(ev.titre) + "</button>");
       });
       tks.slice(0, 8).forEach((t) => {
-        morceaux.push('<button class="esp-evenement esp-evenement-tache" type="button" data-action="tache-editer" data-id="' + t.id + '"><b>tâche</b>' + e(t.titre) + "</button>");
+        morceaux.push('<button class="esp-evenement esp-evenement-tache" type="button" data-action="tache-editer" data-id="' + t.id + '"><b>' + e(t.heure || "tâche") + "</b>" + e(t.titre) + "</button>");
       });
       morceaux.push('<button class="esp-jour-ajout" type="button" data-action="jour-ajout" data-date="' + j + '">＋</button>');
       jours.push('<div class="esp-jour-cal' + (j === today ? " est-aujourdhui" : "") + '"><header><b>' + JOURS_COURTS[d.getDay()] + "</b><span>" + d.getDate() + "</span></header><div class=\"esp-jour-corps\">" + morceaux.join("") + "</div></div>");
@@ -783,7 +791,7 @@
     else if (S.filtre === "avenir") liste = liste.filter((t) => !t.fait && ((t.jour && t.jour > today) || (t.echeance && t.echeance > today)));
     else if (S.filtre === "sans") liste = liste.filter((t) => !t.fait && !t.jour && !t.echeance);
     else if (S.filtre === "faites") liste = liste.filter((t) => t.fait);
-    liste = liste.slice().sort((a, b) => (a.fait ? 1 : 0) - (b.fait ? 1 : 0) || String(a.jour || "9999").localeCompare(String(b.jour || "9999")) || Number(b.priorite) - Number(a.priorite));
+    liste = liste.slice().sort((a, b) => (a.fait ? 1 : 0) - (b.fait ? 1 : 0) || String(a.jour || "9999").localeCompare(String(b.jour || "9999")) || String(a.heure || "99:99").localeCompare(String(b.heure || "99:99")) || Number(b.priorite) - Number(a.priorite));
     return '<div class="esp-filtres">' + filtres.map((f) => '<button class="esp-filtre' + (S.filtre === f[0] ? " actif" : "") + '" type="button" data-action="filtre-taches" data-filtre="' + f[0] + '">' + f[1] + "</button>").join("") + "</div>"
       + '<section class="esp-carte"><div class="esp-carte-tete"><h2>' + e((filtres.find((f) => f[0] === S.filtre) || ["", "Tâches"])[1]) + '</h2><span class="esp-sous-total">' + liste.length + '</span><button class="esp-bouton principal petit" type="button" data-action="nouvelle-tache">＋ Tâche</button></div>'
       + '<div class="esp-liste">' + (liste.length ? liste.map((t) => tacheHtml(t, { montrerJour: true })).join("") : vide("Aucune tâche ici", "Ajoute une tâche ou change de filtre.")) + "</div></section>";
@@ -1157,7 +1165,8 @@
       + '<div class="esp-champ"><label>Titre</label><input id="et-titre" maxlength="300" value="' + attr(x.titre) + '" required /></div>'
       + '<div class="esp-champ"><label>Notes</label><textarea id="et-notes" placeholder="Détails, liens, contexte…">' + e(x.notes) + "</textarea></div>"
       + '<div class="esp-rangee"><div class="esp-champ"><label>Journée</label><input type="date" id="et-jour" value="' + attr(x.jour) + '" /></div>'
-      + '<div class="esp-champ"><label>Échéance</label><input type="date" id="et-echeance" value="' + attr(x.echeance) + '" /></div></div>'
+      + '<div class="esp-champ"><label>Heure</label><input type="time" id="et-heure" value="' + attr(x.heure || "") + '" step="300" /></div></div>'
+      + '<div class="esp-rangee"><div class="esp-champ"><label>Échéance</label><input type="date" id="et-echeance" value="' + attr(x.echeance) + '" /></div></div>'
       + '<div class="esp-rangee"><div class="esp-champ"><label>Projet</label><select id="et-projet">' + projetOptions(x.projet_id) + "</select></div>"
       + '<div class="esp-champ"><label>Priorité</label><select id="et-priorite"><option value="0"' + (!Number(x.priorite) ? " selected" : "") + '>Normale</option><option value="1"' + (Number(x.priorite) ? " selected" : "") + '>Importante</option></select></div></div>'
       + '<div class="esp-champ"><label>Rappel</label><input type="datetime-local" id="et-rappel" value="' + attr(valeurDateHeure(x.rappel)) + '" /></div>'
@@ -1175,6 +1184,7 @@
       const data = {
         op: existe ? "maj" : "creer", id: existe ? x.id : undefined, titre,
         notes: $("et-notes").value, jour: $("et-jour").value,
+        heure: $("et-heure").value,
         projet_id: pid ? Number(pid) : null,
         echeance: $("et-echeance").value,
         priorite: Number($("et-priorite").value) || 0,

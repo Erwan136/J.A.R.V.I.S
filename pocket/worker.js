@@ -261,7 +261,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v134";
+const VERSION = "v135";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -508,6 +508,9 @@ function erreurDouce(e) {
   }
   if (estErreurQuota(e)) {
     return messageQuota();
+  }
+  if (/aborted due to timeout|operation was aborted|timeout/i.test(m)) {
+    return "Le serveur a mis trop de temps, Monsieur. La tâche est peut-être déjà enregistrée : vérifiez dans Tâches > À venir.";
   }
   return m;
 }
@@ -3209,6 +3212,23 @@ async function geminiFlux(env, corps, useCase, attente, onTexte) {
 }
 
 // Meme dialogue que discuter(), mais le texte part des qu'il est produit.
+function lieuTache(a) {
+  const o = a || {};
+  const jour = String(o.jour || "aujourd'hui");
+  if (!o.jour || /aujourd'hui|aujourdhui/i.test(jour)) return "Tâches > Aujourd'hui";
+  if (/plus tard|sans date/i.test(jour)) return "Tâches > Sans date";
+  return "Tâches > À venir";
+}
+
+function confirmationTacheDirecte(a) {
+  const o = a || {};
+  const titre = String(o.titre || "tache").trim();
+  const jour = String(o.jour || "aujourd'hui").trim();
+  const heure = String(o.heure || "").trim().replace(":", " h ").replace(/^0/, "");
+  return "C'est noté, Monsieur. La tâche « " + titre + " » est enregistrée pour " + jour
+    + (heure ? " à " + heure : "") + ". Tu la trouves dans " + lieuTache(o) + ".";
+}
+
 async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
   const ici = canal || "telephone";
   const o = options || {};
@@ -3294,15 +3314,31 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
       if (rapide && complet.trim()) return complet.trim();
       contents.push({ role: "model", parts: r.appels });
       const reponses = [];
+      let tacheSeule = null;
       for (const p of r.appels) {
         const f = p.functionCall;
+        if (f && f.name === "espace_tache" && r.appels.length === 1) tacheSeule = f.args || {};
         if (outilsFaits >= 3) {
           reponses.push({ functionResponse: { name: f.name, response: { resultat: "Limite d'outils atteinte pour cette question. Reponds maintenant avec ce que tu sais deja, sans nouvel appel." } } });
           continue;
         }
         outilsFaits++;
         const resultat = await executerOutil(f.name, f.args || {}, env, attente);
+        if (tacheSeule && !/^Tache ajoutee/i.test(String(resultat || ""))) tacheSeule = null;
         reponses.push({ functionResponse: { name: f.name, response: { resultat } } });
+      }
+      // Une tache seule n'a pas besoin d'un second appel au modele : cela
+      // evitait une attente de 45 s et un faux message d'erreur apres coup.
+      if (tacheSeule) {
+        const deja = complet.trim();
+        if (deja) {
+          const suffixe = /T[âa]ches\s*>/i.test(deja) ? "" : " Tu la trouves dans " + lieuTache(tacheSeule) + ".";
+          if (suffixe) onTexte(suffixe);
+          return deja + suffixe;
+        }
+        const confirmation = confirmationTacheDirecte(tacheSeule);
+        onTexte(confirmation);
+        return confirmation;
       }
       contents.push({ role: "user", parts: reponses });
       continue;

@@ -6,7 +6,7 @@
 
 const TABLES = {
   espace_projets: ["id", "titre", "description", "statut", "echeance", "cree", "maj"],
-  espace_taches: ["id", "titre", "notes", "jour", "projet_id", "echeance", "priorite", "fait", "reporte", "rappel", "rappel_envoye", "cree", "maj"],
+  espace_taches: ["id", "titre", "notes", "jour", "heure", "projet_id", "echeance", "priorite", "fait", "reporte", "rappel", "rappel_envoye", "cree", "maj"],
   espace_dossiers: ["id", "nom", "parent_id", "projet_id", "drive_id", "cree", "maj"],
   espace_notes: ["id", "dossier_id", "titre", "contenu", "cree", "maj"],
   espace_fichiers: ["id", "dossier_id", "nom", "mime", "taille", "drive_id", "lien", "cree"],
@@ -25,7 +25,10 @@ export const CONSIGNE_ESPACE = " Tu disposes aussi de son ESPACE personnel (tach
   + " (agent_pc.py) l'execute a son prochain passage."
   + " Pour « ouvre ecoledirecte.com », appelle action_pc avec action ouvrir_url et cible https://www.ecoledirecte.com."
   + " Ne reponds jamais que c'est impossible, qu'il n'y a pas d'acces, ou qu'il faudrait un programme local :"
-  + " ce programme existe deja. Si l'action est proposee, dis-le en une phrase et indique qu'il doit la confirmer.";
+  + " ce programme existe deja. Si l'action est proposee, dis-le en une phrase et indique qu'il doit la confirmer."
+  + " Pour une tache, remplis toujours heure au format HH:MM quand Monsieur donne une heure, et repete le jour et l'heure dans ta reponse."
+  + " Dis toujours ou trouver la tache : Taches > Aujourd'hui, Taches > A venir, ou Taches > Sans date."
+  + " Si Monsieur dit qu'il ne voit pas une tache, appelle espace_lister avec quoi=taches et quand=demain (ou quand=tout), puis indique-lui le chemin exact.";
 
 export async function reamenagerEspace(env) {
   const sql = env.DB;
@@ -48,6 +51,7 @@ export const ESPACE_OUTILS = [
         titre: { type: "STRING", description: "La tache, courte et claire" },
         notes: { type: "STRING", description: "Details optionnels" },
         jour: { type: "STRING", description: "Date YYYY-MM-DD, ou aujourd'hui / demain ; vide ou 'plus tard' pour la liste generale" },
+        heure: { type: "STRING", description: "Heure de la tache au format HH:MM, ex. 13:00 ; vide si aucune heure" },
         projet: { type: "STRING", description: "Nom du projet si la tache en fait partie" },
         echeance: { type: "STRING", description: "Date limite YYYY-MM-DD, optionnelle" },
         priorite: { type: "NUMBER", description: "0 normal, 1 important" },
@@ -122,11 +126,13 @@ export const ESPACE_OUTILS = [
   },
   {
     name: "espace_lister",
-    description: "Liste le contenu de l'ESPACE personnel : taches du jour, projets et dossiers.",
+    description: "Liste le contenu de l'ESPACE personnel : taches, projets et dossiers. Sert aussi a retrouver une tache que Monsieur ne voit pas.",
     parameters: {
       type: "OBJECT",
       properties: {
-        quoi: { type: "STRING", enum: ["jour", "projets", "dossiers", "tout"] },
+        quoi: { type: "STRING", enum: ["jour", "taches", "projets", "dossiers", "tout"] },
+        quand: { type: "STRING", enum: ["aujourd'hui", "demain", "semaine", "tout"], description: "Pour quoi=taches : periode a afficher" },
+        recherche: { type: "STRING", description: "Pour quoi=taches : mots du titre" },
       },
     },
   },
@@ -168,6 +174,17 @@ function normaliserJour(v) {
   return isNaN(d.getTime()) ? "" : jourParis(d);
 }
 
+// « 13h », « 13 h 30 », « 13:30 » -> « 13:30 » pour un affichage stable.
+export function normaliserHeure(v) {
+  const s = texte(v, 20).toLowerCase().replace(/\s+/g, "");
+  const m = s.match(/^(\d{1,2})(?:[h:.](\d{1,2})?)?$/);
+  if (!m) return "";
+  const h = Number(m[1]);
+  const mi = Number(m[2] || 0);
+  if (h > 23 || mi > 59) return "";
+  return String(h).padStart(2, "0") + ":" + String(mi).padStart(2, "0");
+}
+
 function maintenant() {
   return new Date().toISOString();
 }
@@ -193,7 +210,7 @@ export async function espacePreparer(ctx) {
   if (pret) return;
   await ctx.env.DB.batch([
     ctx.env.DB.prepare("CREATE TABLE IF NOT EXISTS espace_projets (id INTEGER PRIMARY KEY AUTOINCREMENT, titre TEXT NOT NULL, description TEXT DEFAULT '', statut TEXT DEFAULT 'actif', echeance TEXT DEFAULT '', cree TEXT, maj TEXT)"),
-    ctx.env.DB.prepare("CREATE TABLE IF NOT EXISTS espace_taches (id INTEGER PRIMARY KEY AUTOINCREMENT, titre TEXT NOT NULL, notes TEXT DEFAULT '', jour TEXT DEFAULT '', projet_id INTEGER, echeance TEXT DEFAULT '', priorite INTEGER DEFAULT 0, fait INTEGER DEFAULT 0, reporte INTEGER DEFAULT 0, rappel TEXT DEFAULT '', rappel_envoye INTEGER DEFAULT 0, cree TEXT, maj TEXT)"),
+    ctx.env.DB.prepare("CREATE TABLE IF NOT EXISTS espace_taches (id INTEGER PRIMARY KEY AUTOINCREMENT, titre TEXT NOT NULL, notes TEXT DEFAULT '', jour TEXT DEFAULT '', heure TEXT DEFAULT '', projet_id INTEGER, echeance TEXT DEFAULT '', priorite INTEGER DEFAULT 0, fait INTEGER DEFAULT 0, reporte INTEGER DEFAULT 0, rappel TEXT DEFAULT '', rappel_envoye INTEGER DEFAULT 0, cree TEXT, maj TEXT)"),
     ctx.env.DB.prepare("CREATE TABLE IF NOT EXISTS espace_dossiers (id INTEGER PRIMARY KEY AUTOINCREMENT, nom TEXT NOT NULL, parent_id INTEGER, projet_id INTEGER, drive_id TEXT DEFAULT '', cree TEXT, maj TEXT)"),
     ctx.env.DB.prepare("CREATE TABLE IF NOT EXISTS espace_notes (id INTEGER PRIMARY KEY AUTOINCREMENT, dossier_id INTEGER, titre TEXT NOT NULL, contenu TEXT DEFAULT '', cree TEXT, maj TEXT)"),
     ctx.env.DB.prepare("CREATE TABLE IF NOT EXISTS espace_fichiers (id INTEGER PRIMARY KEY AUTOINCREMENT, dossier_id INTEGER, nom TEXT NOT NULL, mime TEXT DEFAULT '', taille INTEGER DEFAULT 0, drive_id TEXT DEFAULT '', lien TEXT DEFAULT '', cree TEXT)"),
@@ -211,6 +228,16 @@ export async function espacePreparer(ctx) {
     ctx.env.DB.prepare("CREATE TABLE IF NOT EXISTS espace_actions_pc (id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT, args TEXT DEFAULT '', statut TEXT DEFAULT 'attente', resultat TEXT DEFAULT '', cree TEXT, maj TEXT)"),
     ctx.env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_esp_pc_statut ON espace_actions_pc(statut)"),
   ]);
+  // Les anciennes bases n'ont pas la colonne heure : on l'ajoute sans perdre
+  // les taches deja enregistrees.
+  try {
+    const colonnes = await dbTous(ctx, "PRAGMA table_info(espace_taches)");
+    if (!colonnes.some((c) => c.name === "heure")) {
+      await dbExec(ctx, "ALTER TABLE espace_taches ADD COLUMN heure TEXT DEFAULT ''");
+    }
+  } catch (e) {
+    try { await dbExec(ctx, "ALTER TABLE espace_taches ADD COLUMN heure TEXT DEFAULT ''"); } catch (e2) { /* deja ajoutee */ }
+  }
   pret = true;
 }
 
@@ -459,11 +486,12 @@ async function tacheCreer(ctx, o) {
     if (!p) projetId = null;
   }
   const jour = o.jour === undefined ? jourParis() : normaliserJour(o.jour);
+  const heure = normaliserHeure(o.heure);
   const now = maintenant();
   const r = await dbExec(ctx,
-    "INSERT INTO espace_taches (titre, notes, jour, projet_id, echeance, priorite, fait, reporte, rappel, rappel_envoye, cree, maj) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-    [titre, texte(o.notes, 5000), jour, projetId, texte(o.echeance, 40), Number(o.priorite) || 0, 0, 0, texte(o.rappel, 40), 0, now, now]);
-  return { id: r.meta && r.meta.last_row_id, jour, projet_id: projetId };
+    "INSERT INTO espace_taches (titre, notes, jour, heure, projet_id, echeance, priorite, fait, reporte, rappel, rappel_envoye, cree, maj) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    [titre, texte(o.notes, 5000), jour, heure, projetId, texte(o.echeance, 40), Number(o.priorite) || 0, 0, 0, texte(o.rappel, 40), 0, now, now]);
+  return { id: r.meta && r.meta.last_row_id, jour, heure, projet_id: projetId };
 }
 
 async function tacheAction(ctx, o) {
@@ -479,6 +507,7 @@ async function tacheAction(ctx, o) {
       if (k in o) { champs.push(k + " = ?"); vals.push(texte(o[k], simples[k])); }
     }
     if ("jour" in o) { champs.push("jour = ?"); vals.push(normaliserJour(o.jour)); }
+    if ("heure" in o) { champs.push("heure = ?"); vals.push(normaliserHeure(o.heure)); }
     if ("fait" in o) { champs.push("fait = ?"); vals.push(o.fait ? 1 : 0); }
     if ("priorite" in o) { champs.push("priorite = ?"); vals.push(Number(o.priorite) || 0); }
     if ("projet_id" in o) {
@@ -865,17 +894,29 @@ async function dossierParNom(ctx, nom) {
 }
 
 async function outilTache(ctx, a) {
+  // Si le modele met « vers 13h » dans les notes au lieu du champ heure,
+  // on le recupere quand meme pour que la tache s'affiche a l'heure.
+  let heure = a.heure;
+  if (!normaliserHeure(heure)) {
+    const trouve = String((a.notes || "") + " " + (a.titre || "")).match(/\b(\d{1,2})\s*h(?:\s*(\d{2}))?\b/i);
+    if (trouve) heure = trouve[1] + ":" + (trouve[2] || "00");
+  }
   const c = await tacheCreer(ctx, {
     titre: a.titre,
     notes: a.notes,
     jour: a.jour === undefined ? "aujourd'hui" : a.jour,
+    heure,
     projet: a.projet,
     echeance: a.echeance,
     priorite: a.priorite,
   });
   const projet = c.projet_id ? await dbUn(ctx, "SELECT titre FROM espace_projets WHERE id = ?", [c.projet_id]) : null;
+  const today = jourParis();
+  const rangement = !c.jour ? "Taches > Sans date" : (c.jour === today ? "Taches > Aujourd'hui" : "Taches > A venir");
   return "Tache ajoutee" + (c.jour ? " pour " + c.jour : " dans la liste generale")
-    + " : " + texte(a.titre, 300) + (projet ? " (projet " + projet.titre + ")" : "") + ".";
+    + (c.heure ? " a " + c.heure : "")
+    + " : " + texte(a.titre, 300) + (projet ? " (projet " + projet.titre + ")" : "")
+    + ". Rangee dans " + rangement + ".";
 }
 
 async function outilNote(ctx, a) {
@@ -910,6 +951,37 @@ async function outilLister(ctx, a) {
   const quoi = texte(a.quoi, 20) || "tout";
   const today = jourParis();
   const lignes = [];
+  if (quoi === "taches") {
+    const quand = texte(a.quand, 20) || "aujourd'hui";
+    const recherche = texte(a.recherche, 80);
+    const conditions = ["fait = 0"];
+    const valeurs = [];
+    if (quand === "aujourd'hui") {
+      conditions.push("jour = ?");
+      valeurs.push(today);
+    } else if (quand === "demain") {
+      const d = new Date();
+      d.setDate(d.getDate() + 1);
+      conditions.push("jour = ?");
+      valeurs.push(jourParis(d));
+    } else if (quand === "semaine") {
+      const fin = new Date();
+      fin.setDate(fin.getDate() + 7);
+      conditions.push("jour >= ? AND jour <= ?");
+      valeurs.push(today, jourParis(fin));
+    }
+    if (recherche) {
+      conditions.push("lower(titre) LIKE ?");
+      valeurs.push("%" + recherche.toLowerCase() + "%");
+    }
+    const t = await dbTous(ctx,
+      "SELECT titre, fait, jour, heure, priorite FROM espace_taches WHERE " + conditions.join(" AND ")
+      + " ORDER BY jour ASC, heure ASC, priorite DESC, id ASC LIMIT 60", valeurs);
+    lignes.push("Taches " + quand + (recherche ? " contenant « " + recherche + " »" : "") + " :");
+    lignes.push(t.length ? t.map((x) => "- [" + (x.fait ? "x" : " ") + "] " + x.titre
+      + (x.jour ? " | " + x.jour : "") + (x.heure ? " a " + x.heure : "")).join("\n") : "- aucune");
+    return lignes.join("\n");
+  }
   if (quoi === "jour" || quoi === "tout") {
     const t = await dbTous(ctx, "SELECT titre, fait, priorite FROM espace_taches WHERE jour = ? ORDER BY fait ASC, priorite DESC, id ASC LIMIT 40", [today]);
     lignes.push("Taches du jour (" + today + ") :");
@@ -1309,7 +1381,7 @@ export async function pcResultat(ctx, o) {
 
 /* ---------- journal des actions ---------- */
 const JOURNAL_COLONNES = {
-  espace_taches: ["id", "titre", "notes", "jour", "projet_id", "echeance", "priorite", "fait", "reporte", "rappel", "rappel_envoye", "cree", "maj"],
+  espace_taches: ["id", "titre", "notes", "jour", "heure", "projet_id", "echeance", "priorite", "fait", "reporte", "rappel", "rappel_envoye", "cree", "maj"],
   espace_projets: ["id", "titre", "description", "statut", "echeance", "cree", "maj"],
   espace_notes: ["id", "dossier_id", "titre", "contenu", "cree", "maj"],
   espace_dossiers: ["id", "nom", "parent_id", "projet_id", "drive_id", "cree", "maj"],

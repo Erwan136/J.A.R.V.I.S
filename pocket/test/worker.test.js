@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 
 import { ressemblance, mecontentement, modelePrincipal, clesGemini, detailsQuota, finJourParis, consigneMode } from "../worker.js";
 import { CATALOGUE as catalogue } from "../catalogue.js";
+import { normaliserHeure } from "../espace_serveur.js";
 
 const ICI = import.meta.dirname;
 const POCKET = path.resolve(ICI, "..");
@@ -55,6 +56,13 @@ test("les modes conversation et questions imposent des formats distincts", () =>
   assert.match(questions, /etapes numerotees|étapes numérotées/);
 
   assert.equal(consigneMode({ revisions: true }), "");
+});
+
+test("normaliserHeure : 13h et 13h30 deviennent des heures lisibles", () => {
+  assert.equal(normaliserHeure("13h"), "13:00");
+  assert.equal(normaliserHeure("13 h 30"), "13:30");
+  assert.equal(normaliserHeure("09:05"), "09:05");
+  assert.equal(normaliserHeure("25h"), "");
 });
 
 test("modelePrincipal : le modele lite n'est jamais choisi comme principal", () => {

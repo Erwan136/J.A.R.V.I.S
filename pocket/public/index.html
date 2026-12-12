@@ -678,7 +678,7 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v134 &middot; interface mobile</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v135 &middot; interface mobile</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="veille-bouton" type="button" title="écoute de « hey jarvis » coupée">👂</button>
     <button class="hud-bouton" id="matiere-bouton" type="button" title="choisir la matière" hidden>Cours</button>
@@ -2475,7 +2475,11 @@ async function parler(texte) {
     await reponseFlux(texte, image, t0, !!lien);
   } catch (e) {
     tracer("erreur", String((e && e.name) || "") + " " + String((e && e.message) || e || ""));
-    if (String(e && e.name) !== "AbortError") note(String((e && e.message) || e || "incident"), true);
+    const brut = String((e && e.message) || e || "incident");
+    const doux = /aborted due to timeout|operation was aborted|timeout/i.test(brut)
+      ? "Le serveur a mis trop de temps. Vérifie la tâche dans Tâches > À venir : elle est peut-être déjà enregistrée."
+      : brut;
+    if (String(e && e.name) !== "AbortError") note(doux, true);
   } finally {
     clearTimeout(minuterie);
     controleur = null;
@@ -5645,7 +5649,7 @@ verifierAcces();
   } catch (e) { /* navigation privee */ }
 })();
 </script>
-<script src="espace.js?v=134"></script>
+<script src="espace.js?v=135"></script>
 <script>
 async function viderHistorique() {
   if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;
