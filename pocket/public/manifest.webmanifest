@@ -2,7 +2,7 @@
   "name": "JARVIS",
   "short_name": "JARVIS",
   "start_url": "/",
-  "display": "fullscreen",
+  "display": "standalone",
   "background_color": "#04070d",
   "theme_color": "#04070d",
   "icons": [
