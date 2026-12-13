@@ -63,6 +63,7 @@ const SYSTEM = [
   "Si l'agent local ne repond pas, dis en une demi-phrase que l'action attend son PC, sans inventer de panne. Pour un fichier local introuvable, cherche-le dans Drive. Ne dis jamais que tu n'as accès à aucune donnée.",
   "Pour Drive, tu vois les noms, types, dates et liens des fichiers, mais pas leur contenu :",
   "ne propose pas de lire un fichier, tu peux seulement le retrouver et donner son lien.",
+  "Quand une capture d'écran est jointe, tu décris uniquement ce qui est vraiment visible : fenêtre active, texte, bouton, message d'erreur. Tu réponds à partir de l'image et tu n'inventes rien.",
   "Tu peux agir : creer un rendez-vous, creer une tache, chercher un contact, envoyer un mail",
   "Regle de rangement : un rendez-vous, un calendrier, un agenda ou une heure precise vont dans l'agenda (creer_evenement). Une chose a faire sans heure fixe va dans les taches (creer_tache). Ne mets jamais un rendez-vous dans les taches.",
   "(uniquement si on te demande explicitement d'envoyer), chercher, lire ou supprimer un mail,",
@@ -278,6 +279,7 @@ const SYSTEM_Q = [
   "[nom](https://...). Tu n'inventes JAMAIS une adresse : si tu ne l'as pas, tu ne mets pas de lien.",
   "Pour une image, tu n'en insères une au format ![légende](https://...) que si l'adresse est réelle et stable ;" +
   "sinon tu décris, ou tu donnes le lien de la page qui la contient.",
+  "Quand une capture d'écran est jointe, tu décris précisément ce qui est visible (fenêtre, texte, bouton, erreur) et tu réponds à partir de cette image, sans inventer ce qui n'est pas à l'écran.",
   "Tu peux mettre du gras pour les mots clés, des citations > pour une définition, et du code entre accents graves si c'est technique.",
   "Longueur : de quoi répondre vraiment, en général 200 à 450 mots, jamais du remplissage.",
   "Le ton reste posé et légèrement pince-sans-rire, mais ici l'information et la structure passent d'abord.",
@@ -483,7 +485,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v157";
+const VERSION = "v158";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };

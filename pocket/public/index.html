@@ -292,6 +292,15 @@
   #stop { background: rgba(255, 90, 80, 0.12); color: var(--rouge); border-color: rgba(255, 90, 80, 0.35); font-size: 15px; }
   #stop:active { background: rgba(255, 90, 80, 0.3); }
   #joindre { font-size: 17px; }
+  #ecran { font-size: 17px; }
+  #ecran.actif { background: rgba(255, 179, 71, 0.22); color: var(--gold); border-color: rgba(255, 179, 71, 0.5); }
+  .ecran-direct { margin: 0 12px 6px; border: 1px solid rgba(255, 179, 71, 0.35); border-radius: 8px; background: #050b12; overflow: hidden; }
+  .ecran-direct[hidden] { display: none !important; }
+  .ecran-tete { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 9px; letter-spacing: 0.14em; color: var(--gold); text-transform: uppercase; }
+  .ecran-point { width: 7px; height: 7px; border-radius: 50%; background: #e5484d; box-shadow: 0 0 8px #e5484d; }
+  .ecran-tete b { flex: 1 1 auto; font-weight: 500; }
+  .ecran-tete button { height: 26px; min-width: 26px; padding: 0 8px; font-size: 10px; letter-spacing: 0.08em; }
+  #ecran-video { display: block; width: 100%; max-height: 170px; object-fit: contain; background: #000; }
 
   .apercu { display: none; align-items: center; gap: 10px; padding: 8px 14px 0; }
   .apercu.on { display: flex; }
@@ -577,13 +586,13 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v157 &middot; automatique</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v158 &middot; automatique</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="matiere-bouton" type="button" title="dossiers et mes chats Gemini">Dossiers</button>
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
     <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="demander une modification de JARVIS" style="display:none">✎<i id="nb-props" hidden></i></button>
-    <a class="hud-bouton" href="/atelier_page?v=157" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
+    <a class="hud-bouton" href="/atelier_page?v=158" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
     <button class="hud-bouton" id="questionnaire-bouton" type="button" title="questionnaire de configuration">📋</button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <a class="hud-bouton" href="/agents_page" title="agents IA" style="text-decoration:none">🤖</a>
@@ -746,6 +755,14 @@
   <button id="apercu-ote" type="button" title="retirer">✕</button>
 </div>
 
+<div class="ecran-direct" id="ecran-direct" hidden>
+  <div class="ecran-tete"><span class="ecran-point"></span><b>écran partagé</b>
+    <button id="ecran-regarder" type="button">Regarder</button>
+    <button id="ecran-stop" type="button">Arrêter</button>
+  </div>
+  <video id="ecran-video" muted playsinline></video>
+</div>
+
 <form id="form">
   <div class="champ">
     <span>&gt;</span>
@@ -754,6 +771,7 @@
   <input id="fichier" type="file" accept="image/*" hidden />
   <input id="fichier-gemini" type="file" multiple hidden />
   <button id="joindre" type="button" title="joindre une photo">📎</button>
+  <button id="ecran" type="button" title="partager mon écran en direct">👁</button>
   <button id="stop" type="button" title="interrompre" hidden>■</button>
   <button id="voix-question" class="voix-question" type="button" title="JARVIS lit toutes ses réponses" hidden>🔊 Voix</button>
   <button id="coupe" type="button" title="couper le son">🔊</button>
@@ -765,7 +783,7 @@
   <div class="panneau">
     <div class="panneau-tete">
       <b>Modifications du code</b>
-      <a href="/atelier_page?v=157" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
+      <a href="/atelier_page?v=158" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
       <button id="fermer-propositions" type="button" title="fermer">✕</button>
     </div>
     <form class="demande-agent" id="demande-agent">
@@ -1091,6 +1109,9 @@ const statut = document.getElementById("statut");
 const horloge = document.getElementById("horloge");
 const boutonStop = document.getElementById("stop");
 const boutonJoindre = document.getElementById("joindre");
+const boutonEcran = document.getElementById("ecran");
+const ecranDirect = document.getElementById("ecran-direct");
+const ecranVideo = document.getElementById("ecran-video");
 const fichier = document.getElementById("fichier");
 const apercu = document.getElementById("apercu");
 const apercuImg = document.getElementById("apercu-img");
@@ -1157,6 +1178,7 @@ let controleur = null;
 let autoCoupe = false;
 let lectureId = 0;
 let joint = null;
+let ecranFlux = null;
 const filChat = [];
 let propositionsChat = [];
 let propositionsSignature = "";
@@ -2319,9 +2341,12 @@ async function parler(texte) {
   envoyer.disabled = true;
   boutonStop.hidden = false;
   champ.value = "";
-  const image = joint;
+  let image = joint;
   joint = null;
   majApercu();
+  // Écran partagé : chaque message emporte une image fraîche, prise juste
+  // avant l'envoi. Le modèle voit donc l'écran au moment de la question.
+  if (!image) image = imageEcran();
   ajouter("moi", texte || "", null, image ? image.dataUrl : null);
   modeAffichage("pense", enQuestion() ? "recherche" : "analyse en cours");
   const t0 = performance.now();
@@ -2465,6 +2490,74 @@ function majApercu() {
 
 boutonJoindre.addEventListener("click", () => fichier.click());
 apercuOte.addEventListener("click", () => { joint = null; majApercu(); });
+if (boutonEcran) {
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== "function") {
+    boutonEcran.hidden = true;
+  } else {
+    boutonEcran.addEventListener("click", () => { if (ecranFlux) arreterEcran(); else demarrerEcran(); });
+  }
+}
+const ecranStop = document.getElementById("ecran-stop");
+const ecranRegarder = document.getElementById("ecran-regarder");
+if (ecranStop) ecranStop.addEventListener("click", arreterEcran);
+if (ecranRegarder) ecranRegarder.addEventListener("click", () => {
+  if (!ecranFlux) return;
+  parler("Regarde mon écran. Décris ce que je fais et dis-moi ce qui mérite mon attention.");
+});
+
+/* ---------- écran partagé en direct ---------- */
+function imageEcran() {
+  if (!ecranFlux || !ecranVideo || !ecranVideo.videoWidth) return null;
+  const max = 1400;
+  const echelle = Math.min(1, max / ecranVideo.videoWidth);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(2, Math.round(ecranVideo.videoWidth * echelle));
+  canvas.height = Math.max(2, Math.round(ecranVideo.videoHeight * echelle));
+  canvas.getContext("2d").drawImage(ecranVideo, 0, 0, canvas.width, canvas.height);
+  const dataUrl = canvas.toDataURL("image/jpeg", 0.62);
+  return { mime: "image/jpeg", base64: dataUrl.split(",")[1] || "", dataUrl };
+}
+
+async function demarrerEcran() {
+  if (ecranFlux) return;
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== "function") {
+    note("Le partage d'écran n'est pas disponible sur cet appareil.", true);
+    return;
+  }
+  try {
+    const flux = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+    const piste = flux.getVideoTracks()[0];
+    if (!piste) throw new Error("aucun écran partagé");
+    ecranFlux = flux;
+    ecranVideo.srcObject = flux;
+    await ecranVideo.play().catch(() => {});
+    piste.addEventListener("ended", arreterEcran);
+    ecranDirect.hidden = false;
+    boutonEcran.classList.add("actif");
+    boutonEcran.title = "arrêter le partage d'écran";
+    note("écran partagé — JARVIS voit une image fraîche à chaque message");
+  } catch (e) {
+    ecranFlux = null;
+    if (e && (e.name === "AbortError" || e.name === "NotAllowedError")) note("partage d'écran annulé");
+    else note("partage d'écran impossible : " + String((e && e.message) || e), true);
+  }
+}
+
+function arreterEcran() {
+  if (ecranFlux) {
+    try { ecranFlux.getTracks().forEach((t) => t.stop()); } catch (e) { /* piste déjà arrêtée */ }
+  }
+  ecranFlux = null;
+  if (ecranVideo) {
+    try { ecranVideo.pause(); } catch (e) { /* rien */ }
+    ecranVideo.srcObject = null;
+  }
+  if (ecranDirect) ecranDirect.hidden = true;
+  if (boutonEcran) {
+    boutonEcran.classList.remove("actif");
+    boutonEcran.title = "partager mon écran en direct";
+  }
+}
 
 fichier.addEventListener("change", () => {
   const f = fichier.files && fichier.files[0];

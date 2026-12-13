@@ -1027,6 +1027,15 @@ test("public/atelier_page.html : le script se compile", () => {
   }
 });
 
+test("public/index.html : les scripts se compilent", () => {
+  const html = fs.readFileSync(path.join(POCKET, "public", "index.html"), "utf8");
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  assert.ok(scripts.length > 0, "aucun script dans l'accueil");
+  for (const script of scripts) {
+    assert.doesNotThrow(() => new Function(script), "script de l'accueil invalide");
+  }
+});
+
 test("public/index.html : les identifiants utilises par le script existent", () => {
   const html = fs.readFileSync(path.join(POCKET, "public", "index.html"), "utf8");
   const js = fs.readFileSync(path.join(POCKET, "public", "espace.js"), "utf8");
