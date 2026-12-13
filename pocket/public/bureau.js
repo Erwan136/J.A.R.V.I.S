@@ -364,25 +364,31 @@
   /* ---------- espace ---------- */
   let dernierEspace = null;
 
+  async function chargerEspace() {
+    const debut = new Date();
+    const fin = new Date(Date.now() + 7 * 86400000);
+    const [etat, ag, ob] = await Promise.all([
+      api("/espace", { method: "POST", body: { action: "etat" } }),
+      api("/espace", { method: "POST", body: { action: "agenda", debut: debut.toISOString(), fin: fin.toISOString() } }).catch((e) => ({ evenements: [], erreurs: [e.message] })),
+      api("/espace", { method: "POST", body: { action: "objectifs" } }).catch(() => ({ objectifs: [] })),
+    ]);
+    dernierEspace = Object.assign({}, etat, {
+      agenda: (ag && ag.evenements) || [],
+      agendaErreur: (ag && ag.erreurs && ag.erreurs[0]) || "",
+      objectifs: (ob && ob.objectifs) || [],
+    });
+    return dernierEspace;
+  }
+
   async function dessinerEspace() {
     const zone = $("vue-espace");
     if (!zone) return;
     zone.innerHTML = page("Mon espace", "Tes tâches, ton agenda, tes notes et tes fichiers, ici même.", '<div class="vide-page">Chargement…</div>');
     try {
-      const debut = new Date();
-      const fin = new Date(Date.now() + 7 * 86400000);
-      const [etat, ag, ob] = await Promise.all([
-        api("/espace", { method: "POST", body: { action: "etat" } }),
-        api("/espace", { method: "POST", body: { action: "agenda", debut: debut.toISOString(), fin: fin.toISOString() } }).catch(() => ({ evenements: [] })),
-        api("/espace", { method: "POST", body: { action: "objectifs" } }).catch(() => ({ objectifs: [] })),
-      ]);
-      dernierEspace = Object.assign({}, etat, {
-        agenda: (ag && ag.evenements) || [],
-        objectifs: (ob && ob.objectifs) || [],
-      });
+      await chargerEspace();
       rendreEspace();
     } catch (e) {
-      zone.innerHTML = page("Mon espace", "Tes tâches, tes projets et tes dossiers.", '<div class="vide-page">Espace indisponible : ' + esc(e.message) + "</div>");
+      zone.innerHTML = page("Mon espace", "Tes tâches, ton agenda, tes notes et tes fichiers.", '<div class="vide-page">Espace indisponible : ' + esc(e.message) + "</div>");
     }
   }
 
@@ -434,26 +440,44 @@
       if (isNaN(x)) return "";
       return x.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric" }) + " · " + x.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
     };
-    const htmlAgenda = '<section class="bloc-page"><div class="bloc-tete"><h2>Agenda</h2><small>7 jours</small></div>'
-      + (agenda.length ? agenda.map((ev) => '<div class="ligne-objet"><span class="quand">' + esc(quand(ev.debut)) + "</span><span>" + esc(ev.titre || "événement") + "</span></div>").join("") : '<div class="vide-page">Aucun rendez-vous cette semaine.</div>') + "</section>";
-    const htmlNotes = '<section class="bloc-page"><div class="bloc-tete"><h2>Notes</h2><small>' + notes.length + "</small></div>"
-      + (notes.length ? notes.map((n) => '<div class="ligne-objet"><span>' + esc(n.titre || "note") + '</span><span class="meta">' + esc(String(n.maj || n.cree || "").slice(0, 10)) + "</span></div>").join("") : '<div class="vide-page">Aucune note.</div>') + "</section>";
-    const htmlFichiers = '<section class="bloc-page"><div class="bloc-tete"><h2>Fichiers</h2><small>' + fichiers.length + "</small></div>"
-      + (fichiers.length ? fichiers.map((f) => '<div class="ligne-objet"><a href="' + esc(f.lien || "#") + '" target="_blank" rel="noopener">' + esc(f.nom || "fichier") + "</a>" + (f.taille ? '<span class="meta">' + Math.round(Number(f.taille) / 1024) + " Ko</span>" : "") + "</div>").join("") : '<div class="vide-page">Aucun fichier.</div>') + "</section>";
-    const htmlObjectifs = '<section class="bloc-page"><div class="bloc-tete"><h2>Objectifs</h2><small>' + objectifs.length + "</small></div>"
-      + (objectifs.length ? objectifs.map((o) => '<div class="ligne-objet"><span>' + esc(o.titre || "objectif") + '</span><span class="meta">en cours</span></div>').join("") : '<div class="vide-page">Aucun objectif en cours.</div>') + "</section>";
+    const taille = (n) => {
+      const x = Number(n) || 0;
+      return x < 1024 ? Math.max(1, Math.round(x)) + " o" : Math.round(x / 1024) + " Ko";
+    };
+    const bloc = (titre, compte, contenu, vide) => '<section class="bloc-page"><div class="bloc-tete"><h2>' + esc(titre) + "</h2><small>" + esc(String(compte)) + "</small></div>"
+      + (contenu || '<div class="vide-page">' + esc(vide) + "</div>") + "</section>";
+    const htmlAgenda = bloc("Agenda", "7 jours",
+      agenda.map((ev) => '<div class="ligne-objet"><span class="quand">' + esc(quand(ev.debut)) + "</span><span>" + esc(ev.titre || "événement") + "</span></div>").join(""),
+      d.agendaErreur || "Aucun rendez-vous cette semaine.");
+    const htmlNotes = bloc("Notes", notes.length,
+      notes.map((n) => '<div class="ligne-objet"><span>' + esc(n.titre || "note") + '</span><span class="meta">' + esc(String(n.maj || n.cree || "").slice(0, 10)) + "</span></div>").join(""),
+      "Aucune note.");
+    const htmlFichiers = bloc("Fichiers", fichiers.length,
+      fichiers.map((f) => '<div class="ligne-objet"><a href="' + esc(f.lien || "#") + '" target="_blank" rel="noopener">' + esc(f.nom || "fichier") + "</a>" + (f.taille ? '<span class="meta">' + taille(f.taille) + "</span>" : "") + "</div>").join(""),
+      "Aucun fichier.");
+    const htmlObjectifs = bloc("Objectifs", objectifs.length,
+      objectifs.map((o) => '<div class="ligne-objet"><span>' + esc(o.titre || "objectif") + '</span><span class="meta">en cours</span></div>').join(""),
+      "Aucun objectif en cours.");
+    const htmlGerer = '<div class="espace-gerer"><button class="bouton" id="espace-gerer" type="button">Gérer notes, fichiers et agenda</button></div>';
 
     zone.innerHTML = page("Mon espace", "Tes tâches, ton agenda, tes notes et tes fichiers, ici même.",
-      htmlTuiles + '<div class="grille-2">' + htmlTaches + "<div>" + htmlProjets + htmlDossiers + "</div></div>"
+      htmlGerer + htmlTuiles + '<div class="grille-2">' + htmlTaches + "<div>" + htmlProjets + htmlDossiers + "</div></div>"
       + '<div class="grille-2">' + htmlAgenda + htmlNotes + "</div>"
       + '<div class="grille-2">' + htmlFichiers + htmlObjectifs + "</div>");
+
+    const gerer = $("espace-gerer");
+    if (gerer) gerer.onclick = () => {
+      const bouton = document.getElementById("espace-bouton");
+      if (bouton) bouton.click();
+      else toast("L’espace complet n’est pas disponible ici.");
+    };
 
     zone.querySelectorAll("[data-tache]").forEach((b) => {
       b.onclick = async () => {
         b.disabled = true;
         try {
           await api("/espace", { method: "POST", body: { action: "tache", op: "fait", id: Number(b.dataset.tache), fait: Number(b.dataset.fait) } });
-          dernierEspace = await api("/espace", { method: "POST", body: { action: "etat" } });
+          await chargerEspace();
           rendreEspace();
         } catch (e) { toast("Tâche non modifiée : " + e.message); b.disabled = false; }
       };
@@ -468,7 +492,7 @@
       champ.disabled = true;
       try {
         await api("/espace", { method: "POST", body: { action: "tache", op: "creer", titre, jour: jourCree } });
-        dernierEspace = await api("/espace", { method: "POST", body: { action: "etat" } });
+        await chargerEspace();
         rendreEspace();
       } catch (err) { toast("Ajout impossible : " + err.message); champ.disabled = false; }
     });

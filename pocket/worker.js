@@ -5890,7 +5890,7 @@ export default {
       }
     }
 
-    if (url.pathname === "/espace" && request.method === "GET") {
+    if ((url.pathname === "/espace" || url.pathname === "/espace/") && (request.method === "GET" || request.method === "HEAD")) {
       return Response.redirect(new URL("/#espace", url).toString(), 302);
     }
 

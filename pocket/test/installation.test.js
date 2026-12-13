@@ -62,7 +62,7 @@ test("la coquille claire (barre latérale, projets, connecteurs) est branchée",
   assert.match(bureau, /const htmlFichiers/, "les fichiers sont dans Mon espace");
   assert.match(bureau, /const htmlObjectifs/, "les objectifs sont dans Mon espace");
   assert.match(js, /location\.hash === "#espace"/, "une ancienne adresse ouvre la vue Mon espace");
-  assert.match(lire("../worker.js"), /url\.pathname === "\/espace" && request\.method === "GET"/, "/espace renvoie vers l'application");
+  assert.match(lire("../worker.js"), /url\.pathname === "\/espace" \|\| url\.pathname === "\/espace\/"/, "/espace renvoie vers l'application");
 });
 
 test("la page et le service worker servent la même version", () => {

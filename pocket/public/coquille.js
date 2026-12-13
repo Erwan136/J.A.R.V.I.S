@@ -61,6 +61,7 @@
   };
 
   function montrerVue(nom) {
+    if (nom !== "espace" && location.hash === "#espace") history.replaceState(null, "", location.pathname + location.search);
     vue = nom;
     Object.keys(CONTENEURS).forEach((cle) => {
       const el = $(CONTENEURS[cle]);
