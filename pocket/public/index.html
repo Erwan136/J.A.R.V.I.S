@@ -546,7 +546,7 @@
     .md { font-size: 14.5px; }
   }
 </style>
-<link rel="stylesheet" href="espace.css?v=146" />
+<link rel="stylesheet" href="espace.css?v=163" />
 </head>
 <body>
 <button id="disposition-flottant" type="button" title="mise en page de l'accueil">☷</button>
@@ -563,13 +563,13 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v162 &middot; automatique</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v163 &middot; automatique</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="matiere-bouton" type="button" title="dossiers et mes chats Gemini">Dossiers</button>
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
     <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="demander une modification de JARVIS" style="display:none">✎<i id="nb-props" hidden></i></button>
-    <a class="hud-bouton" href="/atelier_page?v=160" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
+    <a class="hud-bouton" href="/atelier_page?v=163" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
     <button class="hud-bouton" id="questionnaire-bouton" type="button" title="questionnaire de configuration">📋</button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <a class="hud-bouton" href="/agents_page" title="agents IA" style="text-decoration:none">🤖</a>
@@ -637,7 +637,7 @@
   <button class="mode" data-mode="questions">QUESTIONS</button>
   <button class="mode" data-mode="fluide">CONVERSATION</button>
   <button class="mode mode-pilote" id="pilote-bouton" type="button" aria-haspopup="dialog" title="pilote : actions, applications, sites, écran">PILOTE</button>
-  <button class="barre-plein" id="plein-ecran-bouton" type="button" title="plein écran — masque la barre du navigateur" aria-label="plein écran">⛶</button>
+  <button class="barre-plein" id="plein-ecran-bouton" type="button" title="plein écran — masque la barre du navigateur" aria-label="plein écran" aria-pressed="false">⛶</button>
 </div>
 
 <main class="fil" id="fil">
@@ -760,7 +760,7 @@
   <div class="panneau">
     <div class="panneau-tete">
       <b>Modifications du code</b>
-      <a href="/atelier_page?v=160" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
+      <a href="/atelier_page?v=163" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
       <button id="fermer-propositions" type="button" title="fermer">✕</button>
     </div>
     <form class="demande-agent" id="demande-agent">
@@ -4486,6 +4486,7 @@ if (pleinEcranBouton) {
   const majPleinEcran = () => {
     const actif = !!document.fullscreenElement;
     pleinEcranBouton.classList.toggle("actif", actif);
+    pleinEcranBouton.setAttribute("aria-pressed", actif ? "true" : "false");
     pleinEcranBouton.textContent = actif ? "⤡" : "⛶";
     pleinEcranBouton.title = actif ? "quitter le plein écran" : "plein écran — masque la barre du navigateur";
   };
@@ -5765,7 +5766,7 @@ verifierAcces();
   } catch (e) { /* navigation privee */ }
 })();
 </script>
-<script src="espace.js?v=146"></script>
+<script src="espace.js?v=163"></script>
 <script>
 async function viderHistorique() {
   if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;

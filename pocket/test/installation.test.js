@@ -2,10 +2,35 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
-const manifest = JSON.parse(fs.readFileSync(new URL("../public/manifest.webmanifest", import.meta.url), "utf8"));
+const ici = new URL(".", import.meta.url);
+const lire = (nom) => fs.readFileSync(new URL(nom, ici), "utf8");
+const manifest = JSON.parse(lire("../public/manifest.webmanifest"));
 
 test("le manifeste installe JARVIS sans barre de navigateur", () => {
   assert.equal(manifest.display, "standalone", "standalone garde les boutons de fenêtre");
-  assert.ok(Array.isArray(manifest.display_override), "display_override est requis pour masquer la barre de titre");
-  assert.equal(manifest.display_override[0], "window-controls-overlay");
+  assert.deepEqual(manifest.display_override, ["window-controls-overlay", "fullscreen", "standalone"],
+    "WCO d'abord, puis plein écran : jamais standalone en premier, il garde une barre blanche");
+});
+
+test("le bouton plein écran est présent et accessible", () => {
+  const page = lire("../public/index.html");
+  assert.match(page, /id="plein-ecran-bouton"[^>]*aria-pressed="false"/);
+  assert.match(page, /requestFullscreen/);
+});
+
+test("la page et le service worker servent la même version", () => {
+  const page = lire("../public/index.html");
+  const sw = lire("../public/sw.js");
+  const worker = lire("../worker.js");
+  const version = (/const VERSION = "v(\d+)"/.exec(worker) || [])[1];
+  assert.ok(version, "la version du worker doit être lisible");
+  const attendu = "?v=" + version;
+
+  const dansPage = [...page.matchAll(/\?v=\d+(?:\.\d+)?/g)].map((m) => m[0]).filter((v) => v !== "?v=1.0");
+  assert.ok(dansPage.length >= 3, "la page doit versionner espace.js, espace.css et l'atelier");
+  for (const v of dansPage) assert.equal(v, attendu, "index.html référence " + v + ", attendu " + attendu);
+
+  const dansSw = [...sw.matchAll(/\?v=\d+/g)].map((m) => m[0]);
+  assert.ok(dansSw.length >= 3, "le service worker doit précacher les assets versionnés");
+  for (const v of dansSw) assert.equal(v, attendu, "sw.js précache " + v + ", attendu " + attendu);
 });
