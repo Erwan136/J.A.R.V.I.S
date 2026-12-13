@@ -573,7 +573,7 @@
     <button class="hud-bouton" id="questionnaire-bouton" type="button" title="questionnaire de configuration">📋</button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <a class="hud-bouton" href="/agents_page" title="agents IA" style="text-decoration:none">🤖</a>
-    <button class="hud-bouton" id="espace-reset-bouton" type="button" title="réaménager mon espace de zéro">🧹</button>
+
     <button class="hud-bouton" id="disposition-bouton" type="button" title="changer la mise en page de l'accueil">☷</button>
     <button class="hud-bouton" id="ouvrir-biblio" type="button" title="réponses enregistrées">◫</button>
     <button class="hud-bouton" id="relire" type="button" title="relire la dernière réponse">🔊</button>
@@ -3231,8 +3231,7 @@ async function reamenagerEspaceComplet() {
     toast("Réaménagement impossible : " + String((e && e.message) || e));
   }
 }
-const boutonResetEspace = document.getElementById("espace-reset-bouton");
-if (boutonResetEspace) boutonResetEspace.addEventListener("click", reamenagerEspaceComplet);
+// Bouton réaménager mon espace supprimé
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   if (voilePrefs && !voilePrefs.hidden) voilePrefs.hidden = true;
