@@ -1,8 +1,12 @@
 /* ===== BUREAU — pages internes : réglages, espace, agents, atelier, connecteurs ===== */
 
-#vue-reglages, #vue-espace, #vue-agents, #vue-atelier { overflow-y: auto; }
+#vue-reglages, #vue-espace, #vue-agents, #vue-atelier, #vue-rapport { overflow-y: auto; }
 
 .page { width: 100%; max-width: 860px; margin: 0 auto; padding: 30px 28px 64px; }
+/* Le chat sombre impose 46 px à tous les boutons. Les pages claires gardent
+   la hauteur de leur contenu : une ligne de réglage fait deux lignes. */
+:where(#vue-projet, #vue-connecteurs, #vue-reglages, #vue-espace, #vue-agents, #vue-atelier, #vue-rapport) button,
+:where(.feuille-panneau) button { height: auto; min-width: 0; }
 .page-tete { margin: 0 0 24px; }
 .page-tete h1 { font: 500 28px/1.15 var(--serif); letter-spacing: -0.015em; margin: 0 0 6px; color: var(--texte); }
 .page-tete p { margin: 0; color: var(--doux); font-size: 13.5px; line-height: 1.55; max-width: 580px; }
@@ -25,7 +29,7 @@
 .pastille.ok i { background: var(--vert); }
 
 /* formulaires */
-.champ-carte { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.champ-carte { padding: 16px; display: flex; flex-direction: column; align-items: stretch; gap: 12px; border: 0; background: none; }
 .champ-carte textarea, .champ-carte input[type="text"], .champ-carte input[type="url"], .champ-carte input[type="password"] {
   width: 100%; border: 1px solid var(--trait); background: #fbfaf7; border-radius: 10px;
   padding: 12px 13px; font: inherit; font-size: 13.5px; color: var(--texte);
@@ -81,6 +85,28 @@
 .hist-ligne:hover { background: #fbfaf6; }
 .hist-ligne span { flex: 1; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hist-ligne em { font-style: normal; font-size: 11px; color: var(--faible); }
+
+/* ---------- compte rendu d’une mission ---------- */
+.rapport-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: -12px 0 20px; color: var(--faible); font-size: 12px; }
+.rapport-badge { border: 1px solid var(--trait); border-radius: 999px; padding: 2px 9px; font-size: 11px; }
+.rapport-badge.ok { color: #2f6b4f; border-color: #cfe3d8; background: #f2f8f4; }
+.rapport-badge.ko { color: #8a3b2f; border-color: #eed3cd; background: #fdf3f1; }
+.rapport-but { margin: 0 0 20px; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.rapport-reponse { font-size: 14px; line-height: 1.68; color: var(--texte); }
+.rapport-reponse p { margin: 0 0 10px; }
+.rapport-etapes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.rapport-etape { border-top: 1px solid var(--trait); padding-top: 12px; }
+.rapport-etape:first-child { border-top: 0; padding-top: 0; }
+.rapport-etape-tete { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rapport-num { width: 20px; height: 20px; flex: 0 0 20px; border-radius: 50%; background: var(--surface-2); display: grid; place-items: center; font-size: 11px; color: var(--doux); }
+.rapport-etape-tete b { font-size: 13px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.rapport-etape-tete em { margin-left: auto; font-style: normal; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--faible); white-space: nowrap; }
+.rapport-etape p { margin: 6px 0 0 28px; font-size: 12.5px; line-height: 1.58; color: var(--doux); overflow-wrap: anywhere; }
+.rapport-etape details { margin-left: 28px; }
+.rapport-etape summary { font-size: 12px; color: var(--accent-fonce); cursor: pointer; margin-top: 6px; }
+.rapport-attente { color: var(--faible); font-style: italic; }
+.rapport-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.rapport-actions .bouton { min-height: 34px; padding: 0 14px; }
 
 .courant { border: 1px solid var(--trait); border-radius: 14px; padding: 16px; background: var(--surface); }
 .courant-but { font-size: 13.5px; line-height: 1.5; margin: 0 0 8px; }

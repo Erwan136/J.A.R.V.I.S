@@ -37,7 +37,8 @@ test("la coquille claire (barre latérale, projets, connecteurs) est branchée",
   assert.match(css, /#lateral/);
   assert.match(js, /\/chats/);
   assert.match(js, /\/projets/);
-  assert.match(js, /\/connecteurs/);
+  assert.match(bureau, /\/connecteurs/, "la page des connecteurs est branchée");
+  assert.match(js, /window\.bureauVue/, "la coquille délègue les pages au bureau");
   assert.match(page, /id="vue-reglages"/, "les réglages sont une page interne");
   assert.match(page, /id="vue-espace"/, "Mon espace est une page interne");
   assert.match(page, /id="vue-agents"/, "les agents sont une page interne");
@@ -52,16 +53,31 @@ test("la coquille claire (barre latérale, projets, connecteurs) est branchée",
   assert.ok(fs.existsSync(new URL("../public/connecter_google.cmd", ici)), "le lanceur Windows existe");
   assert.deepEqual(fs.readFileSync(new URL("../public/connecter_google.py", ici)), fs.readFileSync(new URL("../../connecter_google.py", ici)), "le script servi est identique a la source");
   assert.doesNotMatch(bureau, /C:\/Users\/Antoine/, "aucun chemin d'une autre machine dans le guide");
-  assert.match(page, /<button class="lat-lien" id="lat-agents"/, "Agents ouvre une vue interne");
+  assert.match(page, /id="lat-agents"/, "le + des missions ouvre la page des agents");
   assert.match(page, /<button class="lat-lien" id="lat-atelier"/, "Atelier ouvre une vue interne");
   assert.match(page, /<button class="lat-lien" id="lat-reglages"/, "Réglages ouvre une vue interne");
   assert.match(page, /<button class="lat-lien" id="lat-espace"/, "Mon espace ouvre une vue interne");
+  assert.match(page, /id="lat-missions-liste"/, "les missions ont leur liste dans le menu");
+  assert.match(page, /id="vue-rapport"/, "un compte rendu a sa page interne");
+  assert.match(js, /data-rapport=/, "chaque mission ouvre son compte rendu");
+  const ordre = ["id=\"lat-chats-liste\"", "id=\"lat-projets-liste\"", "id=\"lat-missions-liste\"", "id=\"lat-espace\"", "id=\"lat-atelier\"", "id=\"lat-reglages\""]
+    .map((cle) => page.indexOf(cle));
+  assert.ok(ordre.every((n) => n >= 0), "les six entrées du menu existent");
+  assert.deepEqual(ordre.slice().sort((a, b) => a - b), ordre,
+    "ordre du menu : conversations, projets, missions, espace, atelier, réglages");
+  assert.doesNotMatch(page, /id="lat-connecteurs"/, "plus de doublon Connecteurs dans le menu");
+  assert.doesNotMatch(page, /id="lat-projets"/, "plus d'entrée Projets en double");
   assert.doesNotMatch(bureau, /href="\/espace"/, "plus de lien vers une adresse qui renvoie 404");
   assert.match(bureau, /const htmlAgenda/, "l'agenda est dans Mon espace");
   assert.match(bureau, /const htmlNotes/, "les notes sont dans Mon espace");
   assert.match(bureau, /const htmlFichiers/, "les fichiers sont dans Mon espace");
   assert.match(bureau, /const htmlObjectifs/, "les objectifs sont dans Mon espace");
   assert.match(js, /location\.hash === "#espace"/, "une ancienne adresse ouvre la vue Mon espace");
+  assert.match(bureau, /data-vue-page/, "les réglages renvoient vers la page des applications connectées");
+  assert.doesNotMatch(bureau, /outil-qcm|QCM/, "plus de lanceur de QCM dans les réglages");
+  assert.doesNotMatch(bureau, /\["Google", "Gmail, Agenda et Drive"/, "Google n'est plus une ligne séparée");
+  assert.doesNotMatch(bureau, /\["Sites et flux"/, "Sites et flux n'est plus une ligne séparée");
+  assert.equal((bureau.match(/Applications connectées/g) || []).length, 1, "un seul point d'entrée pour les applications");
   assert.match(lire("../worker.js"), /url\.pathname === "\/espace" \|\| url\.pathname === "\/espace\/"/, "/espace renvoie vers l'application");
 });
 

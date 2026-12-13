@@ -6,7 +6,6 @@
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   const I = {
-    personne: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.6 3.5-5.5 7-5.5s6.2 1.9 7 5.5"/></svg>',
     bulle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 5.5h16v11H9l-5 4Z"/><path d="M8 9.5h8M8 12.5h5"/></svg>',
     cerveau: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M9.5 4.5A3 3 0 0 0 6.7 9a3 3 0 0 0 .3 5.4A3.2 3.2 0 0 0 12 18V5.5a1 1 0 0 0-1-1Z"/><path d="M14.5 4.5A3 3 0 0 1 17.3 9a3 3 0 0 1-.3 5.4A3.2 3.2 0 0 1 12 18"/></svg>',
     liste: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg>',
@@ -17,7 +16,6 @@
     robot: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4.5V8M9 13h.01M15 13h.01M9.5 16h5"/></svg>',
     cle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="4"/><path d="m11 11 8 8M16 16l2-2M19 19l2-2"/></svg>',
     pouls: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 4 12 2.5-6h5"/></svg>',
-    qcm: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9.5l1.8 1.8 3-3M8 15.5l1.8 1.8 3-3M14.5 10h2.5M14.5 16h2.5"/></svg>',
     chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg>',
     fleche: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
     coche: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>',
@@ -85,46 +83,50 @@
 
   /* ---------- réglages ---------- */
   const REGLAGES = [
-    ["Personnalisation", [
-      ["Préférences de réponse", "Ton, longueur, émojis et consignes libres", I.bulle, { outil: "outil-prefs" }],
-      ["Mémoire de JARVIS", "Ce qu’il sait de toi, à corriger ou effacer", I.cerveau, { outil: "outil-memoire" }],
-      ["Questionnaire", "Régler JARVIS et la mise en page de ton espace", I.liste, { outil: "outil-questionnaire" }],
+    ["Toi et JARVIS", [
+      ["Préférences de réponse", "Ton, longueur, émojis et consignes libres.", I.bulle, { outil: "outil-prefs" }],
+      ["Mémoire", "Ce que JARVIS retient de toi. À corriger ou à effacer.", I.cerveau, { outil: "outil-memoire" }],
+      ["Questionnaire", "Régler JARVIS et la mise en page de ton espace.", I.liste, { outil: "outil-questionnaire" }],
     ]],
-    ["Connexions", [
-      ["Google", "Gmail, Agenda et Drive", I.google, { feuille: "google" }],
-      ["Sites et flux", "Relier une page, un flux RSS ou une API", I.globe, { feuille: "site" }],
-      ["Synchronisation de l’école", "Lancer le relevé depuis ton PC", I.ecole, { outil: "outil-ecole" }],
-      ["Widget iPhone", "Les données JARVIS sur l’écran d’accueil", I.telephone, { outil: "outil-widget" }],
-      ["Agent autonome", "Captures iPhone, PC en veille et webhooks", I.robot, { outil: "outil-agent" }],
+    ["Applications", [
+      ["Applications connectées", "Google, GitHub, Telegram, ÉcoleDirecte et sites : un seul endroit pour tout brancher.", I.google, { vue: "connecteurs" }],
     ]],
-    ["Appareil et système", [
-      ["Clé de l’appareil", "Relier ce PC à JARVIS", I.cle, { outil: "cle-appareil" }],
-      ["État du système", "Version, clés, services et mémoire", I.pouls, { feuille: "etat" }],
-      ["QCM interactif", "Lancer un questionnaire cliquable", I.qcm, { outil: "outil-qcm" }],
+    ["Appareils", [
+      ["Agent PC", "Relier ce PC pour ouvrir des applications et voir l’écran.", I.cle, { outil: "cle-appareil" }],
+      ["Widget iPhone", "Les données JARVIS sur l’écran d’accueil.", I.telephone, { outil: "outil-widget" }],
+      ["Captures et webhooks", "Recevoir une note, une photo ou une tâche depuis le téléphone.", I.robot, { outil: "outil-agent" }],
+    ]],
+    ["Système", [
+      ["État du système", "Version, services, clés et mémoire. Un seul diagnostic.", I.pouls, { feuille: "etat" }],
     ]],
   ];
 
   function dessinerReglages() {
     const zone = $("vue-reglages");
     if (!zone) return;
-    let corps = '<section class="carte"><div class="rangee" style="cursor:default"><span class="rangee-ico">' + I.personne + "</span>"
-      + '<div class="rangee-texte"><b>Erwan</b><small>JARVIS Personnel · compte local</small></div>'
-      + '<span class="rangee-fin">' + I.cle + "</span></div></section>";
+    let corps = "";
     for (const [titre, lignes] of REGLAGES) {
       corps += '<section class="page-section"><h2>' + esc(titre) + '</h2><div class="carte">'
         + lignes.map(([nom, desc, icone, act]) => {
-          const attr = act.outil ? 'data-outil="' + esc(act.outil) + '"' : 'data-feuille="' + esc(act.feuille) + '"';
+          const attr = act.outil ? 'data-outil="' + esc(act.outil) + '"'
+            : act.vue ? 'data-vue-page="' + esc(act.vue) + '"'
+            : 'data-feuille="' + esc(act.feuille) + '"';
           return '<button class="rangee" type="button" ' + attr + '><span class="rangee-ico">' + icone + "</span>"
             + '<span class="rangee-texte"><b>' + esc(nom) + "</b><small>" + esc(desc) + "</small></span>"
             + '<span class="rangee-fin">' + I.chevron + "</span></button>";
         }).join("") + "</div></section>";
     }
-    zone.innerHTML = page("Réglages", "Tout se règle ici, sans ouvrir une autre page.", corps);
+    zone.innerHTML = page("Réglages", "Ce qui change JARVIS, ce qui le relie, et son état. Tout est ici.", corps);
     if (!zone.dataset.lie) {
       zone.dataset.lie = "1";
       zone.addEventListener("click", (e) => {
-        const b = e.target.closest("[data-outil],[data-feuille]");
+        const b = e.target.closest("[data-outil],[data-feuille],[data-vue-page]");
         if (!b) return;
+        if (b.dataset.vuePage) {
+          if (window.coquilleVue) window.coquilleVue(b.dataset.vuePage);
+          else toast("Cette page n’est pas disponible ici.");
+          return;
+        }
         if (b.dataset.feuille === "google") return feuilleGoogle();
         if (b.dataset.feuille === "site") return feuilleSite();
         if (b.dataset.feuille === "etat") return feuilleEtat();
@@ -149,8 +151,9 @@
         ["École", h.ecoleSync ? "Synchronisée" : "Pas de synchronisation"],
         ["Base D1", h.base === false ? "Absente" : "Disponible"],
       ];
-      corps.innerHTML = '<p>Les services réellement branchés sur le Worker.</p>' + lignes.map(([k, val]) =>
-        '<div class="feuille-ligne"><span>' + esc(k) + "</span><b>" + esc(val) + "</b></div>").join("");
+      corps.innerHTML = '<p>Les services réellement branchés sur le Worker, en une seule vue.</p>' + lignes.map(([k, val]) =>
+        '<div class="feuille-ligne"><span>' + esc(k) + "</span><b>" + esc(val) + "</b></div>").join("")
+        + '<button class="bouton noir" type="button" data-outil="sante-btn">Voir le détail : clés, dictée, mémoire</button>';
     } catch (e) {
       corps.innerHTML = '<p class="feuille-sortie ko">État indisponible : ' + esc(e.message) + "</p>";
     }
@@ -571,6 +574,7 @@
       $("agent-compte").textContent = "0 / 600";
       rendreAgent(d.mission);
       chargerAgents();
+      if (window.coquilleMissions) window.coquilleMissions();
       suivreAgent(d.mission.id);
     } catch (e) {
       toast("Mission impossible : " + e.message);
@@ -594,7 +598,11 @@
         const d = await api("/agents/run", { method: "POST", body: { id } });
         if (!d.mission) { stopAgent(); return; }
         rendreAgent(d.mission);
-        if (d.mission.statut === "fini" || d.mission.erreur) { stopAgent(); chargerAgents(); }
+        if (d.mission.statut === "fini" || d.mission.erreur) {
+          stopAgent();
+          chargerAgents();
+          if (window.coquilleMissions) window.coquilleMissions();
+        }
       } catch (e) {
         stopAgent();
         toast("Suivi interrompu : " + e.message);
@@ -737,7 +745,70 @@
     }, 4000);
   }
 
+  /* ---------- compte rendu d’une mission ---------- */
+  function texteRapport(m) {
+    const lignes = [m.but || "Mission", ""];
+    if (m.cree) lignes.push(new Date(m.cree).toLocaleString("fr-FR"), "");
+    lignes.push("Réponse :", m.reponse || "—", "", "Étapes :");
+    (m.plan || []).forEach((t, i) => {
+      lignes.push((i + 1) + ". " + (t.titre || "étape") + " — " + (t.role || ""));
+      if (t.resultat) lignes.push(t.resultat);
+      lignes.push("");
+    });
+    return lignes.join("\n");
+  }
+
+  function dessinerRapport(m) {
+    const zone = $("vue-rapport");
+    if (!zone || !m) return;
+    const fini = m.statut === "fini";
+    const plan = m.plan || [];
+    const faites = plan.filter((t) => t.resultat).length;
+    const dateCree = m.cree ? new Date(m.cree) : null;
+    const quand = dateCree && !isNaN(dateCree) ? dateCree.toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" }) : "";
+    const badge = fini ? '<span class="rapport-badge ok">terminée</span>'
+      : m.erreur ? '<span class="rapport-badge ko">arrêtée</span>'
+      : '<span class="rapport-badge">en cours · ' + (Number(m.progression) || 0) + " %</span>";
+    const etapes = plan.length ? '<ol class="rapport-etapes">' + plan.map((t, i) => {
+      const res = String(t.resultat || "");
+      const corps = res
+        ? (res.length > 600
+          ? '<details><summary>Voir le résultat</summary><p>' + blancs(res) + "</p></details>"
+          : '<p>' + blancs(res) + "</p>")
+        : '<p class="rapport-attente">Pas encore de résultat.</p>';
+      return '<li class="rapport-etape"><div class="rapport-etape-tete"><span class="rapport-num">' + (i + 1) + "</span><b>" + esc(t.titre || "étape") + "</b><em>" + esc(t.role || "") + "</em></div>" + corps + "</li>";
+    }).join("") + "</ol>" : '<div class="vide-page">Aucune étape enregistrée.</div>';
+    const reponse = m.reponse
+      ? '<div class="rapport-reponse">' + blancs(m.reponse) + "</div>"
+      : m.erreur
+        ? '<p class="feuille-sortie ko">' + esc(m.erreur) + "</p>"
+        : '<div class="vide-page">La réponse finale arrive à la fin de la mission.</div>';
+
+    zone.innerHTML = page("Compte rendu", "Ce que l’agent a fait, étape par étape, et sa réponse.",
+      '<div class="rapport-meta">' + badge + (quand ? "<span>" + esc(quand) + "</span>" : "")
+      + "<span>" + faites + " / " + plan.length + " étapes faites</span></div>"
+      + '<h2 style="font-size:15px;margin:0 0 8px">Mission</h2><p class="rapport-but">' + esc(m.but || "") + "</p>"
+      + '<section class="page-section" style="margin-top:0"><h2>Réponse finale</h2><section class="carte" style="padding:16px">' + reponse + "</section></section>"
+      + '<section class="page-section"><h2>Étapes</h2><section class="carte" style="padding:16px">' + etapes + "</section></section>"
+      + '<div class="rapport-actions"><button class="bouton noir" type="button" id="rapport-copier">Copier le compte rendu</button>'
+      + '<button class="bouton" type="button" id="rapport-nouveau">Nouvelle mission</button>'
+      + '<button class="bouton" type="button" id="rapport-retour">Retour</button></div>');
+    window.jarvis.titre(m.but || "Compte rendu");
+    const copier = $("rapport-copier");
+    if (copier) copier.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(texteRapport(m));
+        toast("Compte rendu copié");
+      } catch (e) { toast("Copie impossible : " + e.message); }
+    };
+    const nouveau = $("rapport-nouveau");
+    if (nouveau) nouveau.onclick = () => { if (window.coquilleVue) window.coquilleVue("agents"); };
+    const retour = $("rapport-retour");
+    if (retour) retour.onclick = () => { if (window.coquilleVue) window.coquilleVue("chat"); };
+  }
+
   /* ---------- entrée ---------- */
+  window.bureauRapport = dessinerRapport;
   window.bureauVue = function (nom) {
     if (nom !== "agents") stopAgent();
     if (nom !== "atelier") stopAtelier();

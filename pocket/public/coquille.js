@@ -22,9 +22,11 @@
 
   let chats = [];
   let projets = [];
-  let connecteurs = null;
+  let missions = [];
   let chatOuvert = "principal";
   let projetOuvert = 0;
+  let rapportOuvert = "";
+  let rapportTitre = "";
   let vue = "chat";
 
   function api(chemin, options) {
@@ -54,10 +56,10 @@
   const CONTENEURS = {
     chat: "vue-chat", projet: "vue-projet", connecteurs: "vue-connecteurs",
     reglages: "vue-reglages", espace: "vue-espace", agents: "vue-agents", atelier: "vue-atelier",
+    rapport: "vue-rapport",
   };
   const LIEN_ACTIF = {
-    projet: "lat-projets", connecteurs: "lat-connecteurs", reglages: "lat-reglages",
-    espace: "lat-espace", agents: "lat-agents", atelier: "lat-atelier",
+    reglages: "lat-reglages", espace: "lat-espace", atelier: "lat-atelier",
   };
 
   function montrerVue(nom) {
@@ -68,18 +70,21 @@
       if (el) el.hidden = cle !== nom;
     });
     document.querySelectorAll(".lat-lien").forEach((b) => b.classList.remove("actif"));
-    if (LIEN_ACTIF[nom]) $(LIEN_ACTIF[nom]).classList.add("actif");
+    const lien = LIEN_ACTIF[nom] ? $(LIEN_ACTIF[nom]) : null;
+    if (lien) lien.classList.add("actif");
     if (nom === "projet") window.jarvis.definirProjet(projetOuvert);
     else if (nom === "chat") {
       const c = chats.find((x) => x.id === chatOuvert);
       window.jarvis.definirProjet(c && c.projet_id ? c.projet_id : 0);
     } else window.jarvis.definirProjet(0);
     majTitre();
+    if (nom !== "rapport" && missions.length) rendreMissions();
     if (window.bureauVue) window.bureauVue(nom);
     if (nom !== "chat" && window.innerWidth <= 760) fermerLateral();
   }
 
   function majTitre() {
+    if (vue === "rapport") { window.jarvis.titre(rapportTitre || "Compte rendu"); return; }
     if (vue === "projet") {
       const p = projets.find((x) => Number(x.id) === Number(projetOuvert));
       window.jarvis.titre(p ? p.titre : "Projet");
@@ -116,6 +121,13 @@
     if (jours <= 7) return "7 derniers jours";
     if (jours <= 30) return "30 derniers jours";
     return "Plus ancien";
+  }
+
+  function jourCourt(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (isNaN(d)) return "";
+    return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
   }
 
   function rendreChats() {
@@ -161,6 +173,46 @@
       '<div class="lat-item' + (vue === "projet" && Number(p.id) === Number(projetOuvert) ? " actif" : "") + '" data-projet="' + esc(p.id) + '">'
       + '<button class="lat-nom" type="button" title="' + esc(p.titre) + '">' + esc(p.titre) + "</button>"
       + "</div>").join("");
+  }
+
+  function rendreMissions() {
+    const liste = $("lat-missions-liste");
+    if (!liste) return;
+    if (!missions.length) {
+      liste.innerHTML = '<div class="lat-vide">Aucune mission. Le + en lance une.</div>';
+      return;
+    }
+    const tri = missions.slice().sort((a, b) => (b.statut === "fini" ? 1 : 0) - (a.statut === "fini" ? 1 : 0));
+    liste.innerHTML = tri.map((m) => {
+      const fini = m.statut === "fini";
+      const etat = fini ? '<small class="ok">' + esc(jourCourt(m.maj || m.cree)) + " · compte rendu</small>"
+        : m.erreur ? '<small class="ko">arrêtée</small>'
+        : '<small>en cours · ' + (Number(m.progression) || 0) + " %</small>";
+      return '<button class="lat-mission' + (String(m.id) === rapportOuvert && vue === "rapport" ? " actif" : "") + '" type="button" data-rapport="' + esc(m.id) + '" title="Ouvrir le compte rendu">'
+        + '<span class="lat-mission-but">' + esc(m.but || "mission") + "</span>" + etat + "</button>";
+    }).join("");
+  }
+
+  async function chargerMissions() {
+    try {
+      const d = await api("/agents");
+      missions = d.missions || [];
+      rendreMissions();
+    } catch (e) { /* le reste du menu reste utilisable */ }
+  }
+
+  async function ouvrirRapport(id) {
+    try {
+      const d = await api("/agents?id=" + encodeURIComponent(id));
+      if (!d.mission) throw new Error("mission introuvable");
+      rapportOuvert = String(d.mission.id || id);
+      rapportTitre = d.mission.but || "Compte rendu";
+      if (window.bureauRapport) window.bureauRapport(d.mission);
+      montrerVue("rapport");
+      rendreMissions();
+    } catch (e) {
+      toast("Compte rendu indisponible : " + e.message);
+    }
   }
 
   async function chargerChats() {
@@ -436,45 +488,6 @@
     rendreProjets();
   }
 
-  /* ---------- connecteurs ---------- */
-  async function dessinerConnecteurs() {
-    if (window.bureauConnecteurs) return window.bureauConnecteurs();
-    const zone = $("vue-connecteurs");
-    zone.innerHTML = '<div class="projet-largeur"><div class="conn-entete"><h1>Connecteurs</h1><p>Reliez JARVIS à vos applications et à vos sites. Chaque carte indique l’état réel : un clic ouvre le réglage ou branche le service.</p></div><div class="conn-grille" id="conn-grille"><div class="conn-note">Chargement…</div></div></div>';
-    window.jarvis.titre("Connecteurs");
-    try {
-      connecteurs = (await api("/connecteurs")).connecteurs || [];
-    } catch (e) {
-      $("conn-grille").innerHTML = '<div class="conn-note">Connecteurs indisponibles : ' + esc(e.message) + "</div>";
-      return;
-    }
-    const lettres = { google: "G", telegram: "T", github: "{ }", ecoledirecte: "ED", sites: "" };
-    $("conn-grille").innerHTML = connecteurs.map((c) => {
-      const logo = c.id === "sites" ? ICONES.globe : (c.id === "google" ? '<span style="font-weight:700">G</span>' : esc(lettres[c.id] || c.nom.slice(0, 2)));
-      return '<article class="conn-carte"><div class="conn-tete"><span class="conn-logo">' + logo + "</span><div><b>" + esc(c.nom) + "</b><small>" + esc(c.famille || "") + "</small></div></div>"
-        + '<p class="conn-desc">' + esc(c.description || "") + "</p>"
-        + '<div class="conn-pied"><span class="conn-etat' + (c.etat === "connecte" ? " ok" : "") + '"><i></i>' + (c.etat === "connecte" ? "Connecté" : "Non connecté") + "</span>"
-        + '<button class="projet-bouton" type="button" data-conn="' + esc(c.id) + '">' + (c.etat === "connecte" ? "Gérer" : "Connecter") + "</button></div></article>";
-    }).join("") + '<div class="conn-note">Google regroupe Gmail, l’agenda et Drive. Les connecteurs non reliés restent visibles : JARVIS ne prétend jamais qu’un service est actif sans l’être.</div>';
-    $("conn-grille").addEventListener("click", async (e) => {
-      const b = e.target.closest("[data-conn]");
-      if (!b) return;
-      const c = connecteurs.find((x) => x.id === b.dataset.conn);
-      if (!c) return;
-      if (c.id === "sites") {
-        const adresse = window.prompt("Adresse du site à relier (RSS ou API)");
-        if (!adresse) return;
-        try {
-          const d = await api("/sites/brancher", { method: "POST", body: { url: adresse } });
-          toast("Site relié : " + (d.titre || d.nom || adresse));
-          dessinerConnecteurs();
-        } catch (err) { toast("Impossible de relier ce site : " + err.message); }
-        return;
-      }
-      if (c.url) window.location.href = c.url;
-    });
-  }
-
   /* ---------- accueil ---------- */
   function heureAccueil() {
     const h = new Date().getHours();
@@ -506,7 +519,7 @@
     if (window.innerWidth <= 760) document.body.classList.add("lat-fermee");
     else if (localStorage.getItem(CLE_LATERAL) === "ferme") document.body.classList.add("lat-fermee");
 
-    await Promise.all([chargerChats(), chargerProjets()]);
+    await Promise.all([chargerChats(), chargerProjets(), chargerMissions()]);
 
     const hash = new URLSearchParams(location.hash.replace(/^#/, ""));
     const demandé = hash.get("chat");
@@ -559,6 +572,8 @@
     if (menu) { e.preventDefault(); e.stopPropagation(); menuChat(menu, menu.dataset.menu); return; }
     const projet = e.target.closest("[data-projet]");
     if (projet) { e.preventDefault(); ouvrirProjet(projet.dataset.projet); return; }
+    const rap = e.target.closest("[data-rapport]");
+    if (rap) { e.preventDefault(); ouvrirRapport(rap.dataset.rapport); return; }
   });
 
   document.addEventListener("DOMContentLoaded", () => {
@@ -568,12 +583,7 @@
     lier("lat-voile", fermerLateral);
     lier("lat-nouveau", () => nouveauChat(0));
     lier("haut-nouveau", () => nouveauChat(0));
-    lier("lat-projets", () => {
-      montrerVue("projet");
-      if (projets.length) ouvrirProjet(projets[0].id); else creerProjet();
-    });
     lier("lat-projet-plus", creerProjet);
-    lier("lat-connecteurs", () => montrerVue("connecteurs"));
     lier("lat-biblio", () => { const b = $("ouvrir-biblio"); if (b) b.click(); });
     lier("lat-dossiers", () => { const b = $("matiere-bouton"); if (b) b.click(); });
     lier("lat-espace", () => montrerVue("espace"));
@@ -586,8 +596,11 @@
   });
 
   window.coquilleDemarrer = demarrer;
+  window.coquilleVue = montrerVue;
+  window.coquilleMissions = chargerMissions;
   window.coquilleRafraichir = async () => {
     await chargerChats();
+    await chargerMissions();
     if (vue === "projet") await chargerProjets();
   };
 })();

@@ -62,13 +62,14 @@ button { cursor: pointer; }
 
 /* ---------- structure ---------- */
 #coquille { display: flex; height: 100%; max-height: var(--hauteur-app, 100dvh); overflow: hidden; background: var(--fond); }
+:where(#lateral) button { height: auto; min-width: 0; }
 #lateral {
   width: 270px; flex: 0 0 270px; display: flex; flex-direction: column; gap: 6px;
   padding: 10px 10px 10px; background: var(--surface-2); border-right: 1px solid var(--trait);
   transition: margin-left .22s ease, opacity .18s ease; overflow: hidden;
   scrollbar-width: thin; scrollbar-color: #d8d2c4 transparent;
 }
-.lat-defile { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #d8d2c4 transparent; padding-right: 1px; }
+.lat-defile { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: #d8d2c4 transparent; padding-right: 1px; }
 .lat-defile::-webkit-scrollbar { width: 8px; }
 .lat-defile::-webkit-scrollbar-thumb { background: #ded8ca; border-radius: 8px; }
 .lat-pied { flex: 0 0 auto; }
@@ -119,7 +120,6 @@ body.lat-fermee #lat-ouvrir { display: grid; }
   font-size: 13px; padding: 2px 0; box-shadow: none;
 }
 .lat-recherche input::placeholder { color: var(--faible); }
-.lat-nav { display: flex; flex-direction: column; gap: 1px; margin-top: 4px; }
 .lat-lien {
   display: flex; align-items: center; gap: 9px; width: 100%; padding: 8px 10px;
   border: 0; border-radius: 8px; background: transparent; color: var(--texte);
@@ -129,7 +129,6 @@ body.lat-fermee #lat-ouvrir { display: grid; }
 .lat-lien.actif { background: #e5e0d4; font-weight: 500; }
 .lat-lien svg { width: 16px; height: 16px; color: var(--doux); flex: 0 0 auto; }
 .lat-lien .lat-fin { margin-left: auto; color: var(--faible); font-size: 12px; }
-.lat-sep { height: 1px; background: var(--trait); margin: 8px 6px 2px; }
 .lat-rubrique {
   display: flex; align-items: center; justify-content: space-between;
   padding: 8px 10px 4px; font-size: 11.5px; font-weight: 500; color: var(--faible); letter-spacing: .04em;
@@ -156,6 +155,16 @@ body.lat-fermee #lat-ouvrir { display: grid; }
 .lat-plus:hover { background: #dcd6c8; color: var(--texte); }
 .lat-plus svg { width: 14px; height: 14px; }
 .lat-vide { padding: 6px 10px 10px; font-size: 12px; color: var(--faible); line-height: 1.5; }
+.lat-courts { margin: 2px 0 4px; }
+.lat-lien.lat-court { padding: 5px 10px; font-size: 12px; color: var(--doux); }
+.lat-lien.lat-court svg { width: 14px; height: 14px; }
+.lat-mission { display: flex; flex-direction: column; align-items: stretch; width: 100%; min-width: 0; overflow: hidden; text-align: left; border: 0; border-radius: 8px; background: transparent; color: var(--texte); padding: 7px 10px; cursor: pointer; }
+.lat-mission:hover { background: #e9e5da; }
+.lat-mission.actif { background: #e5e0d4; }
+.lat-mission-but { display: block; width: 100%; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lat-mission small { display: block; width: 100%; margin-top: 1px; font-size: 11px; color: var(--faible); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lat-mission small.ok { color: #2f6b4f; }
+.lat-mission small.ko { color: #8a3b2f; }
 .lat-pied { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--trait); display: flex; flex-direction: column; gap: 2px; }
 .lat-compte { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border-radius: 8px; margin-top: 2px; font-size: 13px; }
 .lat-compte:hover { background: #e9e5da; }

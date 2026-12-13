@@ -540,9 +540,9 @@
     .md { font-size: 14.5px; }
   }
 </style>
-<link rel="stylesheet" href="espace.css?v=174" />
-<link rel="stylesheet" href="coquille.css?v=174" />
-<link rel="stylesheet" href="bureau.css?v=174" />
+<link rel="stylesheet" href="espace.css?v=175" />
+<link rel="stylesheet" href="coquille.css?v=175" />
+<link rel="stylesheet" href="bureau.css?v=175" />
 </head>
 <body>
 <button id="disposition-flottant" type="button" title="mise en page de l'accueil">☷</button>
@@ -559,13 +559,13 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v174 &middot; automatique</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v175 &middot; automatique</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="matiere-bouton" type="button" title="dossiers et mes chats Gemini">Dossiers</button>
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
     <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="demander une modification de JARVIS" style="display:none">✎<i id="nb-props" hidden></i></button>
-    <a class="hud-bouton" href="/atelier_page?v=174" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
+    <a class="hud-bouton" href="/atelier_page?v=175" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
     <button class="hud-bouton" id="questionnaire-bouton" type="button" title="questionnaire de configuration">📋</button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <a class="hud-bouton" href="/agents_page" title="agents IA" style="text-decoration:none">🤖</a>
@@ -628,24 +628,22 @@
   </div>
   <button class="lat-nouveau" id="lat-nouveau" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span>Nouvelle conversation</span></button>
   <label class="lat-recherche"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-3.6-3.6"/></svg><input id="lat-recherche" type="search" placeholder="Rechercher" autocomplete="off" /></label>
-  <nav class="lat-nav">
-    <button class="lat-lien" id="lat-projets" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 0 1 2-2h3.6l2 2.2h7.4a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2Z"/></svg><span>Projets</span></button>
-    <button class="lat-lien" id="lat-connecteurs" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6.5V3M15 6.5V3M7 6.5h10v3.8a5 5 0 0 1-10 0Z"/><path d="M12 15.3V21"/></svg><span>Connecteurs</span></button>
-    <button class="lat-lien" id="lat-biblio" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M6.5 3.5h11v17l-5.5-3.6-5.5 3.6Z"/></svg><span>Réponses enregistrées</span></button>
-    <button class="lat-lien" id="lat-dossiers" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5h5l2 2.5h9v9H4Z"/><path d="M4 6.5V4.5h6l2 2"/></svg><span>Dossiers et chats Gemini</span></button>
-  </nav>
-  <div class="lat-sep"></div>
   <div class="lat-defile">
+  <div class="lat-rubrique"><span>Conversations</span></div>
+  <div id="lat-chats-liste"></div>
+  <div class="lat-courts">
+    <button class="lat-lien lat-court" id="lat-biblio" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M6.5 3.5h11v17l-5.5-3.6-5.5 3.6Z"/></svg><span>Réponses enregistrées</span></button>
+    <button class="lat-lien lat-court" id="lat-dossiers" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5h5l2 2.5h9v9H4Z"/><path d="M4 6.5V4.5h6l2 2"/></svg><span>Dossiers et chats Gemini</span></button>
+  </div>
   <div class="lat-rubrique"><span>Projets</span><button id="lat-projet-plus" type="button" title="Nouveau projet" aria-label="Nouveau projet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></div>
   <div id="lat-projets-liste"></div>
-  <div class="lat-rubrique"><span>Récents</span></div>
-  <div id="lat-chats-liste"></div>
+  <div class="lat-rubrique"><span>Missions</span><button id="lat-agents" type="button" title="Lancer une mission" aria-label="Lancer une mission"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></div>
+  <div id="lat-missions-liste"></div>
   </div>
   <div class="lat-pied">
     <button class="lat-lien" id="lat-espace" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3.5 10.5 12 3.5l8.5 7v9a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1Z"/><path d="M9.5 20.5v-6h5v6"/></svg><span>Mon espace</span></button>
-    <button class="lat-lien" id="lat-reglages" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.1"/><circle cx="9" cy="17" r="2.1"/></svg><span>Réglages</span></button>
     <button class="lat-lien" id="lat-atelier" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg><span>Atelier</span></button>
-    <button class="lat-lien" id="lat-agents" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4.5V8M9 13h.01M15 13h.01M9.5 16h5"/></svg><span>Agents</span></button>
+    <button class="lat-lien" id="lat-reglages" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.1"/><circle cx="9" cy="17" r="2.1"/></svg><span>Réglages</span></button>
     <div class="lat-compte"><span class="lat-avatar">E</span><span>Erwan<small>JARVIS Personnel</small></span></div>
   </div>
 </aside>
@@ -793,6 +791,7 @@
 <div class="vue" id="vue-projet" hidden></div>
 <div class="vue" id="vue-connecteurs" hidden></div>
 <div class="vue" id="vue-reglages" hidden></div>
+<div class="vue" id="vue-rapport" hidden></div>
 <div class="vue" id="vue-espace" hidden></div>
 <div class="vue" id="vue-agents" hidden></div>
 <div class="vue" id="vue-atelier" hidden></div>
@@ -803,7 +802,7 @@
   <div class="panneau">
     <div class="panneau-tete">
       <b>Modifications du code</b>
-      <a href="/atelier_page?v=174" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
+      <a href="/atelier_page?v=175" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
       <button id="fermer-propositions" type="button" title="fermer">✕</button>
     </div>
     <form class="demande-agent" id="demande-agent">
@@ -5823,9 +5822,9 @@ else verifierAcces();
   } catch (e) { /* navigation privee */ }
 })();
 </script>
-<script src="espace.js?v=174"></script>
-<script src="coquille.js?v=174"></script>
-<script src="bureau.js?v=174"></script>
+<script src="espace.js?v=175"></script>
+<script src="coquille.js?v=175"></script>
+<script src="bureau.js?v=175"></script>
 <script>
 async function viderHistorique() {
   if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;
