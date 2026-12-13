@@ -194,7 +194,7 @@
     rendreChats();
     if (window.innerWidth <= 760) fermerLateral();
     const champ = $("champ");
-    if (champ) setTimeout(() => champ.focus(), 120);
+    if (champ && window.innerWidth > 760 && window.matchMedia("(pointer: fine)").matches) setTimeout(() => champ.focus(), 120);
   }
 
   async function nouveauChat(projetId) {
@@ -250,7 +250,10 @@
         await chargerChats();
         if (chatOuvert === id) window.jarvis.titre(t.trim());
       } else {
-        if (!window.confirm("Supprimer cette conversation ?")) return;
+        const message = id === "principal"
+          ? "Supprimer la conversation principale effacera tout l’historique de JARVIS sur tes appareils. Continuer ?"
+          : "Supprimer cette conversation ?";
+        if (!window.confirm(message)) return;
         try { await api("/chats?id=" + encodeURIComponent(id), { method: "DELETE" }); }
         catch (err) { toast("Suppression impossible"); return; }
         if (chatOuvert === id) await ouvrirChat("principal");
@@ -289,7 +292,7 @@
       + '<div class="projet-actions"><button class="projet-bouton" type="button" id="projet-retour">' + ICONES.retour + "Retour</button>"
       + '<button class="projet-bouton" type="button" id="projet-renommer">' + ICONES.crayon + "Renommer</button>"
       + '<button class="projet-bouton" type="button" id="projet-supprimer">' + ICONES.corbeille + "</button></div></div>"
-      + '<div class="projet-grille"><section class="projet-carte"><h2>Connaissances du projet</h2><p class="projet-sous">Les documents sont lus par JARVIS à chaque question posée dans ce projet.</p>'
+      + '<div class="projet-grille"><section class="projet-carte"><h2>Connaissances du projet</h2><p class="projet-sous">JARVIS s’appuie sur ces documents à chaque question posée dans ce projet (18 000 caractères au total).</p>'
       + docsHtml
       + '<div class="projet-ajout"><label class="projet-bouton" for="projet-fichier">' + ICONES.plus + " Ajouter un fichier</label>"
       + '<input id="projet-fichier" type="file" accept=".txt,.md,.markdown,.csv,.json,.html,.htm,.xml,.yml,.yaml,.js,.ts,.py,.sql,.log,.css" multiple hidden />'
@@ -422,7 +425,7 @@
   /* ---------- connecteurs ---------- */
   async function dessinerConnecteurs() {
     const zone = $("vue-connecteurs");
-    zone.innerHTML = '<div class="projet-largeur"><div class="conn-entete"><h1>Connecteurs</h1><p>Reliez JARVIS à vos applications et à vos sites. Chaque service s’active en un clic, puis reste disponible dans toutes les conversations.</p></div><div class="conn-grille" id="conn-grille"><div class="conn-note">Chargement…</div></div></div>';
+    zone.innerHTML = '<div class="projet-largeur"><div class="conn-entete"><h1>Connecteurs</h1><p>Reliez JARVIS à vos applications et à vos sites. Chaque carte indique l’état réel : un clic ouvre le réglage ou branche le service.</p></div><div class="conn-grille" id="conn-grille"><div class="conn-note">Chargement…</div></div></div>';
     window.jarvis.titre("Connecteurs");
     try {
       connecteurs = (await api("/connecteurs")).connecteurs || [];
@@ -496,6 +499,9 @@
     else if (chats.some((c) => c.id === "principal")) await ouvrirChat("principal");
     else await ouvrirChat("principal");
 
+    const f = $("form");
+    if (f) f.addEventListener("submit", () => setTimeout(() => { const c = $("champ"); if (c) c.style.height = "auto"; }, 0));
+
     const champ = $("champ");
     if (champ) {
       const grandir = () => {
@@ -553,6 +559,7 @@
     lier("lat-projet-plus", creerProjet);
     lier("lat-connecteurs", () => { montrerVue("connecteurs"); dessinerConnecteurs(); });
     lier("lat-biblio", () => { const b = $("ouvrir-biblio"); if (b) b.click(); });
+    lier("lat-dossiers", () => { const b = $("matiere-bouton"); if (b) b.click(); });
     lier("lat-espace", () => { const b = $("espace-bouton"); if (b) b.click(); });
     lier("lat-reglages", () => { const b = $("outils-bouton"); if (b) b.click(); });
     lier("haut-reglages", () => { const b = $("outils-bouton"); if (b) b.click(); });

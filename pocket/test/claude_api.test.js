@@ -185,8 +185,15 @@ test("supprimer un projet detache ses conversations sans les effacer", async () 
   assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS n FROM fil WHERE canal = ?").get("chat:" + chat.id).n, 1);
 });
 
-test("les connecteurs disent la verite sur l'etat reel", async () => {
+test("un jeton Google seul ne suffit pas pour dire connecte", async () => {
   const env = { DB: new D1(), GOOGLE_REFRESH_TOKEN: "jeton" };
+  const { corps } = await appel(env, "/connecteurs");
+  const google = corps.connecteurs.find((c) => c.id === "google");
+  assert.equal(google.etat, "non");
+});
+
+test("les connecteurs disent la verite sur l'etat reel", async () => {
+  const env = { DB: new D1(), GOOGLE_REFRESH_TOKEN: "jeton", GOOGLE_CLIENT_ID: "id", GOOGLE_CLIENT_SECRET: "secret" };
   const { statut, corps } = await appel(env, "/connecteurs");
   assert.equal(statut, 200);
   const parId = Object.fromEntries(corps.connecteurs.map((c) => [c.id, c]));

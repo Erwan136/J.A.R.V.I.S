@@ -61,7 +61,7 @@ button { cursor: pointer; }
 * { -webkit-tap-highlight-color: transparent; }
 
 /* ---------- structure ---------- */
-#coquille { display: flex; height: var(--hauteur-app, 100dvh); overflow: hidden; background: var(--fond); }
+#coquille { display: flex; height: 100%; max-height: var(--hauteur-app, 100dvh); overflow: hidden; background: var(--fond); }
 #lateral {
   width: 270px; flex: 0 0 270px; display: flex; flex-direction: column; gap: 6px;
   padding: 10px 10px 10px; background: var(--surface-2); border-right: 1px solid var(--trait);
@@ -78,8 +78,9 @@ body.lat-fermee #lateral { margin-left: -271px; opacity: 0; }
 #lateral::-webkit-scrollbar-thumb { background: #ded8ca; border-radius: 8px; }
 .scene { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .haut {
-  height: 54px; flex: 0 0 54px; display: flex; align-items: center; gap: 8px;
-  padding: 0 14px; border-bottom: 1px solid transparent;
+  height: calc(54px + env(safe-area-inset-top)); flex: 0 0 calc(54px + env(safe-area-inset-top));
+  display: flex; align-items: center; gap: 8px;
+  padding: env(safe-area-inset-top) 14px 0; border-bottom: 1px solid transparent;
 }
 .haut-titre {
   flex: 1 1 auto; min-width: 0; font-size: 13.5px; font-weight: 500; color: var(--texte);
@@ -244,7 +245,7 @@ body.lat-fermee #lat-ouvrir { display: grid; }
 .raison-reponse { color: var(--faible) !important; font-size: 11.5px !important; }
 
 /* ---------- composeur ---------- */
-.composeur { width: 100%; max-width: 760px; margin: 0 auto; padding: 0 24px 10px; }
+.composeur { width: 100%; max-width: 760px; margin: 0 auto; padding: 0 24px calc(10px + env(safe-area-inset-bottom)); }
 #statut { padding: 0 2px 7px; text-align: center; color: var(--faible); font-size: 11.5px; letter-spacing: 0; text-transform: none; }
 .barre-mode { display: flex; gap: 5px; padding: 0 2px 8px; }
 .mode {
@@ -514,8 +515,8 @@ header { display: none !important; }
   #lat-ouvrir { display: grid; }
   body:not(.lat-fermee) #lat-ouvrir { display: none; }
   .fil { padding: 16px 14px 8px; gap: 22px; }
-  .composeur { padding: 0 12px 8px; }
-  .haut { padding: 0 8px; height: 48px; flex-basis: 48px; }
+  .composeur { padding: 0 12px calc(8px + env(safe-area-inset-bottom)); }
+  .haut { padding: env(safe-area-inset-top) 8px 0; height: calc(48px + env(safe-area-inset-top)); flex-basis: calc(48px + env(safe-area-inset-top)); }
   .haut-titre { font-size: 13px; }
   .ligne.moi { max-width: 92%; }
   .md { font-size: 15.5px; }
