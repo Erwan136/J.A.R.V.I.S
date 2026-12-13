@@ -577,13 +577,13 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v156 &middot; automatique</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v157 &middot; automatique</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="matiere-bouton" type="button" title="dossiers et mes chats Gemini">Dossiers</button>
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
     <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="demander une modification de JARVIS" style="display:none">✎<i id="nb-props" hidden></i></button>
-    <a class="hud-bouton" href="/atelier_page?v=156" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
+    <a class="hud-bouton" href="/atelier_page?v=157" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
     <button class="hud-bouton" id="questionnaire-bouton" type="button" title="questionnaire de configuration">📋</button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <a class="hud-bouton" href="/agents_page" title="agents IA" style="text-decoration:none">🤖</a>
@@ -765,7 +765,7 @@
   <div class="panneau">
     <div class="panneau-tete">
       <b>Modifications du code</b>
-      <a href="/atelier_page?v=156" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
+      <a href="/atelier_page?v=157" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
       <button id="fermer-propositions" type="button" title="fermer">✕</button>
     </div>
     <form class="demande-agent" id="demande-agent">
@@ -775,7 +775,7 @@
     <div class="demande-etat" id="demande-agent-etat"></div>
     <div class="panneau-barre">
       <span style="flex:1 1 auto; font-size:10px; letter-spacing:0.1em; color:var(--muted); line-height:1.6;">
-        Les demandes partent vers l'agent GitHub. Il code, lance les tests, fusionne la PR et Cloudflare publie automatiquement. Aucun message à copier.
+        Les demandes partent vers l'agent GitHub. Il code, lance les tests, fusionne la PR et Cloudflare publie automatiquement. Aucun message à copier, aucun bouton à cliquer.
       </span>
       <button id="rafraichir-propositions" type="button" title="rafraîchir">⟳</button>
       <button id="vider-historique-btn" type="button" title="vider l'historique">🗑</button>
@@ -1635,20 +1635,14 @@ async function suivreDeploiement(p, bouton, depuis, exclure) {
       const texte = actif
         ? "Déploiement " + (d.run.statut === "queued" ? "en attente" : "en cours") + "…"
         : d.deploye === true
-          ? "Fusionnée. Cloudflare publie automatiquement."
+          ? "Publiée sur Cloudflare automatiquement."
           : (d.raison || "Le workflow est terminé sans publication.");
       majSuiviDeploiement(p.id, texte, d.deploye === true ? "ok" : (actif ? "" : "ko"), d.run.url, actif);
       if (!actif) {
         if (d.deploye === true) {
-          toast("déployé sur Cloudflare — preview séparée");
-          const marque = await decider(p.id, "deployee_cloudflare", "Déploiement Cloudflare terminé : la modification est en ligne.");
-          if (marque) {
-            suiviDeploiements.delete(Number(p.id));
-            dessinerPropositions(await majBadge());
-          } else {
-            toast("déployé, mais proposition non marquée");
-            if (bouton && bouton.isConnected) bouton.disabled = false;
-          }
+          toast("publié sur Cloudflare automatiquement");
+          suiviDeploiements.delete(Number(p.id));
+          dessinerPropositions(await majBadge());
         } else if (bouton && bouton.isConnected) {
           bouton.disabled = false;
         }
@@ -3245,7 +3239,7 @@ function etatLisible(statut, cible) {
   if (statut === "attente" || statut === "attente_web") return "patch prêt et testé — la fusion automatique a échoué, valide à la main";
   if (statut === "validee") return "validée — le PC va l'appliquer";
   if (statut === "validee_web") return "validée — l'agent GitHub fusionne";
-  if (statut === "appliquee") return cible === "web" ? "fusionnée — Cloudflare publie automatiquement" : "appliquée et compilée";
+  if (statut === "appliquee") return cible === "web" ? "fusionnée — publication Cloudflare automatique en cours, rien à faire" : "appliquée et compilée";
   if (statut === "deployee_cloudflare") return "en ligne sur Cloudflare";
   if (statut === "en_ligne") return "Cloudflare déployé (ancien statut)";
   if (statut === "refusee") return "échec — aucune modification fusionnée";
@@ -3263,6 +3257,12 @@ function blocProposition(p) {
   etat.textContent = etatLisible(p.statut, p.cible) + " · " + quand(p.maj || p.cree);
   bloc.appendChild(titre);
   bloc.appendChild(etat);
+  if (p.statut === "appliquee" && p.cible === "web" && p.etape) {
+    const note = document.createElement("div");
+    note.className = "prop-suivi ko";
+    note.textContent = p.etape;
+    bloc.appendChild(note);
+  }
   if (p.resume) {
     const pre = document.createElement("pre");
     const ancien = String(p.resume || "");
@@ -3396,7 +3396,7 @@ function dessinerPropositions(liste) {
     aValider.forEach((p) => listeProps.appendChild(blocProposition(p)));
   }
   if (aDeployer.length) {
-    groupe("À mettre en ligne (" + aDeployer.length + ")");
+    groupe("Fusionnées — publication automatique en cours (" + aDeployer.length + ")");
     aDeployer.forEach((p) => listeProps.appendChild(blocProposition(p)));
   }
   if (enPreparation.length) {
@@ -3404,7 +3404,7 @@ function dessinerPropositions(liste) {
     enPreparation.forEach((p) => listeProps.appendChild(blocProposition(p)));
   }
   if (cloudflare.length) {
-    groupe("Cloudflare — preview séparée (" + cloudflare.length + ")");
+    groupe("En ligne sur Cloudflare (" + cloudflare.length + ")");
     cloudflare.forEach((p) => listeProps.appendChild(blocProposition(p)));
   }
   if (enLigne.length) {

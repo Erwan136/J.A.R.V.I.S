@@ -87,6 +87,17 @@ function git(args, options) {
   return exec("git", args, options);
 }
 
+// Hash de main apres une fusion : permet au site de reconnaitre le
+// deploiement exact qui contient la demande.
+function commitMain() {
+  try {
+    git(["fetch", "origin", "main"]);
+    return git(["rev-parse", "--short", "origin/main"]).trim();
+  } catch (e) {
+    return "";
+  }
+}
+
 // fetch() de Node masque la vraie cause ("fetch failed") : on remonte le code
 // reseau (ECONNRESET, ENOTFOUND, UND_ERR_CONNECT_TIMEOUT...) pour diagnostiquer.
 function causeReseau(e) {
@@ -1344,10 +1355,13 @@ async function generer(proposition, cleCB) {
   // branche, conflit), la PR reste ouverte et l'atelier propose la validation.
   try {
     gh(["pr", "merge", branche, "--squash", "--delete-branch"]);
+    // Le hash du commit permet au site de reconnaitre le deploiement exact
+    // qui contient cette demande, puis de la marquer « en ligne » seul.
+    const commit = commitMain();
     await majProposition(
       proposition.id,
       "appliquee",
-      "PR fusionnee automatiquement : " + url + "\n\n"
+      "PR fusionnee automatiquement : " + url + (commit ? " (commit " + commit + ")" : "") + "\n\n"
         + "Tests et build passes. Cloudflare publie le push automatiquement, sans copie ni validation.\n\n"
         + diff,
     );
@@ -1374,11 +1388,7 @@ async function appliquer(proposition) {
   }
   try {
     gh(["pr", "merge", branche, "--squash", "--delete-branch"]);
-    let commit = "";
-    try {
-      git(["fetch", "origin", "main"]);
-      commit = git(["rev-parse", "--short", "origin/main"]).trim();
-    } catch (e) { /* le statut reste utile sans le hash */ }
+    const commit = commitMain();
     await majProposition(
       proposition.id,
       "appliquee",

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 
-import { ressemblance, mecontentement, modelePrincipal, clesGemini, detailsQuota, finJourParis, consigneMode, cleMemoire, categorieMemoire, doitMemoriserAuto, extraitMemoireLocale, memoireDirecte, correspondMemoire, memoireTroisieme, memoireSansConflit, relationMemoire, relationQuestionMemoire, estDouteTache, secoursGratuit, messagesSecours, secoursPossible, lireFluxSecours, appelGemini, envoyerAuSecours, discuterFlux, modeExpert, consigneExpert, besoinRechercheWeb, veutRechercheWeb, statutDemandeWeb, etatAgentCode } from "../worker.js";
+import { ressemblance, mecontentement, modelePrincipal, clesGemini, detailsQuota, finJourParis, consigneMode, cleMemoire, categorieMemoire, doitMemoriserAuto, extraitMemoireLocale, memoireDirecte, correspondMemoire, memoireTroisieme, memoireSansConflit, relationMemoire, relationQuestionMemoire, estDouteTache, secoursGratuit, messagesSecours, secoursPossible, lireFluxSecours, appelGemini, envoyerAuSecours, discuterFlux, modeExpert, consigneExpert, besoinRechercheWeb, veutRechercheWeb, statutDemandeWeb, etatAgentCode, fusionEstPubliee } from "../worker.js";
 import worker from "../worker.js";
 import { CATALOGUE as catalogue } from "../catalogue.js";
 import { normaliserHeure } from "../espace_serveur.js";
@@ -936,6 +936,85 @@ test("etatAgentCode : le dernier run et l'etape en echec sont lisibles", async (
     assert.match(r.derniereEtape, /Tests/);
   } finally {
     globalThis.fetch = ancien;
+  }
+});
+
+test("fusionEstPubliee : une demande fusionnee passe en ligne apres le deploiement", () => {
+  const p = { cible: "web", statut: "appliquee", maj: "2026-12-13T00:36:00.000Z", resume: "PR fusionnee (commit abc1234)" };
+  assert.equal(fusionEstPubliee(p, "abc1234", Date.parse("2026-12-13T00:30:00.000Z")), true);
+  assert.equal(fusionEstPubliee(p, "abc1234def5678901234567890abcdef12345678", 0), true);
+  assert.equal(fusionEstPubliee({ ...p, resume: "" }, "", Date.parse("2026-12-13T00:40:00.000Z")), true);
+  assert.equal(fusionEstPubliee({ ...p, resume: "", maj: "2026-12-13T00:50:00.000Z" }, "", Date.parse("2026-12-13T00:40:00.000Z")), false);
+  assert.equal(fusionEstPubliee({ ...p, statut: "attente_web" }, "abc1234", Date.now()), false);
+  assert.equal(fusionEstPubliee({ ...p, cible: "pc" }, "abc1234", Date.now()), false);
+});
+
+test("/propositions : le serveur marque « en ligne » quand le deploiement a reussi", async () => {
+  const original = globalThis.fetch;
+  const etat = [{
+    id: 7, demande: "test", resume: "PR fusionnee automatiquement : https://github.test/pull/7",
+    statut: "appliquee", cible: "web", cree: "2026-12-13T00:35:00.000Z", maj: "2026-12-13T00:36:00.000Z",
+  }];
+  const db = {
+    prepare(sql) {
+      const s = String(sql);
+      let args = [];
+      const p = {
+        bind(...v) { args = v; return p; },
+        all: async () => {
+          if (/FROM propositions WHERE cible = 'web' AND statut = 'appliquee'/.test(s)) {
+            return { results: etat.filter((x) => x.cible === "web" && x.statut === "appliquee").map((x) => ({ ...x })) };
+          }
+          if (/FROM propositions ORDER BY id DESC/.test(s)) {
+            return { results: etat.slice().sort((a, b) => b.id - a.id).map((x) => ({ ...x })) };
+          }
+          return { results: [] };
+        },
+        first: async () => null,
+        run: async () => {
+          if (/UPDATE propositions SET statut = 'deployee_cloudflare'/.test(s)) {
+            const row = etat.find((x) => x.id === Number(args[1]));
+            if (row) { row.statut = "deployee_cloudflare"; row.maj = args[0]; }
+          }
+          return { success: true, meta: {} };
+        },
+      };
+      return p;
+    },
+    batch: async () => [],
+  };
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("/actions/workflows/") && u.includes("/runs")) {
+      return new Response(JSON.stringify({
+        workflow_runs: [{
+          id: 2, status: "completed", conclusion: "failure",
+          created_at: "2026-12-13T00:50:00Z", head_sha: "ffffffffffffffffffffffffffffffffffffffff",
+          html_url: "https://github.test/run/2", event: "push",
+        }, {
+          id: 1, status: "completed", conclusion: "success",
+          created_at: "2026-12-13T00:40:00Z", head_sha: "abc1234def5678901234567890abcdef12345678",
+          html_url: "https://github.test/run/1", event: "push",
+        }],
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (u.includes("/actions/runs/1/jobs")) {
+      return new Response(JSON.stringify({
+        jobs: [{ name: "deployer", steps: [{ name: "Publier sur Cloudflare", conclusion: "success" }] }],
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response("{}", { status: 404 });
+  };
+  try {
+    const r = await worker.fetch(new Request("https://jarvis.test/propositions", {
+      headers: { "X-Token": "jeton-test" },
+    }), { DB: db, APP_TOKEN: "jeton-test", GH_AGENT_TOKEN: "gh-test" }, { waitUntil: () => {} });
+    assert.equal(r.status, 200);
+    const d = await r.json();
+    assert.equal(d.propositions[0].statut, "deployee_cloudflare");
+    assert.equal(etat[0].statut, "deployee_cloudflare");
+  } finally {
+    globalThis.fetch = original;
   }
 });
 

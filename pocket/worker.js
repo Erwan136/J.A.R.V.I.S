@@ -483,7 +483,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v156";
+const VERSION = "v157";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -3384,6 +3384,7 @@ async function githubJarvis(env, chemin, options) {
   try {
     const r = await fetch("https://api.github.com/repos/" + DEPOT_JARVIS + chemin, {
       ...(options || {}),
+      signal: (options && options.signal) || AbortSignal.timeout(8000),
       headers: {
         "Authorization": "Bearer " + jeton,
         "Accept": "application/vnd.github+json",
@@ -3405,29 +3406,20 @@ function runDeploiementActif(run) {
   return !!run && ["queued", "in_progress", "requested", "waiting", "pending"].includes(String(run.statut || ""));
 }
 
-async function etatDeploiement(env, depuis, exclure) {
-  if (!(await jetonAgent(env))) {
-    return { ok: false, configure: false, erreur: "GH_AGENT_TOKEN absent : le site ne peut pas commander GitHub." };
-  }
-  const r = await githubJarvis(env, "/actions/workflows/" + WORKFLOW_DEPLOIEMENT + "/runs?per_page=10");
-  if (!r.ok) {
-    return { ok: false, configure: true, erreur: "GitHub a refusé la lecture des runs (" + r.statut + ")." };
-  }
-  const runs = (r.donnees && r.donnees.workflow_runs) || [];
-  const seuil = depuis ? new Date(depuis).getTime() - 10000 : 0;
-  const exclusion = Number(exclure) || 0;
-  const run = depuis
-    ? runs.find((x) => Number(x.id) !== exclusion && new Date(x.created_at).getTime() >= seuil)
-    : runs[0];
-  if (!run) return { ok: true, configure: true, en_attente: !!depuis, run: null };
-  const etat = {
+function runDeploiement(run) {
+  return {
     id: Number(run.id),
     statut: String(run.status || ""),
     conclusion: run.conclusion || null,
     url: run.html_url || ("https://github.com/" + DEPOT_JARVIS + "/actions/runs/" + run.id),
     cree: run.created_at,
+    sha: String(run.head_sha || ""),
     evenement: run.event || "",
   };
+}
+
+async function verifierRunDeploiement(env, run) {
+  const etat = runDeploiement(run);
   let deploye = null;
   let raison = "";
   if (etat.statut === "completed") {
@@ -3457,7 +3449,113 @@ async function etatDeploiement(env, depuis, exclure) {
       }
     }
   }
-  return { ok: true, configure: true, run: etat, deploye, raison };
+  return { run: etat, deploye, raison };
+}
+
+async function etatDeploiement(env, depuis, exclure) {
+  if (!(await jetonAgent(env))) {
+    return { ok: false, configure: false, erreur: "GH_AGENT_TOKEN absent : le site ne peut pas commander GitHub." };
+  }
+  const r = await githubJarvis(env, "/actions/workflows/" + WORKFLOW_DEPLOIEMENT + "/runs?per_page=10");
+  if (!r.ok) {
+    return { ok: false, configure: true, erreur: "GitHub a refusé la lecture des runs (" + r.statut + ")." };
+  }
+  const runs = (r.donnees && r.donnees.workflow_runs) || [];
+  const seuil = depuis ? new Date(depuis).getTime() - 10000 : 0;
+  const exclusion = Number(exclure) || 0;
+  const run = depuis
+    ? runs.find((x) => Number(x.id) !== exclusion && new Date(x.created_at).getTime() >= seuil)
+    : runs[0];
+  if (!run) return { ok: true, configure: true, en_attente: !!depuis, run: null };
+  const v = await verifierRunDeploiement(env, run);
+  return { ok: true, configure: true, run: v.run, deploye: v.deploye, raison: v.raison };
+}
+
+// Une demande fusionnee est reellement en ligne quand le deploiement de son
+// commit est termine. Sans ce controle cote serveur, elle restait « a mettre
+// en ligne » a vie des que le panneau etait ferme pendant la publication.
+export function propositionAvant(p, fin) {
+  const maj = Date.parse(String((p && (p.maj || p.cree)) || "")) || 0;
+  return maj > 0 && Number(fin) > 0 && maj <= Number(fin) + 120000;
+}
+
+export function fusionEstPubliee(p, sha, fin) {
+  if (!p || String(p.cible || "") !== "web" || String(p.statut || "") !== "appliquee") return false;
+  const m = /commit\s+([0-9a-f]{7,40})/i.exec(String(p.resume || ""));
+  if (sha && m) {
+    const plein = String(sha).toLowerCase();
+    const court = m[1].toLowerCase();
+    if (plein === court || plein.startsWith(court)) return true;
+  }
+  return propositionAvant(p, fin);
+}
+
+let cachePublications = { quand: 0, valeur: null };
+
+// Dernier deploiement reussi et, si le plus recent a echoue, la raison. Le
+// balayage de plusieurs runs evite qu'un echec recent cache une publication
+// anterieure reussie.
+async function etatPublications(env) {
+  if (Date.now() - cachePublications.quand < 60000) return cachePublications.valeur;
+  cachePublications = { quand: Date.now(), valeur: null };
+  if (!(await jetonAgent(env))) return null;
+  let runs = [];
+  try {
+    const r = await githubJarvis(env, "/actions/workflows/" + WORKFLOW_DEPLOIEMENT + "/runs?per_page=10");
+    if (!r.ok) return null;
+    runs = (r.donnees && r.donnees.workflow_runs) || [];
+  } catch (e) { return null; }
+  const dernier = runs.find((x) => String((x && x.status) || "") === "completed") || null;
+  let raison = "";
+  let finEchec = 0;
+  if (dernier && dernier.conclusion !== "success") {
+    raison = "Publication Cloudflare en échec (" + String(dernier.conclusion || "inconnu") + ").";
+    finEchec = Date.parse(String(dernier.created_at || "")) || 0;
+  }
+  let succes = null;
+  for (const run of runs.slice(0, 6)) {
+    if (String((run && run.status) || "") !== "completed" || run.conclusion !== "success") continue;
+    let v = null;
+    try { v = await verifierRunDeploiement(env, run); } catch (e) { continue; }
+    if (!v || v.deploye !== true) continue;
+    const fin = Date.parse(String(v.run.cree || "")) || 0;
+    if (!fin) continue;
+    succes = { sha: String(v.run.sha || ""), fin };
+    break;
+  }
+  const valeur = { sha: succes ? succes.sha : "", fin: succes ? succes.fin : 0, raison, finEchec };
+  cachePublications.valeur = valeur;
+  return valeur;
+}
+
+async function reconcilierPublications(env) {
+  if (!env || !env.DB) return;
+  const pub = await etatPublications(env);
+  if (!pub) return;
+  let rows = [];
+  try {
+    const r = await env.DB.prepare(
+      "SELECT id, cible, statut, resume, maj, cree, etape FROM propositions WHERE cible = 'web' AND statut = 'appliquee'",
+    ).all();
+    rows = r.results || [];
+  } catch (e) { return; }
+  const maintenant = new Date().toISOString();
+  for (const p of rows) {
+    if (pub.sha && fusionEstPubliee(p, pub.sha, pub.fin)) {
+      try {
+        await env.DB.prepare(
+          "UPDATE propositions SET statut = 'deployee_cloudflare', etape = '', maj = ? WHERE id = ?",
+        ).bind(maintenant, p.id).run();
+      } catch (e) { /* la liste reste lisible */ }
+      continue;
+    }
+    if (pub.raison && propositionAvant(p, pub.finEchec) && String(p.etape || "") !== pub.raison) {
+      try {
+        await env.DB.prepare("UPDATE propositions SET etape = ? WHERE id = ?")
+          .bind(pub.raison.slice(0, 180), p.id).run();
+      } catch (e) { /* la liste reste lisible */ }
+    }
+  }
 }
 
 // Etat reel du dernier passage de l'agent de code. L'atelier affiche cette
@@ -6592,7 +6690,9 @@ export default {
         if (request.method === "GET") {
           const depuis = url.searchParams.get("depuis") || "";
           const exclure = url.searchParams.get("exclure") || "";
-          return json(await etatDeploiement(env, depuis, exclure));
+          const etatDep = await etatDeploiement(env, depuis, exclure);
+          if (etatDep && etatDep.deploye === true) cachePublications = { quand: 0, valeur: null };
+          return json(etatDep);
         }
         if (request.method === "POST") {
           const b = await request.json().catch(() => ({}));
@@ -6645,6 +6745,7 @@ export default {
         await propositionsTable(env);
         const id = Number(url.searchParams.get("id"));
         if (request.method === "GET") {
+          await reconcilierPublications(env);
           if (id) {
             const r = await env.DB.prepare(
               "SELECT id, demande, resume, statut, cible, cree, maj, image, etape, progres, annule FROM propositions WHERE id = ?",

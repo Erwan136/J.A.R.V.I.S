@@ -149,7 +149,7 @@
     </ol>
   </section>
 
-  <p class="pied" id="pied">v156 · agent GitHub · Cloudflare + D1</p>
+  <p class="pied" id="pied">v157 · agent GitHub · Cloudflare + D1</p>
 </main>
 
 <script>
@@ -212,7 +212,8 @@ function texteStatut(p) {
   if (p.statut === "attente_web" || p.statut === "attente") return "La PR est prête, mais la fusion automatique a échoué. Tu peux la valider à la main ci-dessous.";
   if (p.statut === "validee_web") return "Fusion en cours sur GitHub…";
   if (p.statut === "validee") return "Validation transmise au PC…";
-  if (p.statut === "appliquee") return "PR fusionnée. Cloudflare publie automatiquement ; recharge dans une minute.";
+  if (p.statut === "appliquee" && p.etape) return p.etape + " Le site reprendra à la prochaine publication réussie ; rien à cliquer.";
+  if (p.statut === "appliquee") return "PR fusionnée. Cloudflare publie automatiquement ; le statut passe à « en ligne » tout seul, rien à cliquer.";
   if (p.statut === "deployee_cloudflare") return "En ligne sur Cloudflare. La modification est publiée.";
   if (p.statut === "a_confier_freebuff") return "Ancienne demande manuelle. Relance-la : elle partira vers l'agent automatique.";
   if (p.statut === "refusee") return "L'agent n'a pas abouti. Le détail est ci-dessous ; rien n'a été fusionné.";
