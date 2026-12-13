@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>JARVIS · Google</title>
+<style>
+  :root { --fond: #04070d; --ligne: rgba(95, 230, 255, 0.18); --cy: #5fe6ff; --or: #ffb347; --txt: #d8ecf5; --faible: #71869a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100dvh; background: var(--fond); color: var(--txt); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  main { width: min(720px, 100%); margin: 0 auto; padding: 22px 18px 50px; }
+  h1 { margin: 0 0 4px; font-size: 20px; letter-spacing: 0.18em; color: var(--cy); font-weight: 500; }
+  .sous { margin: 0 0 20px; font-size: 10px; letter-spacing: 0.16em; color: var(--faible); text-transform: uppercase; }
+  .carte { border: 1px solid var(--ligne); border-radius: 10px; background: rgba(9, 16, 26, 0.85); padding: 16px; margin-bottom: 16px; }
+  .etat { display: flex; align-items: center; gap: 9px; font-size: 13px; }
+  .point { width: 8px; height: 8px; border-radius: 50%; background: #e5484d; box-shadow: 0 0 8px #e5484d; }
+  .point.ok { background: #52d273; box-shadow: 0 0 8px #52d273; }
+  .etat b { font-weight: 500; }
+  h2 { margin: 0 0 10px; font-size: 11px; letter-spacing: 0.16em; color: var(--or); text-transform: uppercase; font-weight: 500; }
+  ol { margin: 0 0 10px; padding-left: 20px; font-size: 13px; line-height: 1.65; }
+  code { color: var(--cy); font-size: 12.5px; }
+  label { display: block; margin: 14px 0 6px; font-size: 10px; letter-spacing: 0.12em; color: var(--faible); text-transform: uppercase; }
+  textarea { width: 100%; min-height: 130px; resize: vertical; padding: 10px 12px; border: 1px solid var(--ligne); border-radius: 7px; background: #060c14; color: var(--txt); font: inherit; font-size: 12px; line-height: 1.5; }
+  textarea:focus { outline: none; border-color: var(--cy); }
+  button { width: 100%; height: 46px; margin-top: 16px; border: 1px solid rgba(255, 179, 71, 0.45); border-radius: 7px; background: rgba(255, 179, 71, 0.14); color: var(--or); font: inherit; font-size: 12px; letter-spacing: 0.12em; cursor: pointer; }
+  button:active { background: rgba(255, 179, 71, 0.3); }
+  button:disabled { opacity: 0.4; }
+  .sortie { white-space: pre-wrap; font-size: 12px; line-height: 1.55; margin-top: 14px; color: var(--txt); }
+  .erreur { color: #ff8f87; }
+  .aide { font-size: 11px; line-height: 1.6; color: var(--faible); margin: 10px 0 0; }
+  a { color: var(--cy); text-decoration: none; border-bottom: 1px solid rgba(95, 230, 255, 0.35); }
+</style>
+</head>
+<body>
+<main>
+  <h1>J.A.R.V.I.S. · GOOGLE</h1>
+  <p class="sous">Gmail · Drive · Agenda</p>
+
+  <div class="carte">
+    <div class="etat" id="etat"><span class="point" id="point"></span><b id="etat-texte">vérification…</b></div>
+  </div>
+
+  <div class="carte">
+    <h2>Connecter le compte</h2>
+    <ol>
+      <li>Sur le PC, ouvre le dossier <code>jarvis</code>.</li>
+      <li>Lance <code>connecter_google.py</code> une fois et autorise Gmail et Drive.</li>
+      <li>Ouvre <code>google_token.json</code> avec le Bloc-notes, copie tout.</li>
+      <li>Colle le contenu ci-dessous, puis enregistre.</li>
+    </ol>
+    <label for="token">Contenu de google_token.json</label>
+    <textarea id="token" autocomplete="off" spellcheck="false" placeholder='{"token":"...","refresh_token":"...","client_id":"...","client_secret":"..."}'></textarea>
+    <label for="client">Contenu de client_secret.json (seulement si le jeton n'a pas client_id)</label>
+    <textarea id="client" autocomplete="off" spellcheck="false" placeholder='{"installed":{"client_id":"...","client_secret":"..."}}'></textarea>
+    <button id="enregistrer" type="button">ENREGISTRER ET TESTER</button>
+    <div class="sortie" id="sortie"></div>
+    <p class="aide">Le dossier est <code>C:\Users\Antoine\jarvis</code>. Ces valeurs restent dans ta base Cloudflare : ne les colle pas dans un message. Si <code>google_token.json</code> n'existe pas, lance <code>connecter_google.py</code>. S'il demande <code>client_secret.json</code>, crée un client OAuth « Desktop app » sur <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">console.cloud.google.com/apis/credentials</a>, puis relance le script.</p>
+  </div>
+
+  <p class="aide"><a href="/">retour à JARVIS</a></p>
+</main>
+<script>
+(function () {
+  var point = document.getElementById("point");
+  var etatTexte = document.getElementById("etat-texte");
+  var sortie = document.getElementById("sortie");
+  var bouton = document.getElementById("enregistrer");
+
+  function dire(texte, erreur) {
+    sortie.textContent = texte;
+    sortie.className = "sortie" + (erreur ? " erreur" : "");
+  }
+
+  fetch("/health", { cache: "no-store" })
+    .then(function (r) { return r.json(); })
+    .then(function (h) {
+      if (h && h.google) {
+        point.className = "point ok";
+        etatTexte.textContent = "Jeton Google actif.";
+      } else {
+        var err = h && h.googleErreur ? String(h.googleErreur) : "";
+        if (err.indexOf("/google") >= 0) err = "";
+        etatTexte.textContent = "Pas encore connecté" + (err ? " — " + err : ".");
+      }
+    })
+    .catch(function () { etatTexte.textContent = "état indisponible"; });
+
+  bouton.addEventListener("click", function () {
+    var token = document.getElementById("token").value.trim();
+    var client = document.getElementById("client").value.trim();
+    if (!token) { dire("Colle d'abord le contenu de google_token.json.", true); return; }
+    bouton.disabled = true;
+    dire("vérification auprès de Google…");
+    fetch("/google/enregistrer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: token, client: client }),
+    })
+      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+      .then(function (res) {
+        bouton.disabled = false;
+        if (!res.ok || !res.d.ok) {
+          dire("Échec : " + ((res.d && res.d.erreur) || "réponse invalide"), true);
+          return;
+        }
+        var details = [];
+        if (res.d.email) details.push("Gmail : " + res.d.email);
+        else details.push("Gmail : refusé ou non vérifié — coche Gmail dans connecter_google.py");
+        if (res.d.drive) details.push("Drive : accessible");
+        else details.push("Drive : refusé — relance connecter_google.py en cochant Drive");
+        if (res.d.email && res.d.drive) {
+          point.className = "point ok";
+          etatTexte.textContent = "Gmail et Drive sont connectés.";
+        } else if (res.d.email) {
+          point.className = "point";
+          etatTexte.textContent = "Jeton enregistré, mais Drive est refusé.";
+        } else if (res.d.drive) {
+          point.className = "point";
+          etatTexte.textContent = "Jeton enregistré, mais Gmail n'est pas vérifié.";
+        } else {
+          point.className = "point";
+          etatTexte.textContent = "Jeton enregistré, mais Gmail et Drive sont refusés.";
+        }
+        dire("Enregistré. " + details.join(" · ") + "\nTu peux revenir au chat et redemander ton dernier mail.");
+        document.getElementById("token").value = "";
+        document.getElementById("client").value = "";
+      })
+      .catch(function () {
+        bouton.disabled = false;
+        dire("Connexion impossible. Vérifie le réseau et réessaie.", true);
+      });
+  });
+})();
+</script>
+</body>
+</html>

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 
-import { ressemblance, mecontentement, modelePrincipal, clesGemini, detailsQuota, finJourParis, consigneMode, cleMemoire, categorieMemoire, doitMemoriserAuto, extraitMemoireLocale, memoireDirecte, correspondMemoire, memoireTroisieme, memoireSansConflit, relationMemoire, relationQuestionMemoire, estDouteTache, secoursGratuit, messagesSecours, secoursPossible, lireFluxSecours, appelGemini, envoyerAuSecours, discuterFlux, modeExpert, consigneExpert, besoinRechercheWeb, veutRechercheWeb, statutDemandeWeb, etatAgentCode, fusionEstPubliee } from "../worker.js";
+import { ressemblance, mecontentement, modelePrincipal, clesGemini, detailsQuota, finJourParis, consigneMode, cleMemoire, categorieMemoire, doitMemoriserAuto, extraitMemoireLocale, memoireDirecte, correspondMemoire, memoireTroisieme, memoireSansConflit, relationMemoire, relationQuestionMemoire, estDouteTache, secoursGratuit, messagesSecours, secoursPossible, lireFluxSecours, appelGemini, envoyerAuSecours, discuterFlux, modeExpert, consigneExpert, besoinRechercheWeb, veutRechercheWeb, statutDemandeWeb, etatAgentCode, fusionEstPubliee, extraireIdentifiantsGoogle } from "../worker.js";
 import worker from "../worker.js";
 import { CATALOGUE as catalogue } from "../catalogue.js";
 import { normaliserHeure } from "../espace_serveur.js";
@@ -1024,6 +1024,60 @@ test("public/atelier_page.html : le script se compile", () => {
   assert.ok(scripts.length > 0, "aucun script dans l'atelier");
   for (const script of scripts) {
     assert.doesNotThrow(() => new Function(script), "script de l'atelier invalide");
+  }
+});
+
+test("google : le fichier google_token.json suffit pour connecter Gmail et Drive", () => {
+  const token = JSON.stringify({
+    client_id: "cid.apps.googleusercontent.com",
+    client_secret: "secret",
+    refresh_token: "refresh",
+  });
+  assert.deepEqual(extraireIdentifiantsGoogle("", token), {
+    clientId: "cid.apps.googleusercontent.com",
+    clientSecret: "secret",
+    refresh: "refresh",
+  });
+});
+
+test("google : client_secret.json et jeton séparés sont acceptés", () => {
+  const client = JSON.stringify({ installed: { client_id: "cid2", client_secret: "secret2" } });
+  const token = JSON.stringify({ refresh_token: "refresh2" });
+  assert.deepEqual(extraireIdentifiantsGoogle(client, token), {
+    clientId: "cid2",
+    clientSecret: "secret2",
+    refresh: "refresh2",
+  });
+});
+
+test("google : un contenu illisible ne connecte rien", () => {
+  assert.deepEqual(extraireIdentifiantsGoogle("pas du json", ""), {
+    clientId: "",
+    clientSecret: "",
+    refresh: "",
+  });
+});
+
+test("/google : la page de connexion est fermée sans session", async () => {
+  const r = await worker.fetch(new Request("https://jarvis.test/google"), {});
+  assert.equal(r.status, 302);
+});
+
+test("/google/enregistrer : refuse un enregistrement sans session", async () => {
+  const r = await worker.fetch(new Request("https://jarvis.test/google/enregistrer", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  }), {});
+  assert.equal(r.status, 401);
+});
+
+test("public/google.html : le script se compile", () => {
+  const html = fs.readFileSync(path.join(POCKET, "public", "google.html"), "utf8");
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  assert.ok(scripts.length > 0);
+  for (const script of scripts) {
+    assert.doesNotThrow(() => new Function(script), "script google.html invalide");
   }
 });
 

@@ -61,14 +61,15 @@ const SYSTEM = [
   "Tu peux agir sur son PC Windows avec l'outil action_pc (ouvrir un site, ouvrir un dossier, capture d'ecran, verrouiller, eteindre) :",
   "tu appelles l'outil, l'action apparait dans son espace, et son agent local l'execute. Ne dis jamais que c'est impossible sans avoir essaye.",
   "Si l'agent local ne repond pas, dis en une demi-phrase que l'action attend son PC, sans inventer de panne. Pour un fichier local introuvable, cherche-le dans Drive. Ne dis jamais que tu n'as accès à aucune donnée.",
-  "Pour Drive, tu vois les noms, types, dates et liens des fichiers, mais pas leur contenu :",
-  "ne propose pas de lire un fichier, tu peux seulement le retrouver et donner son lien.",
+  "Pour Drive, tu cherches un fichier avec drive_chercher, puis tu lis son texte avec drive_lire : ne devine jamais son contenu.",
+  "drive_lire lit les Google Docs, Sheets, Slides et les fichiers texte ; pour un PDF, une image ou un Word, dis que le contenu n'est pas lisible directement.",
   "Quand une capture d'écran est jointe, tu décris uniquement ce qui est vraiment visible : fenêtre active, texte, bouton, message d'erreur. Tu réponds à partir de l'image et tu n'inventes rien.",
   "Tu peux agir : creer un rendez-vous, creer une tache, chercher un contact, envoyer un mail",
   "Regle de rangement : un rendez-vous, un calendrier, un agenda ou une heure precise vont dans l'agenda (creer_evenement). Une chose a faire sans heure fixe va dans les taches (creer_tache). Ne mets jamais un rendez-vous dans les taches.",
   "(uniquement si on te demande explicitement d'envoyer), chercher, lire ou supprimer un mail,",
   "creer un dossier ou ecrire un fichier dans Drive.",
   "Pour un mail, tu le retrouves avec gmail_chercher puis tu le lis avec gmail_lire : ne devine jamais son contenu.",
+  "Si un outil Google répond que Google n'est pas connecté, dis à Monsieur d'ouvrir /google une fois et de coller google_token.json ; ne prétends jamais avoir lu le Drive ou Gmail sans l'avoir fait.",
   "Tu ne supprimes un mail que si Monsieur le demande clairement ; la corbeille (recuperable) est le defaut,",
   "et tu ne supprimes definitivement que s'il reclame explicitement une suppression sans retour.",
   "Pour nettoyer beaucoup de mails d'un coup, tu as gmail_vider (jusqu'a 2000 par appel) : ce n'est pas interdit par Google,",
@@ -280,6 +281,7 @@ const SYSTEM_Q = [
   "Pour une image, tu n'en insères une au format ![légende](https://...) que si l'adresse est réelle et stable ;" +
   "sinon tu décris, ou tu donnes le lien de la page qui la contient.",
   "Quand une capture d'écran est jointe, tu décris précisément ce qui est visible (fenêtre, texte, bouton, erreur) et tu réponds à partir de cette image, sans inventer ce qui n'est pas à l'écran.",
+  "Pour Drive, utilise drive_chercher puis drive_lire ; ne devine jamais le contenu d'un fichier.",
   "Tu peux mettre du gras pour les mots clés, des citations > pour une définition, et du code entre accents graves si c'est technique.",
   "Longueur : de quoi répondre vraiment, en général 200 à 450 mots, jamais du remplissage.",
   "Le ton reste posé et légèrement pince-sans-rire, mais ici l'information et la structure passent d'abord.",
@@ -485,7 +487,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v159";
+const VERSION = "v160";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -751,30 +753,112 @@ function quand() {
 let cacheGoogle = { tok: "", exp: 0 };
 let googleErreur = "";
 
-async function jetonGoogle(env) {
-  if (cacheGoogle.tok && Date.now() < cacheGoogle.exp) return cacheGoogle.tok;
-  if (!env.GOOGLE_REFRESH_TOKEN || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
-    googleErreur = "identifiants Google absents";
+function objetJson(texte) {
+  try {
+    const v = JSON.parse(String(texte || ""));
+    return v && typeof v === "object" ? v : null;
+  } catch (e) {
     return null;
   }
+}
+
+// Accepte le fichier google_token.json de google-auth (il contient déjà
+// client_id et client_secret) ou le fichier client_secret.json de Google.
+function extraireIdentifiantsGoogle(clientTexte, tokenTexte) {
+  const client = objetJson(clientTexte) || {};
+  const token = objetJson(tokenTexte) || {};
+  const bloc = client.installed || client.web || client;
+  return {
+    clientId: String(bloc.client_id || token.client_id || "").trim(),
+    clientSecret: String(bloc.client_secret || token.client_secret || "").trim(),
+    refresh: String(token.refresh_token || "").trim(),
+  };
+}
+
+// La page /google peut enregistrer les valeurs dans D1 : plus besoin de les
+// remettre dans Cloudflare à chaque deploiement. Les secrets d'environnement
+// restent le secours si la base est vide.
+async function identifiantsGoogle(env) {
+  const out = { clientId: "", clientSecret: "", refresh: "" };
+  if (env && env.DB) {
+    try {
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT)").run();
+      const { results } = await env.DB.prepare(
+        "SELECT cle, valeur FROM reglages WHERE cle IN ('google_client_id','google_client_secret','google_refresh_token')",
+      ).all();
+      for (const r of results || []) {
+        if (r.cle === "google_client_id") out.clientId = String(r.valeur || "").trim();
+        if (r.cle === "google_client_secret") out.clientSecret = String(r.valeur || "").trim();
+        if (r.cle === "google_refresh_token") out.refresh = String(r.valeur || "").trim();
+      }
+    } catch (e) { /* base indisponible : on passe aux secrets */ }
+  }
+  if (!out.clientId) out.clientId = String((env && env.GOOGLE_CLIENT_ID) || "").trim();
+  if (!out.clientSecret) out.clientSecret = String((env && env.GOOGLE_CLIENT_SECRET) || "").trim();
+  if (!out.refresh) out.refresh = String((env && env.GOOGLE_REFRESH_TOKEN) || "").trim();
+  return out;
+}
+
+async function echangeGoogle(id) {
   const r = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
-      client_id: env.GOOGLE_CLIENT_ID,
-      client_secret: env.GOOGLE_CLIENT_SECRET,
-      refresh_token: env.GOOGLE_REFRESH_TOKEN,
+      client_id: id.clientId,
+      client_secret: id.clientSecret,
+      refresh_token: id.refresh,
       grant_type: "refresh_token",
     }),
   });
   const d = await r.json().catch(() => ({}));
-  if (d.access_token) {
-    cacheGoogle = { tok: d.access_token, exp: Date.now() + 45 * 60000 };
-    googleErreur = "";
-  } else {
-    googleErreur = String(d.error_description || d.error || ("HTTP " + r.status)).slice(0, 160);
+  if (!d.access_token) {
+    return {
+      ok: false,
+      code: String(d.error || ""),
+      erreur: String(d.error_description || d.error || ("HTTP " + r.status)).slice(0, 200),
+    };
   }
-  return d.access_token || null;
+  return { ok: true, tok: d.access_token };
+}
+
+// Verifie qu'un jeton colle par Monsieur permet vraiment de lire Gmail et
+// Drive, avant de l'enregistrer. Une erreur claire evite d'enregistrer un
+// jeton mort et de laisser croire que tout est connecte.
+async function testerGoogle(id) {
+  const e = await echangeGoogle(id);
+  if (!e.ok) return e;
+  const h = { Authorization: "Bearer " + e.tok };
+  let email = "";
+  try {
+    const g = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/profile", { headers: h });
+    if (g.ok) email = String((await g.json()).emailAddress || "");
+  } catch (e) { /* Gmail non verifie, le jeton reste valable */ }
+  let drive = false;
+  try {
+    const v = await fetch("https://www.googleapis.com/drive/v3/files?pageSize=1&fields=files(id)", { headers: h });
+    drive = v.ok;
+  } catch (e) { /* Drive non verifie */ }
+  return { ok: true, email, drive };
+}
+
+async function jetonGoogle(env) {
+  if (cacheGoogle.tok && Date.now() < cacheGoogle.exp) return cacheGoogle.tok;
+  const id = await identifiantsGoogle(env);
+  if (!id.clientId || !id.clientSecret || !id.refresh) {
+    googleErreur = "Google n'est pas connecté — ouvre /google";
+    return null;
+  }
+  const e = await echangeGoogle(id);
+  if (e.ok) {
+    cacheGoogle = { tok: e.tok, exp: Date.now() + 45 * 60000 };
+    googleErreur = "";
+    return e.tok;
+  }
+  cacheGoogle = { tok: "", exp: 0 };
+  googleErreur = /invalid_grant/i.test(e.code)
+    ? "autorisation Google expirée — reconnecte /google"
+    : e.erreur.slice(0, 160);
+  return null;
 }
 
 const TEMPS = {
@@ -1352,7 +1436,8 @@ function genreDrive(mime) {
 }
 
 const MOTS_VIDES = ["avec", "pour", "dans", "quoi", "quel", "quels", "quelle", "quelles",
-  "peux", "avoir", "donne", "trouve", "cherche", "fichier", "fichiers", "document",
+  "peux", "avoir", "donne", "trouve", "trouver", "cherche", "chercher", "recherche",
+  "lis", "lire", "texte", "textes", "fichier", "fichiers", "document",
   "documents", "dossier", "dossiers", "drive", "google", "monsieur", "aussi", "mon",
   "mes", "les", "des", "une", "que", "qui", "est", "sur", "ton", "ordinateur"];
 
@@ -1382,6 +1467,62 @@ async function drive(tok, texte) {
       + (quand ? " modifie le " + quand : "")
       + (f.webViewLink ? " " + f.webViewLink : "");
   }).join("\n");
+}
+
+async function driveChercher(tok, a) {
+  const requete = String((a && a.requete) || "").trim();
+  const max = Math.max(1, Math.min(20, parseInt(a && a.max, 10) || 10));
+  const mots = (requete.toLowerCase().match(/[a-z\u00e0-\u00ff0-9]{3,}/g) || [])
+    .filter((m) => MOTS_VIDES.indexOf(m) < 0).slice(0, 5);
+  let filtre = "trashed = false";
+  if (mots.length) {
+    // fullText cherche aussi dans le contenu des Docs et des fichiers texte :
+    // « mes textes sur le Drive » ne doit pas dependre du seul nom du fichier.
+    filtre += " and (" + mots.map((m) => {
+      const mot = m.replace(/'/g, "");
+      return "(name contains '" + mot + "' or fullText contains '" + mot + "')";
+    }).join(" or ") + ")";
+  }
+  const u = "https://www.googleapis.com/drive/v3/files?pageSize=" + max
+    + "&orderBy=modifiedTime desc&includeItemsFromAllDrives=true&supportsAllDrives=true"
+    + "&fields=" + encodeURIComponent("files(id,name,mimeType,modifiedTime,size,webViewLink)")
+    + "&q=" + encodeURIComponent(filtre);
+  const r = await fetch(u, { headers: { Authorization: "Bearer " + tok } });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) return "Drive indisponible (" + r.status + ") " + String((d.error && d.error.message) || "").slice(0, 160);
+  const fs = d.files || [];
+  if (!fs.length) return "Aucun fichier Drive ne correspond à « " + requete + " ».";
+  return fs.map((f) => "- " + f.name + " [" + genreDrive(f.mimeType) + "]"
+    + (f.modifiedTime ? " modifié le " + new Date(f.modifiedTime).toLocaleDateString("fr-FR") : "")
+    + "\n  id: " + f.id + (f.webViewLink ? "\n  " + f.webViewLink : "")).join("\n");
+}
+
+async function driveLire(tok, a) {
+  const id = String((a && a.id) || "").trim();
+  if (!id) return "identifiant manquant : utilise d'abord drive_chercher.";
+  const base = "https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(id);
+  const mr = await fetch(base + "?fields=id,name,mimeType,size&supportsAllDrives=true", {
+    headers: { Authorization: "Bearer " + tok },
+  });
+  const meta = await mr.json().catch(() => ({}));
+  if (!mr.ok) return "fichier illisible (" + mr.status + ") " + String((meta.error && meta.error.message) || "").slice(0, 140);
+  const mime = String(meta.mimeType || "");
+  const nom = String(meta.name || "fichier");
+  let url = "";
+  if (mime === "application/vnd.google-apps.document") url = base + "/export?mimeType=text/plain";
+  else if (mime === "application/vnd.google-apps.spreadsheet") url = base + "/export?mimeType=text/csv";
+  else if (mime === "application/vnd.google-apps.presentation") url = base + "/export?mimeType=text/plain";
+  else if (/^text\//.test(mime) || /^(application\/json|application\/xml)(;|$)/.test(mime)) {
+    url = base + "?alt=media&supportsAllDrives=true";
+  } else {
+    return "« " + nom + " » est un " + genreDrive(mime) + " : son contenu n'est pas lisible directement. Demande un Google Doc ou un fichier texte.";
+  }
+  const r = await fetch(url, { headers: { Authorization: "Bearer " + tok } });
+  if (!r.ok) return "lecture de « " + nom + " » impossible (" + r.status + ").";
+  const texte = await r.text();
+  if (!texte.trim()) return "« " + nom + " » est vide.";
+  return "Contenu de « " + nom + " » :\n\n" + texte.slice(0, 8000)
+    + (texte.length > 8000 ? "\n\n[suite coupée]" : "");
 }
 
 async function ecoleStocker(env, texte) {
@@ -1545,7 +1686,7 @@ async function amorcerCatalogue(env) {
 let dernierDiag = 0;
 let dernierDiagEcole = 0;
 
-export { amorcerCatalogue, gmailVider, ressemblance, mecontentement, modelePrincipal, clesGemini, consigneMode, cleMemoire, categorieMemoire, doitMemoriserAuto, extraitMemoireLocale, memoireDirecte, correspondMemoire, memoireTroisieme, memoireSansConflit, relationMemoire, relationQuestionMemoire, estDouteTache, secoursGratuit, messagesSecours, secoursPossible, lireFluxSecours, appelGemini, envoyerAuSecours, discuterFlux, modeExpert, consigneExpert, besoinRechercheWeb, statutDemandeWeb, etatAgentCode };
+export { amorcerCatalogue, gmailVider, ressemblance, mecontentement, modelePrincipal, clesGemini, consigneMode, cleMemoire, categorieMemoire, doitMemoriserAuto, extraitMemoireLocale, memoireDirecte, correspondMemoire, memoireTroisieme, memoireSansConflit, relationMemoire, relationQuestionMemoire, estDouteTache, secoursGratuit, messagesSecours, secoursPossible, lireFluxSecours, appelGemini, envoyerAuSecours, discuterFlux, modeExpert, consigneExpert, besoinRechercheWeb, statutDemandeWeb, etatAgentCode, extraireIdentifiantsGoogle };
 
 async function lireSite(env, nom) {
   const cherche = String(nom || "").trim();
@@ -4199,6 +4340,26 @@ const OUTILS = [{
         required: ["nom", "contenu"],
       },
     },
+    {
+      name: "drive_chercher",
+      description: "Cherche des fichiers dans Google Drive par mots du nom ou du contenu. Si aucun mot précis n'est donné, renvoie les fichiers récents. Renvoie l'identifiant, le type, la date et le lien.",
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          requete: { type: "STRING", description: "mots du fichier, par exemple controle histoire ; vide pour les fichiers récents" },
+          max: { type: "INTEGER", description: "nombre de fichiers, 10 par defaut" },
+        },
+      },
+    },
+    {
+      name: "drive_lire",
+      description: "Lit le texte d'un fichier Google Drive : Google Docs, Sheets, Slides, fichier texte, JSON ou CSV. Utilise l'identifiant donne par drive_chercher.",
+      parameters: {
+        type: "OBJECT",
+        properties: { id: { type: "STRING", description: "identifiant renvoye par drive_chercher" } },
+        required: ["id"],
+      },
+    },
   ],
 }];
 
@@ -4505,7 +4666,7 @@ async function executerOutil(nom, args, env, attente) {
     }
   }
   const tok = await jetonGoogle(env);
-  if (!tok) return "Google indisponible : autorisation manquante.";
+  if (!tok) return "Google n'est pas connecté : ouvre /google, colle le contenu de google_token.json, puis réessaie.";
   try {
     if (nom === "creer_evenement") return await creerEvenement(tok, args || {});
     if (nom === "annuler_evenement") return await annulerEvenement(tok, args || {});
@@ -4519,6 +4680,8 @@ async function executerOutil(nom, args, env, attente) {
     if (nom === "gmail_vider") return await gmailVider(tok, args || {});
     if (nom === "creer_dossier_drive") return await creerDossierDrive(tok, (args || {}).nom);
     if (nom === "ecrire_note_drive") return await ecrireNoteDrive(tok, args || {});
+    if (nom === "drive_chercher") return await driveChercher(tok, args || {});
+    if (nom === "drive_lire") return await driveLire(tok, args || {});
     return "outil inconnu : " + nom;
   } catch (e) {
     return "erreur outil " + nom + " : " + String((e && e.message) || e);
@@ -6973,6 +7136,39 @@ export default {
       } catch (e) {
         return json({ ok: false, erreur: String((e && e.message) || e) }, 500);
       }
+    }
+
+    if (url.pathname === "/google" && request.method === "GET") {
+      if (!(await sessionValide(request, env))) return Response.redirect(url.origin + "/", 302);
+      const page = await env.ASSETS.fetch(new Request(new URL("/google.html", url), { headers: request.headers }));
+      return new Response(page.body, {
+        status: page.status,
+        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+      });
+    }
+
+    if (url.pathname === "/google/enregistrer" && request.method === "POST") {
+      if (!(await sessionValide(request, env))) return json({ erreur: "mot de passe requis" }, 401);
+      const b = await request.json().catch(() => ({}));
+      const id = extraireIdentifiantsGoogle(b.client, b.token);
+      if (!id.clientId || !id.clientSecret || !id.refresh) {
+        return json({ erreur: "il manque client_id, client_secret ou refresh_token" }, 400);
+      }
+      const test = await testerGoogle(id);
+      if (!test.ok) return json({ erreur: test.erreur }, 400);
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT)").run();
+      const paires = [
+        ["google_client_id", id.clientId],
+        ["google_client_secret", id.clientSecret],
+        ["google_refresh_token", id.refresh],
+      ];
+      for (const [cle, valeur] of paires) {
+        await env.DB.prepare("INSERT INTO reglages (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur")
+          .bind(cle, valeur).run();
+      }
+      cacheGoogle = { tok: "", exp: 0 };
+      googleErreur = "";
+      return json({ ok: true, email: test.email, drive: test.drive });
     }
 
     if (url.pathname === "/ask" && request.method === "POST") {
