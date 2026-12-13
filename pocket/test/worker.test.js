@@ -1098,3 +1098,98 @@ test("public/index.html : les identifiants utilises par le script existent", () 
   const manquants = [...utilises].filter((id) => !new RegExp("id=[\"']" + id + "[\"']").test(html));
   assert.deepEqual(manquants, [], "identifiants absents du HTML : " + manquants.join(", "));
 });
+
+/* ---------- porte d'entree : mot de passe sur tout le site ---------- */
+
+function fauxAssets() {
+  return { fetch: async () => new Response("<html>app</html>", { status: 200, headers: { "Content-Type": "text/html" } }) };
+}
+
+test("porte : une page sans session renvoie vers /connexion", async () => {
+  const env = { DB: fauxDbComplet(), ASSETS: fauxAssets() };
+  const r = await worker.fetch(new Request("https://jarvis.test/", { headers: { Accept: "text/html" } }), env, {});
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.get("Location"), "https://jarvis.test/connexion");
+  const r2 = await worker.fetch(new Request("https://jarvis.test/cockpit?x=1", { headers: { "Sec-Fetch-Mode": "navigate" } }), env, {});
+  assert.equal(r2.status, 302);
+  assert.equal(r2.headers.get("Location"), "https://jarvis.test/connexion?suite=" + encodeURIComponent("/cockpit?x=1"));
+});
+
+test("porte : les fichiers et API sans session repondent 401", async () => {
+  const env = { DB: fauxDbComplet(), ASSETS: fauxAssets() };
+  for (const chemin of ["/index.html", "/agent-pc.py", "/jarvis-google.zip", "/google", "/deploiement", "/brief", "/tg", "/chats"]) {
+    const r = await worker.fetch(new Request("https://jarvis.test" + chemin), env, {});
+    assert.equal(r.status, 401, chemin);
+  }
+});
+
+test("porte : la cle machine ouvre toujours le site (agent PC, widget, GitHub)", async () => {
+  const env = { DB: fauxDbComplet(), ASSETS: fauxAssets(), JARVIS_CLE: "cle-machine" };
+  const r = await worker.fetch(new Request("https://jarvis.test/agent-pc.py", { headers: { "X-Token": "cle-machine" } }), env, {});
+  assert.equal(r.status, 200);
+  const r2 = await worker.fetch(new Request("https://jarvis.test/agent-pc.py?k=mauvaise"), env, {});
+  assert.equal(r2.status, 401);
+});
+
+test("porte : la connexion, les icones et le webhook Telegram restent ouverts", async () => {
+  const env = { DB: fauxDbComplet(), ASSETS: fauxAssets() };
+  const c = await worker.fetch(new Request("https://jarvis.test/connexion"), env, {});
+  assert.equal(c.status, 200);
+  const html = await c.text();
+  assert.match(html, /type="password"/);
+  for (const chemin of ["/icons/logo-jarvis-180.png", "/polices/inter.woff2", "/manifest.webmanifest", "/sw.js"]) {
+    const r = await worker.fetch(new Request("https://jarvis.test" + chemin), env, {});
+    assert.equal(r.status, 200, chemin);
+  }
+});
+
+test("porte : /health sans session ne montre que la version", async () => {
+  const env = { DB: fauxDbComplet(), SERPER_API_KEY: "s" };
+  const r = await worker.fetch(new Request("https://jarvis.test/health"), env, {});
+  assert.equal(r.status, 200);
+  const d = await r.json();
+  assert.deepEqual(Object.keys(d).sort(), ["automatique", "ok", "serper", "version"]);
+  assert.equal(d.automatique, true);
+  assert.equal(d.serper, true);
+});
+
+test("porte : le script de la page de connexion se compile", async () => {
+  const r = await worker.fetch(new Request("https://jarvis.test/connexion"), { DB: fauxDbComplet() }, {});
+  const html = await r.text();
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  assert.equal(scripts.length, 1);
+  assert.doesNotThrow(() => new Function(scripts[0]));
+});
+
+test("acces : le secret JARVIS_MOT_DE_PASSE ouvre une session, un faux est refuse", async () => {
+  const env = { DB: fauxDbComplet(), JARVIS_MOT_DE_PASSE: "bon-mot-de-passe" };
+  const essai = (mdp) => worker.fetch(new Request("https://jarvis.test/acces", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ motdepasse: mdp }),
+  }), env, {});
+  const faux = await essai("mauvais");
+  assert.equal(faux.status, 403);
+  assert.equal(faux.headers.get("Set-Cookie"), null);
+  const bon = await essai("bon-mot-de-passe");
+  assert.equal(bon.status, 200);
+  assert.match(bon.headers.get("Set-Cookie") || "", /jarvis_session=[0-9a-f]+;.*HttpOnly; Secure/);
+  const etat = await worker.fetch(new Request("https://jarvis.test/acces"), env, {});
+  assert.equal((await etat.json()).configure, true);
+});
+
+test("acces : trop d'essais rates bloquent l'adresse", async () => {
+  const p = {
+    bind: () => p,
+    all: async () => ({ results: [] }),
+    first: async () => ({ n: 8 }),
+    run: async () => ({ success: true, meta: {} }),
+  };
+  const env = { DB: { prepare: () => p, batch: async () => [] }, JARVIS_MOT_DE_PASSE: "bon-mot-de-passe" };
+  const r = await worker.fetch(new Request("https://jarvis.test/acces", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ motdepasse: "bon-mot-de-passe" }),
+  }), env, {});
+  assert.equal(r.status, 429);
+});
