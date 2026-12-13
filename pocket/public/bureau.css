@@ -113,6 +113,20 @@
 .feuille-sortie.ok { color: var(--vert); }
 .feuille-sortie.ko { color: var(--rouge); }
 .feuille-etapes { margin: 0; padding-left: 18px; font-size: 12px; line-height: 1.6; color: var(--doux); }
+.aide-etapes { display: flex; flex-direction: column; gap: 9px; }
+.aide-etape { display: flex; gap: 10px; align-items: flex-start; }
+.aide-etape > span { width: 20px; height: 20px; border-radius: 50%; background: var(--texte); color: #fff; font-size: 11px; display: grid; place-items: center; flex: 0 0 20px; margin-top: 1px; }
+.aide-etape b { display: block; font-size: 12.5px; color: var(--texte); }
+.aide-etape small { display: block; margin-top: 2px; color: var(--doux); font-size: 11.5px; line-height: 1.45; }
+.fichier-bouton { display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px dashed var(--trait-fort); background: #fbfaf7; border-radius: 10px; padding: 14px; cursor: pointer; font-size: 12.5px; color: var(--texte); }
+.fichier-bouton:hover { border-color: var(--accent); background: var(--accent-clair); }
+.fichier-nom { font-size: 11.5px; color: var(--faible); }
+.fichier-nom.ok { color: var(--vert); }
+.fichier-nom.ko { color: var(--rouge); }
+.feuille-details { border-top: 1px solid var(--trait); padding-top: 10px; }
+.feuille-details summary { cursor: pointer; font-size: 12px; color: var(--doux); }
+.feuille-details textarea { margin-top: 9px; }
+.feuille-details a { color: var(--accent-fonce); }
 .feuille-ligne { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--trait); font-size: 12.5px; }
 .feuille-ligne:first-of-type { border-top: 0; }
 .feuille-ligne span { color: var(--doux); }

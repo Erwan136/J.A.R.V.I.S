@@ -27,6 +27,7 @@ test("la coquille claire (barre latérale, projets, connecteurs) est branchée",
   const page = lire("../public/index.html");
   const css = lire("../public/coquille.css");
   const js = lire("../public/coquille.js");
+  const bureau = lire("../public/bureau.js");
   assert.match(page, /coquille\.css\?v=\d+/);
   assert.match(page, /coquille\.js\?v=\d+/);
   assert.match(page, /id="lateral"/, "la barre latérale existe");
@@ -43,6 +44,9 @@ test("la coquille claire (barre latérale, projets, connecteurs) est branchée",
   assert.match(page, /id="vue-atelier"/, "l'atelier est une page interne");
   assert.match(page, /bureau\.css\?v=\d+/);
   assert.match(page, /bureau\.js\?v=\d+/);
+  assert.match(bureau, /id="g-fichier"/, "on choisit google_token.json au lieu de le copier");
+  assert.match(bureau, /connecter_google\.py/, "le script de connexion est telechargeable");
+  assert.ok(fs.existsSync(new URL("../public/connecter_google.py", ici)), "le script est servi par l'application");
   assert.match(page, /<button class="lat-lien" id="lat-agents"/, "Agents ouvre une vue interne");
   assert.match(page, /<button class="lat-lien" id="lat-atelier"/, "Atelier ouvre une vue interne");
   assert.match(page, /<button class="lat-lien" id="lat-reglages"/, "Réglages ouvre une vue interne");
