@@ -560,14 +560,6 @@
     lier("lat-connecteurs", () => { montrerVue("connecteurs"); dessinerConnecteurs(); });
     lier("lat-biblio", () => { const b = $("ouvrir-biblio"); if (b) b.click(); });
     lier("lat-dossiers", () => { const b = $("matiere-bouton"); if (b) b.click(); });
-    lier("lat-quitter", () => {
-      try { window.close(); } catch (e) { /* onglet */ }
-      setTimeout(() => toast("Ferme la fenêtre Edge pour quitter JARVIS"), 250);
-    });
-    if (window.matchMedia("(display-mode: fullscreen)").matches) {
-      const q = $("lat-quitter");
-      if (q) q.hidden = false;
-    }
     lier("lat-espace", () => { const b = $("espace-bouton"); if (b) b.click(); });
     lier("lat-reglages", () => { const b = $("outils-bouton"); if (b) b.click(); });
     lier("haut-reglages", () => { const b = $("outils-bouton"); if (b) b.click(); });

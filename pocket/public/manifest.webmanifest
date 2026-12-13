@@ -2,11 +2,12 @@
   "name": "JARVIS",
   "short_name": "JARVIS",
   "id": "/",
-  "start_url": "/?source=app",
-  "display": "fullscreen",
-  "display_override": ["fullscreen"],
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone"],
   "background_color": "#faf9f5",
-  "theme_color": "#faf9f5",
+  "theme_color": "#04070e",
   "icons": [
     { "src": "icons/logo-jarvis-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icons/logo-jarvis-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
