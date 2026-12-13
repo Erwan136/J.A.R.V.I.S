@@ -485,7 +485,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v158";
+const VERSION = "v159";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -2200,7 +2200,9 @@ function sujetNomme(texte) {
 // soit une reponse deja sourcee, soit un bloc a injecter dans le prompt.
 async function rechercheAvantModele(texte, memes, env, attente, o) {
   const options = o || {};
-  if (options.image || options.revisions) return null;
+  // Une capture d'écran reste une image comme une autre : la recherche web
+  // ne doit pas être perdue pendant un partage d'écran.
+  if ((options.image && !options.image.ecran) || options.revisions) return null;
   const demandeWeb = demandeRecherche(texte);
   const precedente = demandeWeb ? messagePrecedent(memes, texte) : "";
   const recherchePrix = besoinRechercheWeb(texte) || (demandeWeb && besoinRechercheWeb(precedente));
@@ -2209,8 +2211,17 @@ async function rechercheAvantModele(texte, memes, env, attente, o) {
   const rw = await rechercheWeb(requeteContexte(texte, memes), env, attente, { prix: recherchePrix });
   const sources = dernieresSources.slice();
   if (recherchePrix) {
-    if (!rechercheSansResultat(rw, sources)) return { rep: reponseRechercheDirecte(rw, sources) };
+    if (!rechercheSansResultat(rw, sources)) {
+      if (options.image && options.image.ecran) {
+        return { bloc: "Résultats de recherche web réels, obtenus à l'instant :\n" + rw
+          + "\n\nRéponds à la question de Monsieur avec ces résultats, en tenant compte de la capture d'écran jointe. Reprends les chiffres exacts et cite les liens réels fournis." };
+      }
+      return { rep: reponseRechercheDirecte(rw, sources) };
+    }
     etatChat.erreur = String(rw).slice(0, 160);
+    if (options.image && options.image.ecran) {
+      return { bloc: "La recherche web n'a pas donné de prix exploitable. Réponds à partir de la capture d'écran jointe, sans inventer de prix." };
+    }
     return { rep: "Je n'ai pas trouvé de prix fiable, Monsieur. La recherche web n'a pas donné de résultat exploitable ; je préfère ne pas inventer de chiffre. Réessayez dans un instant." };
   }
   const utilisable = sources.length > 0 || /^(?:Résultats web|Prix trouvés|Prix lus)/i.test(String(rw));
@@ -4809,7 +4820,7 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
   // Prix, produit ou recherche explicite : le serveur cherche AVANT le modele,
   // meme quand Gemini est indisponible. Une reponse sourcee est rendue telle
   // quelle ; sinon le modele recoit de vrais resultats, jamais une panne inventee.
-  const avant = (!o.image && !o.revisions && !estRev(ici))
+  const avant = ((!o.image || o.image.ecran) && !o.revisions && !estRev(ici))
     ? await rechercheAvantModele(texte, memes, env, attente, o)
     : null;
   if (avant && avant.rep) return avant.rep;
@@ -5149,7 +5160,7 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
   // Meme garde que dans discuter(), mais le texte doit partir dans le flux :
   // le prix sourcé est ecrit tel quel, sans laisser le modele le reecrire.
   // Meme garde que dans discuter() : recherche serveur avant le modele.
-  const avant = (!o.image && !o.revisions && !estRev(ici))
+  const avant = ((!o.image || o.image.ecran) && !o.revisions && !estRev(ici))
     ? await rechercheAvantModele(texte, memes, env, attente, o)
     : null;
   if (avant && avant.rep) {
@@ -6989,7 +7000,7 @@ export default {
           matiere = slugMatiere(o.matiere);
           archive = String(o.archive || "").slice(0, 20000);
           if (o.image && o.image.data) {
-            image = { mime: String(o.image.mime || "image/jpeg"), data: String(o.image.data) };
+            image = { mime: String(o.image.mime || "image/jpeg"), data: String(o.image.data), ecran: o.image.ecran ? 1 : 0 };
           }
         } catch (e) {
           texte = String(brut || "").trim();

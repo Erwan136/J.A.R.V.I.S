@@ -586,20 +586,19 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v158 &middot; automatique</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v159 &middot; automatique</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="matiere-bouton" type="button" title="dossiers et mes chats Gemini">Dossiers</button>
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
     <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="demander une modification de JARVIS" style="display:none">✎<i id="nb-props" hidden></i></button>
-    <a class="hud-bouton" href="/atelier_page?v=158" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
+    <a class="hud-bouton" href="/atelier_page?v=159" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
     <button class="hud-bouton" id="questionnaire-bouton" type="button" title="questionnaire de configuration">📋</button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <a class="hud-bouton" href="/agents_page" title="agents IA" style="text-decoration:none">🤖</a>
     <button class="hud-bouton" id="espace-reset-bouton" type="button" title="réaménager mon espace de zéro">🧹</button>
     <button class="hud-bouton" id="disposition-bouton" type="button" title="changer la mise en page de l'accueil">☷</button>
     <button class="hud-bouton" id="ouvrir-biblio" type="button" title="réponses enregistrées">◫</button>
-    <!-- <button class="hud-bouton" id="export-conv" type="button" title="télécharger la conversation en fichier">⤓</button> -->
     <button class="hud-bouton" id="relire" type="button" title="relire la dernière réponse">🔊</button>
     <span class="etat-pastille"><i></i>EN LIGNE</span>
     <span id="horloge">--:--</span>
@@ -783,7 +782,7 @@
   <div class="panneau">
     <div class="panneau-tete">
       <b>Modifications du code</b>
-      <a href="/atelier_page?v=158" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
+      <a href="/atelier_page?v=159" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
       <button id="fermer-propositions" type="button" title="fermer">✕</button>
     </div>
     <form class="demande-agent" id="demande-agent">
@@ -833,7 +832,6 @@
       <button class="outil" id="cle-appareil" type="button"><b>🔑 Clé de l'appareil</b><span>code pour relier ton PC</span></button>
       <button class="outil" id="outil-widget" type="button"><b>📱 Widget iPhone</b><span>les données JARVIS sur l'écran d'accueil</span></button>
       <button class="outil" id="outil-agent" type="button"><b>🤖 Agent autonome</b><span>captures iPhone, PC en veille, webhooks</span></button>
-      <!-- <button class="outil" id="outil-export" type="button"><b>⤓ Conversation</b><span>télécharger l'échange en fichier Markdown</span></button> -->
       <button class="outil" id="outil-ecole" type="button"><b>🏫 Synchroniser l'école</b><span>lancer le relevé depuis ton PC</span></button>
       <button class="outil" id="outil-qcm" type="button"><b>📝 QCM Interactif</b><span>lancer un questionnaire à choix multiples cliquable</span></button>
     </div>
@@ -2205,7 +2203,7 @@ function lienDemande(texte) {
 async function reponseFlux(texte, image, t0, dejaOuvert) {
   const corps = { text: texte, mode };
   corps.archive = await archiveBridee(texte, null);
-  if (image) corps.image = { mime: image.mime, data: image.base64 };
+  if (image) corps.image = { mime: image.mime, data: image.base64, ecran: image.ecran ? 1 : 0 };
   tracer("envoi", (mode || "") + " " + String(texte || "").slice(0, 60));
   // Si le serveur ne repond rien en 20 s, on le dit : plus jamais de silence.
   let delaiDepasse = false;
@@ -2509,13 +2507,13 @@ if (ecranRegarder) ecranRegarder.addEventListener("click", () => {
 function imageEcran() {
   if (!ecranFlux || !ecranVideo || !ecranVideo.videoWidth) return null;
   const max = 1400;
-  const echelle = Math.min(1, max / ecranVideo.videoWidth);
+  const echelle = Math.min(1, max / ecranVideo.videoWidth, max / ecranVideo.videoHeight);
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(2, Math.round(ecranVideo.videoWidth * echelle));
   canvas.height = Math.max(2, Math.round(ecranVideo.videoHeight * echelle));
   canvas.getContext("2d").drawImage(ecranVideo, 0, 0, canvas.width, canvas.height);
   const dataUrl = canvas.toDataURL("image/jpeg", 0.62);
-  return { mime: "image/jpeg", base64: dataUrl.split(",")[1] || "", dataUrl };
+  return { mime: "image/jpeg", base64: dataUrl.split(",")[1] || "", dataUrl, ecran: true };
 }
 
 async function demarrerEcran() {
@@ -2524,8 +2522,9 @@ async function demarrerEcran() {
     note("Le partage d'écran n'est pas disponible sur cet appareil.", true);
     return;
   }
+  let flux = null;
   try {
-    const flux = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+    flux = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
     const piste = flux.getVideoTracks()[0];
     if (!piste) throw new Error("aucun écran partagé");
     ecranFlux = flux;
@@ -2537,6 +2536,9 @@ async function demarrerEcran() {
     boutonEcran.title = "arrêter le partage d'écran";
     note("écran partagé — JARVIS voit une image fraîche à chaque message");
   } catch (e) {
+    // Sans cette remise à zéro, l'indicateur de partage du navigateur
+    // resterait allumé alors qu'aucun aperçu n'est affiché.
+    if (flux) { try { flux.getTracks().forEach((t) => t.stop()); } catch (err) { /* déjà arrêtée */ } }
     ecranFlux = null;
     if (e && (e.name === "AbortError" || e.name === "NotAllowedError")) note("partage d'écran annulé");
     else note("partage d'écran impossible : " + String((e && e.message) || e), true);
@@ -2677,7 +2679,7 @@ async function capturerEcranPilote() {
     canvas.height = video.videoHeight;
     canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
     const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
-    joint = { mime: "image/jpeg", base64: dataUrl.split(",")[1] || "", dataUrl };
+    joint = { mime: "image/jpeg", base64: dataUrl.split(",")[1] || "", dataUrl, ecran: true };
     majApercu();
     fermerPilote();
     note("écran capturé — j'envoie l'analyse");
@@ -4421,22 +4423,6 @@ async function traiterAudio(blob, but) {
   }
 }
 
-function exporterConversation() {
-  if (!messages.length) { toast("rien à exporter"); return; }
-  const lignes = messages.map((m) => "### " + (m.qui === "moi" ? "Moi" : "J.A.R.V.I.S.") + " — " + heure(m.iso) + "\n\n" + String(m.texte || "").trim());
-  const contenu = "# Conversation avec J.A.R.V.I.S.\n\n" + lignes.join("\n\n") + "\n";
-  const blob = new Blob([contenu], { type: "text/markdown;charset=utf-8" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = "jarvis-" + new Date().toISOString().slice(0, 10) + ".md";
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-  toast("conversation téléchargée");
-}
-
-document.getElementById("export-conv")?.addEventListener("click", exporterConversation);
-
 let rechargementVersion = false;
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
@@ -4447,16 +4433,19 @@ if ("serviceWorker" in navigator) {
       setInterval(() => { r.update().catch(() => {}); }, 60000);
     }).catch(() => {});
   });
-  let dejaControle = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (!dejaControle) { dejaControle = true; return; }
-    // Jamais couper une reponse ou une dictee en cours.
-    if (typeof occupe !== "undefined" && occupe) { rechargementVersion = true; return; }
+    // Une nouvelle coquille est active : la page l'affiche tout de suite.
+    // Sans ce rechargement, un bouton supprimé restait visible jusqu'au
+    // prochain rechargement manuel.
+    if (typeof occupe !== "undefined"
+      && (occupe || suiteEnCours || (champ && champ.value.trim()))) {
+      rechargementVersion = true;
+      return;
+    }
     location.reload();
   });
 }
 
-document.getElementById("outil-export")?.addEventListener("click", () => { exporterConversation(); });
 document.getElementById("outil-ecole")?.addEventListener("click", () => {
   const commande = "Synchroniser-Ecole.cmd";
   if (navigator.clipboard) navigator.clipboard.writeText(commande).catch(() => {});

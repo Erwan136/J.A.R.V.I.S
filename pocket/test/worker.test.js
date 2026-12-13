@@ -1036,6 +1036,12 @@ test("public/index.html : les scripts se compilent", () => {
   }
 });
 
+test("accueil : plus d'export de conversation en fichier", () => {
+  const html = fs.readFileSync(path.join(POCKET, "public", "index.html"), "utf8");
+  assert.ok(!/télécharger la conversation en fichier/i.test(html));
+  assert.ok(!/exporterConversation|export-conv|outil-export/.test(html));
+});
+
 test("public/index.html : les identifiants utilises par le script existent", () => {
   const html = fs.readFileSync(path.join(POCKET, "public", "index.html"), "utf8");
   const js = fs.readFileSync(path.join(POCKET, "public", "espace.js"), "utf8");
