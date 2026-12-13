@@ -3,7 +3,7 @@
   "short_name": "JARVIS",
   "start_url": "/",
   "display": "standalone",
-  "display_override": ["window-controls-overlay", "fullscreen", "standalone"],
+  "display_override": ["window-controls-overlay", "standalone"],
   "background_color": "#04070d",
   "theme_color": "#04070d",
   "icons": [

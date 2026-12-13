@@ -108,12 +108,20 @@
   .mode[data-mode="fluide"].actif { color: var(--gold); border-color: rgba(255, 179, 71, 0.55); background: rgba(255, 179, 71, 0.1); box-shadow: inset 0 0 18px rgba(255, 179, 71, 0.12); }
   .mode-pilote { color: var(--gold); border-color: rgba(255, 179, 71, 0.3); }
   .mode-pilote.actif { color: #071019; border-color: var(--gold); background: var(--gold); box-shadow: 0 0 18px rgba(255, 179, 71, 0.28); }
-  .barre-plein { flex: 0 0 40px; height: 34px; border: 1px solid rgba(95, 230, 255, 0.18); background: rgba(6, 12, 20, 0.8); color: var(--muted); border-radius: 3px; font-family: var(--mono); font-size: 15px; line-height: 1; cursor: pointer; }
-  .barre-plein:hover, .barre-plein.actif { color: var(--cy); border-color: rgba(95, 230, 255, 0.55); background: rgba(95, 230, 255, 0.1); }
-  /* Application installée (Edge/Chrome) : les boutons de fenêtre se posent sur
-     le fond sombre. Plus de barre de titre blanche ni de barre d'adresse. */
+  /* Application installée (Edge/Chrome) : la page dessine elle-même la bande
+     du haut, sous les boutons de fenêtre. Plus de barre de titre blanche. */
+  #barre-fenetre { display: none; }
   @media (display-mode: window-controls-overlay) {
     body { padding-top: env(titlebar-area-height, 0px); }
+    #barre-fenetre {
+      display: flex; align-items: center; gap: 10px;
+      position: fixed; top: 0; left: 0; z-index: 90;
+      width: env(titlebar-area-width, 100%); height: env(titlebar-area-height, 32px);
+      padding: 0 12px; background: #04070d; color: var(--cy);
+      font: 600 10px/1 var(--mono); letter-spacing: 0.22em; text-transform: uppercase;
+      -webkit-app-region: drag; app-region: drag;
+    }
+    #barre-fenetre small { color: var(--muted); font: 400 9px var(--mono); letter-spacing: 0.14em; }
   }
   .pilote-panneau { width: min(780px, 96vw); }
   .pilote-corps { overflow-y: auto; padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 14px; }
@@ -157,7 +165,6 @@
   @media (max-width: 620px) {
     .barre-mode { gap: 5px; padding: 0 8px 8px; }
     .mode { font-size: 8px; letter-spacing: .08em; }
-    .barre-plein { flex-basis: 34px; font-size: 13px; }
     .pilote-grille { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .pilote-action { min-height: 82px; padding: 10px; }
     .pilote-action b { font-size: 11px; }
@@ -546,9 +553,10 @@
     .md { font-size: 14.5px; }
   }
 </style>
-<link rel="stylesheet" href="espace.css?v=163" />
+<link rel="stylesheet" href="espace.css?v=164" />
 </head>
 <body>
+<div id="barre-fenetre" aria-hidden="true">J.A.R.V.I.S.<small>v164</small></div>
 <button id="disposition-flottant" type="button" title="mise en page de l'accueil">☷</button>
 <div class="acces" id="acces" hidden>
   <div class="boite">
@@ -563,13 +571,13 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v163 &middot; automatique</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v164 &middot; automatique</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="matiere-bouton" type="button" title="dossiers et mes chats Gemini">Dossiers</button>
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
     <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="demander une modification de JARVIS" style="display:none">✎<i id="nb-props" hidden></i></button>
-    <a class="hud-bouton" href="/atelier_page?v=163" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
+    <a class="hud-bouton" href="/atelier_page?v=164" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
     <button class="hud-bouton" id="questionnaire-bouton" type="button" title="questionnaire de configuration">📋</button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <a class="hud-bouton" href="/agents_page" title="agents IA" style="text-decoration:none">🤖</a>
@@ -637,7 +645,6 @@
   <button class="mode" data-mode="questions">QUESTIONS</button>
   <button class="mode" data-mode="fluide">CONVERSATION</button>
   <button class="mode mode-pilote" id="pilote-bouton" type="button" aria-haspopup="dialog" title="pilote : actions, applications, sites, écran">PILOTE</button>
-  <button class="barre-plein" id="plein-ecran-bouton" type="button" title="plein écran — masque la barre du navigateur" aria-label="plein écran" aria-pressed="false">⛶</button>
 </div>
 
 <main class="fil" id="fil">
@@ -760,7 +767,7 @@
   <div class="panneau">
     <div class="panneau-tete">
       <b>Modifications du code</b>
-      <a href="/atelier_page?v=163" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
+      <a href="/atelier_page?v=164" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
       <button id="fermer-propositions" type="button" title="fermer">✕</button>
     </div>
     <form class="demande-agent" id="demande-agent">
@@ -4480,28 +4487,6 @@ document.querySelectorAll(".mode").forEach((b) => {
   });
 });
 
-/* ---------- plein écran : enlève la barre du navigateur ---------- */
-const pleinEcranBouton = document.getElementById("plein-ecran-bouton");
-if (pleinEcranBouton) {
-  const majPleinEcran = () => {
-    const actif = !!document.fullscreenElement;
-    pleinEcranBouton.classList.toggle("actif", actif);
-    pleinEcranBouton.setAttribute("aria-pressed", actif ? "true" : "false");
-    pleinEcranBouton.textContent = actif ? "⤡" : "⛶";
-    pleinEcranBouton.title = actif ? "quitter le plein écran" : "plein écran — masque la barre du navigateur";
-  };
-  pleinEcranBouton.addEventListener("click", async () => {
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen({ navigationUI: "hide" });
-    } catch (e) { statut.textContent = "le navigateur refuse le plein écran"; }
-    majPleinEcran();
-  });
-  document.addEventListener("fullscreenchange", majPleinEcran);
-  if (!document.documentElement.requestFullscreen) pleinEcranBouton.hidden = true;
-  majPleinEcran();
-}
-
 /* ---------- mes chats Gemini importés ---------- */
 const gVoile = document.getElementById("gvoile");
 const gTitre = document.getElementById("gtitre");
@@ -5766,7 +5751,7 @@ verifierAcces();
   } catch (e) { /* navigation privee */ }
 })();
 </script>
-<script src="espace.js?v=163"></script>
+<script src="espace.js?v=164"></script>
 <script>
 async function viderHistorique() {
   if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;

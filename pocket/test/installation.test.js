@@ -6,16 +6,16 @@ const ici = new URL(".", import.meta.url);
 const lire = (nom) => fs.readFileSync(new URL(nom, ici), "utf8");
 const manifest = JSON.parse(lire("../public/manifest.webmanifest"));
 
-test("le manifeste installe JARVIS sans barre de navigateur", () => {
-  assert.equal(manifest.display, "standalone", "standalone garde les boutons de fenêtre");
-  assert.deepEqual(manifest.display_override, ["window-controls-overlay", "fullscreen", "standalone"],
-    "WCO d'abord, puis plein écran : jamais standalone en premier, il garde une barre blanche");
+test("le manifeste installe JARVIS dans une fenêtre, sans barre de titre", () => {
+  assert.equal(manifest.display, "standalone", "standalone garde la barre des tâches de Windows");
+  assert.deepEqual(manifest.display_override, ["window-controls-overlay", "standalone"],
+    "WCO d'abord, jamais fullscreen : le plein écran retire la barre des tâches");
 });
 
-test("le bouton plein écran est présent et accessible", () => {
+test("la page ne force pas le plein écran et garde la bande de fenêtre", () => {
   const page = lire("../public/index.html");
-  assert.match(page, /id="plein-ecran-bouton"[^>]*aria-pressed="false"/);
-  assert.match(page, /requestFullscreen/);
+  assert.doesNotMatch(page, /requestFullscreen/, "le plein écran cachait la barre des tâches");
+  assert.match(page, /id="barre-fenetre"/, "la bande sombre remplace la barre blanche de la fenêtre");
 });
 
 test("la page et le service worker servent la même version", () => {
