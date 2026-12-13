@@ -1,6 +1,6 @@
 /* JARVIS — coquille hors ligne : le reseau d'abord, le cache en secours. */
-const CACHE = "jarvis-coquille-v52";
-const STATIQUES = ["/", "/cockpit", "/agents_page", "/atelier_page?v=165", "/espace.js?v=165", "/espace.css?v=165", "/icons/logo-jarvis-192.png", "/icons/logo-jarvis-512.png", "/icons/logo-jarvis-180.png", "/icons/logo-jarvis-64.png"];
+const CACHE = "jarvis-coquille-v53";
+const STATIQUES = ["/", "/cockpit", "/agents_page", "/atelier_page?v=166", "/espace.js?v=166", "/espace.css?v=166", "/coquille.css?v=166", "/coquille.js?v=166", "/polices/inter.woff2", "/polices/newsreader.woff2", "/icons/logo-jarvis-192.png", "/icons/logo-jarvis-512.png", "/icons/logo-jarvis-180.png", "/icons/logo-jarvis-64.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIQUES)).catch(() => {}).then(() => self.skipWaiting()));

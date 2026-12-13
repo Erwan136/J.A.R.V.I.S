@@ -552,7 +552,8 @@
     .md { font-size: 14.5px; }
   }
 </style>
-<link rel="stylesheet" href="espace.css?v=165" />
+<link rel="stylesheet" href="espace.css?v=166" />
+<link rel="stylesheet" href="coquille.css?v=166" />
 </head>
 <body>
 <div id="barre-fenetre" aria-hidden="true">J.A.R.V.I.S.</div>
@@ -570,13 +571,13 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v165 &middot; automatique</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v166 &middot; automatique</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="matiere-bouton" type="button" title="dossiers et mes chats Gemini">Dossiers</button>
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
     <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="demander une modification de JARVIS" style="display:none">✎<i id="nb-props" hidden></i></button>
-    <a class="hud-bouton" href="/atelier_page?v=165" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
+    <a class="hud-bouton" href="/atelier_page?v=166" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
     <button class="hud-bouton" id="questionnaire-bouton" type="button" title="questionnaire de configuration">📋</button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <a class="hud-bouton" href="/agents_page" title="agents IA" style="text-decoration:none">🤖</a>
@@ -631,6 +632,45 @@
   </div>
 </div>
 
+<div id="coquille">
+<aside id="lateral" aria-label="Menu JARVIS">
+  <div class="lat-tete">
+    <a class="lat-logo" href="/" title="JARVIS">JARVIS</a>
+    <button class="lat-icone" id="lat-fermer" type="button" title="Fermer le menu" aria-label="Fermer le menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/><path d="M16 10l-2.5 2 2.5 2"/></svg></button>
+  </div>
+  <button class="lat-nouveau" id="lat-nouveau" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span>Nouvelle conversation</span></button>
+  <label class="lat-recherche"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-3.6-3.6"/></svg><input id="lat-recherche" type="search" placeholder="Rechercher" autocomplete="off" /></label>
+  <nav class="lat-nav">
+    <button class="lat-lien" id="lat-projets" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 0 1 2-2h3.6l2 2.2h7.4a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2H5.5a2 2 0 0 1-2-2Z"/></svg><span>Projets</span></button>
+    <button class="lat-lien" id="lat-connecteurs" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6.5V3M15 6.5V3M7 6.5h10v3.8a5 5 0 0 1-10 0Z"/><path d="M12 15.3V21"/></svg><span>Connecteurs</span></button>
+    <button class="lat-lien" id="lat-biblio" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M6.5 3.5h11v17l-5.5-3.6-5.5 3.6Z"/></svg><span>Réponses enregistrées</span></button>
+  </nav>
+  <div class="lat-sep"></div>
+  <div class="lat-defile">
+  <div class="lat-rubrique"><span>Projets</span><button id="lat-projet-plus" type="button" title="Nouveau projet" aria-label="Nouveau projet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></div>
+  <div id="lat-projets-liste"></div>
+  <div class="lat-rubrique"><span>Récents</span></div>
+  <div id="lat-chats-liste"></div>
+  </div>
+  <div class="lat-pied">
+    <button class="lat-lien" id="lat-espace" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3.5 10.5 12 3.5l8.5 7v9a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1Z"/><path d="M9.5 20.5v-6h5v6"/></svg><span>Mon espace</span></button>
+    <button class="lat-lien" id="lat-reglages" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.1"/><circle cx="9" cy="17" r="2.1"/></svg><span>Réglages</span></button>
+    <a class="lat-lien" href="/atelier_page?v=166"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg><span>Atelier</span></a>
+    <a class="lat-lien" href="/agents_page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4.5V8M9 13h.01M15 13h.01M9.5 16h5"/></svg><span>Agents</span></a>
+    <div class="lat-compte"><span class="lat-avatar">E</span><span>Erwan<small>JARVIS Personnel</small></span></div>
+  </div>
+</aside>
+<div class="lat-voile" id="lat-voile"></div>
+<div class="scene">
+  <div class="haut" id="haut">
+    <button class="haut-icone" id="lat-ouvrir" type="button" title="Ouvrir le menu" aria-label="Ouvrir le menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/><path d="M14 10l2.5 2-2.5 2"/></svg></button>
+    <div class="haut-titre" id="haut-titre">JARVIS</div>
+    <div class="haut-actions">
+      <button class="haut-icone" id="haut-nouveau" type="button" title="Nouvelle conversation" aria-label="Nouvelle conversation"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button class="haut-icone" id="haut-reglages" type="button" title="Réglages" aria-label="Réglages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.1"/><circle cx="9" cy="17" r="2.1"/></svg></button>
+    </div>
+  </div>
+  <div class="vue" id="vue-chat">
 <div class="reacteur" id="reacteur" role="button" aria-label="parler">
   <div class="anneau a1"></div>
   <div class="anneau a2"></div>
@@ -638,17 +678,17 @@
   <div class="noyau"></div>
 </div>
 
-<div id="statut">appuie sur le micro pour parler</div>
-
-<div class="barre-mode">
-  <button class="mode" data-mode="questions">QUESTIONS</button>
-  <button class="mode" data-mode="fluide">CONVERSATION</button>
-  <button class="mode mode-pilote" id="pilote-bouton" type="button" aria-haspopup="dialog" title="pilote : actions, applications, sites, écran">PILOTE</button>
-</div>
-
 <main class="fil" id="fil">
-  <div class="vide" id="vide"><b>Aucun échange</b>parle ou écris</div>
+  <div class="vide" id="vide"></div>
 </main>
+
+<div class="composeur" id="composeur">
+<div id="statut">prêt</div>
+<div class="barre-mode">
+  <button class="mode" data-mode="questions">Questions</button>
+  <button class="mode" data-mode="fluide">Conversation</button>
+  <button class="mode mode-pilote" id="pilote-bouton" type="button" aria-haspopup="dialog" title="pilote : actions, applications, sites, écran">Pilote</button>
+</div>
 
 <div class="voile" id="pilote" hidden>
   <div class="panneau pilote-panneau" role="dialog" aria-modal="true" aria-labelledby="pilote-titre">
@@ -747,26 +787,30 @@
 </div>
 
 <form id="form">
-  <div class="champ">
-    <span>&gt;</span>
-    <input id="champ" type="text" autocomplete="off" autocapitalize="sentences" placeholder="parler à jarvis…" />
-  </div>
+  <textarea id="champ" rows="1" autocomplete="off" autocapitalize="sentences" placeholder="Comment puis-je vous aider ?"></textarea>
   <input id="fichier" type="file" accept="image/*" hidden />
   <input id="fichier-gemini" type="file" multiple hidden />
-  <button id="joindre" type="button" title="joindre une photo">📎</button>
-  <button id="ecran" type="button" title="partager mon écran en direct">👁</button>
-  <button id="stop" type="button" title="interrompre" hidden>■</button>
-  <button id="voix-question" class="voix-question" type="button" title="JARVIS lit toutes ses réponses" hidden>🔊 Voix</button>
-  <button id="coupe" type="button" title="couper le son">🔊</button>
-  <button id="micro" type="button" title="micro">🎙</button>
-  <button id="envoyer" type="submit" title="envoyer">➤</button>
+  <button id="joindre" type="button" title="Joindre une photo" aria-label="Joindre une photo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m20 11.5-8.3 8.3a5 5 0 0 1-7-7L13 4.5a3.4 3.4 0 0 1 4.8 4.8l-8.1 8.1a1.8 1.8 0 0 1-2.6-2.6L15 6.8"/></svg></button>
+  <button id="ecran" type="button" title="Partager mon écran" aria-label="Partager mon écran"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M9 20.5h6M12 16.5v4"/></svg></button>
+  <button id="stop" type="button" title="Interrompre" hidden><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg></button>
+  <button id="voix-question" class="voix-question" type="button" title="JARVIS lit ses réponses" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.2L12 5.5v13L7.2 14.5H4Z"/><path d="M15.5 9a4.3 4.3 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg><span>Voix</span></button>
+  <button id="coupe" type="button" title="Couper le son" aria-label="Couper le son"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.2L12 5.5v13L7.2 14.5H4Z"/><path d="M15.5 9a4.3 4.3 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
+  <button id="micro" type="button" title="Micro" aria-label="Micro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.8" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button>
+  <button id="envoyer" type="submit" title="Envoyer" aria-label="Envoyer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
 </form>
+<div class="composeur-aide">JARVIS peut faire des erreurs. Vérifiez les informations importantes.</div>
+</div>
+</div>
+<div class="vue" id="vue-projet" hidden></div>
+<div class="vue" id="vue-connecteurs" hidden></div>
+</div>
+</div>
 
 <div class="voile" id="propositions" hidden>
   <div class="panneau">
     <div class="panneau-tete">
       <b>Modifications du code</b>
-      <a href="/atelier_page?v=165" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
+      <a href="/atelier_page?v=166" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
       <button id="fermer-propositions" type="button" title="fermer">✕</button>
     </div>
     <form class="demande-agent" id="demande-agent">
@@ -1166,6 +1210,9 @@ let propositionsChat = [];
 let propositionsSignature = "";
 const memoMode = localStorage.getItem(MEMO_MODE);
 let mode = memoMode === "fluide" ? "fluide" : "questions";
+// Conversation et projet courants : la coquille les pilote, /ask les utilise.
+let chatCourant = "principal";
+let projetCourant = 0;
 
 const MATIERES = [
   ["maths", "Maths"],
@@ -1738,8 +1785,8 @@ function rendre() {
   fil.innerHTML = "";
   if (!messages.length && !propositionsChat.length) {
     const v = document.createElement("div");
-    v.className = "vide";
-    v.innerHTML = "<b>Aucun échange</b>parle ou écris";
+    v.className = "vide accueil";
+    v.innerHTML = window.coquilleAccueil ? window.coquilleAccueil() : "<b>Aucun échange</b>parle ou écris";
     fil.appendChild(v);
     return;
   }
@@ -2186,6 +2233,8 @@ function lienDemande(texte) {
 
 async function reponseFlux(texte, image, t0, dejaOuvert) {
   const corps = { text: texte, mode };
+  corps.chat = chatCourant;
+  if (projetCourant) corps.projet = projetCourant;
   corps.archive = await archiveBridee(texte, null);
   if (image) corps.image = { mime: image.mime, data: image.base64, ecran: image.ecran ? 1 : 0 };
   tracer("envoi", (mode || "") + " " + String(texte || "").slice(0, 60));
@@ -2358,6 +2407,7 @@ async function parler(texte) {
     occupe = false;
     envoyer.disabled = false;
     boutonStop.hidden = true;
+    if (window.coquilleRafraichir) window.coquilleRafraichir();
     arreterEcouteStop();
     if (!capture) repos();
     if (rechargementVersion && !occupe) {
@@ -2431,14 +2481,16 @@ function interrompre() {
   toast("interrompu");
 }
 
+const ICONE_SON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.2L12 5.5v13L7.2 14.5H4Z"/><path d="M15.5 9a4.3 4.3 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg>';
+const ICONE_MUET = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.2L12 5.5v13L7.2 14.5H4Z"/><path d="m16 9 4 6M20 9l-4 6"/></svg>';
 function majVoix() {
   if (coupe) {
-    coupe.textContent = sonActif ? "🔊" : "🔇";
+    coupe.innerHTML = sonActif ? ICONE_SON : ICONE_MUET;
     coupe.title = sonActif ? "voix activée — appuie pour couper" : "voix coupée — appuie pour activer";
     coupe.setAttribute("aria-pressed", sonActif ? "true" : "false");
   }
   if (voixQuestion) {
-    voixQuestion.textContent = sonActif ? "🔊 Voix" : "🔇 Muet";
+    voixQuestion.innerHTML = (sonActif ? ICONE_SON : ICONE_MUET) + "<span>" + (sonActif ? "Voix" : "Muet") + "</span>";
     voixQuestion.classList.toggle("muet", !sonActif);
     voixQuestion.title = sonActif
       ? "JARVIS lit toutes ses réponses — appuie pour couper"
@@ -5717,14 +5769,42 @@ function demarrer() {
   demarre = true;
   majModes();
   repos();
-  historique();
+  if (window.coquilleDemarrer) window.coquilleDemarrer(); else historique();
   majBadge();
   appliquerLienProfond();
   setInterval(majBadge, 15000);
   if (enQuestion()) veiller(900);
 }
 
-verifierAcces();
+/* ---------- passerelle pour la coquille (barre latérale, projets) ---------- */
+window.jarvis = {
+  definirChat(id) { chatCourant = String(id || "principal"); },
+  chatCourant() { return chatCourant; },
+  definirProjet(id) { projetCourant = Number(id) || 0; },
+  projetCourant() { return projetCourant; },
+  charger(lignes) {
+    filChat.length = 0;
+    (lignes || []).forEach((m) => filChat.push({ qui: m.qui === "moi" ? "moi" : "lui", texte: m.texte || "", iso: m.iso || m.cree }));
+    messages = filChat;
+    resumeJusqua = filChat.length;
+    rendre();
+  },
+  vider() {
+    filChat.length = 0;
+    messages = filChat;
+    propositionsChat.length = 0;
+    rendre();
+  },
+  titre(t) { const e = document.getElementById("haut-titre"); if (e) e.textContent = t || "JARVIS"; },
+  historique,
+  parler,
+  rendre,
+};
+
+// Attendre la fin du chargement : la coquille (coquille.js) doit être prête
+// avant le premier appel, sinon la page démarre sans barre latérale.
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", verifierAcces);
+else verifierAcces();
 </script>
 <script src="planning.js?v=1.0"></script>
 <script>
@@ -5750,7 +5830,8 @@ verifierAcces();
   } catch (e) { /* navigation privee */ }
 })();
 </script>
-<script src="espace.js?v=165"></script>
+<script src="espace.js?v=166"></script>
+<script src="coquille.js?v=166"></script>
 <script>
 async function viderHistorique() {
   if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;

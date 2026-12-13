@@ -3,6 +3,7 @@ import { espaceAction, espaceExecuter, espacePreparer, poulsEspace, pcPrendre, p
 import { CATALOGUE } from "./catalogue.js";
 import * as dim from "./dimensions.js";
 import * as agents from "./agents.js";
+import { claudeApi, projetDocumentsTexte } from "./claude_api.js";
 
 // Ligne dure, partagee par tous les modes : pas de flagornerie, un verdict
 // honnete sur ce qui est possible, et une vraie recherche avant de conclure.
@@ -487,7 +488,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v165";
+const VERSION = "v166";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -498,6 +499,7 @@ const CHEMINS_PRIVES = [
   "/tg-envoi", "/tg-chats", "/gemini-lien", "/espace", "/pouls", "/actions-pc",
   "/agent-cle", "/memoire", "/dim", "/preferences", "/widget", "/widget-boutons",
   "/capture", "/captures", "/webhook", "/agents",
+  "/chats", "/projets", "/connecteurs",
 ];
 
 function lireCookie(request, nom) {
@@ -4939,6 +4941,7 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
   const morceaux = [];
   if (ctx) morceaux.push(ctx);
   if (o.archive) morceaux.push(String(o.archive));
+  if (o.documents) morceaux.push(String(o.documents));
   const filAilleurs = filTexte(autres);
   if (filAilleurs) morceaux.push(filAilleurs);
   if (revRecents.length) {
@@ -4972,6 +4975,7 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
   const prefs = await preferencesLire(env);
   const consigne = (o.riche ? SYSTEM_Q : (o.revisions ? SYSTEM_R + (o.matiere ? " Matiere en cours : " + o.matiere + "." : "") : SYSTEM))
     + (o.archive ? " Les discussions Gemini importées fournies ci-dessous sont réellement accessibles : ne dis jamais que tu n'es pas connecté à Gemini, utilise-les comme ses souvenirs." : "")
+    + (o.documents ? " Les documents du projet de Monsieur sont fournis ci-dessous : appuie-toi dessus et cite le nom du document utilisé." : "")
     + (mecontent ? " Monsieur vient de rejeter ta reponse precedente : ne la reprends pas, ne la reformule pas."
       + " Change d'angle ou demande-lui une precision en une phrase. Si tu n'as rien de nouveau, dis-le franchement." : "")
     + CONSIGNE_ESPACE
@@ -5282,6 +5286,7 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
   const morceaux = [];
   if (ctx) morceaux.push(ctx);
   if (o.archive) morceaux.push(String(o.archive));
+  if (o.documents) morceaux.push(String(o.documents));
   const filAilleurs = filTexte(autres);
   if (filAilleurs) morceaux.push(filAilleurs);
   if (revRecents.length) {
@@ -5315,6 +5320,7 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
   const prefs = await preferencesLire(env);
   const consigne = (o.riche ? SYSTEM_Q : (o.revisions ? SYSTEM_R + (o.matiere ? " Matiere en cours : " + o.matiere + "." : "") : SYSTEM))
     + (o.archive ? " Les discussions Gemini importées fournies ci-dessous sont réellement accessibles : ne dis jamais que tu n'es pas connecté à Gemini, utilise-les comme ses souvenirs." : "")
+    + (o.documents ? " Les documents du projet de Monsieur sont fournis ci-dessous : appuie-toi dessus et cite le nom du document utilisé." : "")
     + (mecontent ? " Monsieur vient de rejeter ta reponse precedente : ne la reprends pas, ne la reformule pas."
       + " Change d'angle ou demande-lui une precision en une phrase. Si tu n'as rien de nouveau, dis-le franchement." : "")
     + CONSIGNE_ESPACE
@@ -5833,6 +5839,9 @@ export default {
         return json({ erreur: "mot de passe requis", acces: true }, 401);
       }
     }
+
+    const repClaude = await claudeApi(request, env, url);
+    if (repClaude) return repClaude;
 
     if (url.pathname.startsWith("/dim/")) {
       try {
@@ -7187,6 +7196,8 @@ export default {
         let revisions = false;
         let matiere = "";
         let archive = "";
+        let chatId = "";
+        let projetId = 0;
         const brut = await request.text();
         try {
           const o = JSON.parse(brut || "{}");
@@ -7195,6 +7206,8 @@ export default {
           revisions = String(o.mode || "") === "revisions";
           matiere = slugMatiere(o.matiere);
           archive = String(o.archive || "").slice(0, 20000);
+          chatId = String(o.chat || "").replace(/[^a-z0-9_-]/gi, "").slice(0, 40);
+          projetId = Number(o.projet) || 0;
           if (o.image && o.image.data) {
             image = { mime: String(o.image.mime || "image/jpeg"), data: String(o.image.data), ecran: o.image.ecran ? 1 : 0 };
           }
@@ -7205,7 +7218,9 @@ export default {
         if (!texte) texte = "Décris précisément cette image et dis ce qui mérite mon attention.";
 
         if (!matiere || MATIERES_REV.indexOf(matiere) < 0) matiere = "";
-        canal = revisions ? ("revisions" + (matiere ? ":" + matiere : "")) : "telephone";
+        canal = revisions ? ("revisions" + (matiere ? ":" + matiere : ""))
+          : (chatId && chatId !== "principal" ? "chat:" + chatId : "telephone");
+        const documents = projetId > 0 ? await projetDocumentsTexte(env, projetId) : "";
         await quotaCharger(env);
         const secoursPret = !!secoursGratuit(env);
         const expert = (!revisions && !image) ? modeExpert(texte) : "";
@@ -7311,7 +7326,7 @@ export default {
                 let reponse;
                 try {
                   reponse = await Promise.race([
-                    discuterFlux(texte, env, [ctxFlux, ctxSante].filter(Boolean).join("\n\n"), canal, { riche, image, revisions, matiere, archive, expert, sansGemini: quotaActif() && secoursPret }, attente, (t) => { aParle = true; envoie({ t }); }),
+                    discuterFlux(texte, env, [ctxFlux, ctxSante].filter(Boolean).join("\n\n"), canal, { riche, image, revisions, matiere, archive, documents, expert, sansGemini: quotaActif() && secoursPret }, attente, (t) => { aParle = true; envoie({ t }); }),
                     new Promise((_, rejeter) => {
                       minuteurGlobal = setTimeout(() => rejeter(new Error("Le modele n'a pas repondu a temps.")), 70000);
                     }),
@@ -7366,7 +7381,7 @@ export default {
         const ctx = await contexteBride(texte, env);
         const ctxSante = expert === "sante" && !quotaActif() ? await rechercheSante(texte, env) : "";
         const trace = [];
-        const reponse = await discuter(texte, env, [ctx, ctxSante].filter(Boolean).join("\n\n"), trace, canal, { riche, image, revisions, matiere, archive, expert, sansGemini: quotaActif() && secoursPret }, attente);
+        const reponse = await discuter(texte, env, [ctx, ctxSante].filter(Boolean).join("\n\n"), trace, canal, { riche, image, revisions, matiere, archive, documents, expert, sansGemini: quotaActif() && secoursPret }, attente);
         const pDelai = traceServeur(env, "delai", "total=" + (Date.now() - debutRequete) + "ms contexte=" + (journalDelais.contexte || 0) + "ms modele=" + (journalDelais.modele || 0) + "ms " + (dernierModeleUtilise || ""));
         if (attente) attente(pDelai); else await pDelai;
         await budgetAjouter(env, texte, reponse);
