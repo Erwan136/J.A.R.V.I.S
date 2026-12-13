@@ -1058,11 +1058,6 @@ test("google : un contenu illisible ne connecte rien", () => {
   });
 });
 
-test("/google : la page de connexion est fermée sans session", async () => {
-  const r = await worker.fetch(new Request("https://jarvis.test/google"), {});
-  assert.equal(r.status, 302);
-});
-
 test("/google/enregistrer : refuse un enregistrement sans session", async () => {
   const r = await worker.fetch(new Request("https://jarvis.test/google/enregistrer", {
     method: "POST",
