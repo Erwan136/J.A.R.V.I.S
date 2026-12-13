@@ -6,16 +6,20 @@ const ici = new URL(".", import.meta.url);
 const lire = (nom) => fs.readFileSync(new URL(nom, ici), "utf8");
 const manifest = JSON.parse(lire("../public/manifest.webmanifest"));
 
-test("le manifeste installe JARVIS dans une fenêtre, sans barre de titre", () => {
+test("le manifeste garde la fenêtre et demande la bande de titre dessinée par la page", () => {
   assert.equal(manifest.display, "standalone", "standalone garde la barre des tâches de Windows");
   assert.deepEqual(manifest.display_override, ["window-controls-overlay", "standalone"],
     "WCO d'abord, jamais fullscreen : le plein écran retire la barre des tâches");
+  assert.notEqual(manifest.theme_color, "#04070d",
+    "changer theme_color force Edge à relire le manifeste de l'application déjà installée");
 });
 
-test("la page ne force pas le plein écran et garde la bande de fenêtre", () => {
+test("la page ne force pas le plein écran et dessine la bande de fenêtre", () => {
   const page = lire("../public/index.html");
+  assert.doesNotMatch(page, /plein-ecran-bouton/, "le bouton plein écran cachait la barre des tâches");
   assert.doesNotMatch(page, /requestFullscreen/, "le plein écran cachait la barre des tâches");
   assert.match(page, /id="barre-fenetre"/, "la bande sombre remplace la barre blanche de la fenêtre");
+  assert.match(page, /@media \(display-mode: window-controls-overlay\)/, "la bande s'affiche seulement en fenêtre installée");
 });
 
 test("la page et le service worker servent la même version", () => {
@@ -33,4 +37,6 @@ test("la page et le service worker servent la même version", () => {
   const dansSw = [...sw.matchAll(/\?v=\d+/g)].map((m) => m[0]);
   assert.ok(dansSw.length >= 3, "le service worker doit précacher les assets versionnés");
   for (const v of dansSw) assert.equal(v, attendu, "sw.js précache " + v + ", attendu " + attendu);
+
+  assert.doesNotMatch(sw, /manifest\.webmanifest/, "le manifeste ne doit pas être figé dans le cache du service worker");
 });

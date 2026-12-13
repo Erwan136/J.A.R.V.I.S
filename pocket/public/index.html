@@ -121,7 +121,6 @@
       font: 600 10px/1 var(--mono); letter-spacing: 0.22em; text-transform: uppercase;
       -webkit-app-region: drag; app-region: drag;
     }
-    #barre-fenetre small { color: var(--muted); font: 400 9px var(--mono); letter-spacing: 0.14em; }
   }
   .pilote-panneau { width: min(780px, 96vw); }
   .pilote-corps { overflow-y: auto; padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 14px; }
@@ -553,10 +552,10 @@
     .md { font-size: 14.5px; }
   }
 </style>
-<link rel="stylesheet" href="espace.css?v=164" />
+<link rel="stylesheet" href="espace.css?v=165" />
 </head>
 <body>
-<div id="barre-fenetre" aria-hidden="true">J.A.R.V.I.S.<small>v164</small></div>
+<div id="barre-fenetre" aria-hidden="true">J.A.R.V.I.S.</div>
 <button id="disposition-flottant" type="button" title="mise en page de l'accueil">☷</button>
 <div class="acces" id="acces" hidden>
   <div class="boite">
@@ -571,13 +570,13 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v164 &middot; automatique</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v165 &middot; automatique</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="matiere-bouton" type="button" title="dossiers et mes chats Gemini">Dossiers</button>
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
     <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="demander une modification de JARVIS" style="display:none">✎<i id="nb-props" hidden></i></button>
-    <a class="hud-bouton" href="/atelier_page?v=164" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
+    <a class="hud-bouton" href="/atelier_page?v=165" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
     <button class="hud-bouton" id="questionnaire-bouton" type="button" title="questionnaire de configuration">📋</button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <a class="hud-bouton" href="/agents_page" title="agents IA" style="text-decoration:none">🤖</a>
@@ -767,7 +766,7 @@
   <div class="panneau">
     <div class="panneau-tete">
       <b>Modifications du code</b>
-      <a href="/atelier_page?v=164" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
+      <a href="/atelier_page?v=165" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
       <button id="fermer-propositions" type="button" title="fermer">✕</button>
     </div>
     <form class="demande-agent" id="demande-agent">
@@ -5751,7 +5750,7 @@ verifierAcces();
   } catch (e) { /* navigation privee */ }
 })();
 </script>
-<script src="espace.js?v=164"></script>
+<script src="espace.js?v=165"></script>
 <script>
 async function viderHistorique() {
   if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;

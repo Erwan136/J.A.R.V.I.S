@@ -487,7 +487,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v164";
+const VERSION = "v165";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -7402,6 +7402,17 @@ export default {
         }
         return json({ erreur: erreurDouce(e), trace: String((e && e.stack) || "").slice(0, 600) }, 502);
       }
+    }
+
+    // L'application installée doit relire le manifeste sans attendre : pas de
+    // cache navigateur sur ce fichier, sinon la fenêtre garde son ancien cadre.
+    if (url.pathname === "/manifest.webmanifest") {
+      const r = await env.ASSETS.fetch(request);
+      const entetes = Object.fromEntries(r.headers);
+      return new Response(r.body, {
+        status: r.status,
+        headers: { ...entetes, "Cache-Control": "no-cache", "Content-Type": "application/manifest+json; charset=utf-8" },
+      });
     }
 
     return env.ASSETS.fetch(request);
