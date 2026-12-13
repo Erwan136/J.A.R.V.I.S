@@ -1,0 +1,635 @@
+/* ===== BUREAU — pages internes : réglages, espace, agents, atelier, connecteurs ===== */
+(function () {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  const I = {
+    personne: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.6 3.5-5.5 7-5.5s6.2 1.9 7 5.5"/></svg>',
+    bulle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 5.5h16v11H9l-5 4Z"/><path d="M8 9.5h8M8 12.5h5"/></svg>',
+    cerveau: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M9.5 4.5A3 3 0 0 0 6.7 9a3 3 0 0 0 .3 5.4A3.2 3.2 0 0 0 12 18V5.5a1 1 0 0 0-1-1Z"/><path d="M14.5 4.5A3 3 0 0 1 17.3 9a3 3 0 0 1-.3 5.4A3.2 3.2 0 0 1 12 18"/></svg>',
+    liste: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg>',
+    google: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.3 3.7 5.2 3.7 8.5S14.4 18.2 12 20.5C9.6 18.2 8.3 15.3 8.3 12S9.6 5.8 12 3.5Z"/></svg>',
+    globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5v17"/></svg>',
+    ecole: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3 9.5 12 4l9 5.5-9 5.5Z"/><path d="M6 11.5V17c2 1.7 4 2.5 6 2.5s4-.8 6-2.5v-5.5"/></svg>',
+    telephone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M10.5 5.5h3"/></svg>',
+    robot: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4.5V8M9 13h.01M15 13h.01M9.5 16h5"/></svg>',
+    cle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="4"/><path d="m11 11 8 8M16 16l2-2M19 19l2-2"/></svg>',
+    pouls: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 4 12 2.5-6h5"/></svg>',
+    qcm: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9.5l1.8 1.8 3-3M8 15.5l1.8 1.8 3-3M14.5 10h2.5M14.5 16h2.5"/></svg>',
+    chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg>',
+    fleche: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+    coche: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>',
+  };
+
+  function api(chemin, options) {
+    const opt = Object.assign({ cache: "no-store" }, options || {});
+    if (opt.body && typeof opt.body !== "string") {
+      opt.headers = Object.assign({ "Content-Type": "application/json" }, opt.headers || {});
+      opt.body = JSON.stringify(opt.body);
+    }
+    return fetch(chemin, opt).then(async (r) => {
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.erreur) throw new Error(d.erreur || ("erreur " + r.status));
+      return d;
+    });
+  }
+
+  function toast(texte) {
+    const deja = document.querySelector(".lat-toast");
+    if (deja) deja.remove();
+    const d = document.createElement("div");
+    d.className = "lat-toast";
+    d.textContent = texte;
+    document.body.appendChild(d);
+    setTimeout(() => d.remove(), 3200);
+  }
+
+  function page(titre, sous, corps) {
+    return '<div class="page"><div class="page-tete"><h1>' + esc(titre) + "</h1><p>" + esc(sous) + "</p></div>" + corps + "</div>";
+  }
+
+  function isoJour(d) {
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+
+  function dateLongue() {
+    const t = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
+    return t.charAt(0).toUpperCase() + t.slice(1);
+  }
+
+  function blancs(texte) {
+    return esc(texte).replace(/\n/g, "<br>");
+  }
+
+  /* ---------- feuille modale ---------- */
+  function feuille(titre, corps) {
+    const deja = document.querySelector(".feuille-voile");
+    if (deja) deja.remove();
+    const v = document.createElement("div");
+    v.className = "voile feuille-voile";
+    v.innerHTML = '<div class="panneau feuille-panneau" role="dialog" aria-modal="true">'
+      + '<div class="panneau-tete"><b>' + esc(titre) + '</b><button type="button" data-fermer title="fermer">✕</button></div>'
+      + '<div class="feuille-corps">' + corps + "</div></div>";
+    v.addEventListener("click", (e) => {
+      if (e.target === v || e.target.closest("[data-fermer]")) { v.remove(); return; }
+      const a = e.target.closest("[data-aller]");
+      if (a) { v.remove(); const b = $("lat-" + a.dataset.aller); if (b) b.click(); return; }
+      const o = e.target.closest("[data-outil]");
+      if (o) { v.remove(); const b = $(o.dataset.outil); if (b) b.click(); }
+    });
+    document.body.appendChild(v);
+    return v;
+  }
+
+  /* ---------- réglages ---------- */
+  const REGLAGES = [
+    ["Personnalisation", [
+      ["Préférences de réponse", "Ton, longueur, émojis et consignes libres", I.bulle, { outil: "outil-prefs" }],
+      ["Mémoire de JARVIS", "Ce qu’il sait de toi, à corriger ou effacer", I.cerveau, { outil: "outil-memoire" }],
+      ["Questionnaire", "Régler JARVIS et la mise en page de ton espace", I.liste, { outil: "outil-questionnaire" }],
+    ]],
+    ["Connexions", [
+      ["Google", "Gmail, Agenda et Drive", I.google, { feuille: "google" }],
+      ["Sites et flux", "Relier une page, un flux RSS ou une API", I.globe, { feuille: "site" }],
+      ["Synchronisation de l’école", "Lancer le relevé depuis ton PC", I.ecole, { outil: "outil-ecole" }],
+      ["Widget iPhone", "Les données JARVIS sur l’écran d’accueil", I.telephone, { outil: "outil-widget" }],
+      ["Agent autonome", "Captures iPhone, PC en veille et webhooks", I.robot, { outil: "outil-agent" }],
+    ]],
+    ["Appareil et système", [
+      ["Clé de l’appareil", "Relier ce PC à JARVIS", I.cle, { outil: "cle-appareil" }],
+      ["État du système", "Version, clés, services et mémoire", I.pouls, { feuille: "etat" }],
+      ["QCM interactif", "Lancer un questionnaire cliquable", I.qcm, { outil: "outil-qcm" }],
+    ]],
+  ];
+
+  function dessinerReglages() {
+    const zone = $("vue-reglages");
+    if (!zone) return;
+    let corps = '<section class="carte"><div class="rangee" style="cursor:default"><span class="rangee-ico">' + I.personne + "</span>"
+      + '<div class="rangee-texte"><b>Erwan</b><small>JARVIS Personnel · compte local</small></div>'
+      + '<span class="rangee-fin">' + I.cle + "</span></div></section>";
+    for (const [titre, lignes] of REGLAGES) {
+      corps += '<section class="page-section"><h2>' + esc(titre) + '</h2><div class="carte">'
+        + lignes.map(([nom, desc, icone, act]) => {
+          const attr = act.outil ? 'data-outil="' + esc(act.outil) + '"' : 'data-feuille="' + esc(act.feuille) + '"';
+          return '<button class="rangee" type="button" ' + attr + '><span class="rangee-ico">' + icone + "</span>"
+            + '<span class="rangee-texte"><b>' + esc(nom) + "</b><small>" + esc(desc) + "</small></span>"
+            + '<span class="rangee-fin">' + I.chevron + "</span></button>";
+        }).join("") + "</div></section>";
+    }
+    zone.innerHTML = page("Réglages", "Tout se règle ici, sans ouvrir une autre page.", corps);
+    if (!zone.dataset.lie) {
+      zone.dataset.lie = "1";
+      zone.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-outil],[data-feuille]");
+        if (!b) return;
+        if (b.dataset.feuille === "google") return feuilleGoogle();
+        if (b.dataset.feuille === "site") return feuilleSite();
+        if (b.dataset.feuille === "etat") return feuilleEtat();
+        const el = $(b.dataset.outil);
+        if (el) el.click(); else toast("Cette option n’est pas disponible ici.");
+      });
+    }
+  }
+
+  /* ---------- état du système ---------- */
+  async function feuilleEtat() {
+    const v = feuille("État du système", '<p>Chargement…</p>');
+    const corps = v.querySelector(".feuille-corps");
+    try {
+      const h = await api("/health");
+      const lignes = [
+        ["Version", h.version || "—"],
+        ["Gemini", h.gemini ? "Actif" : "Inactif"],
+        ["Clés Gemini", h.clesGemini != null ? String(h.clesGemini) : "—"],
+        ["Google", h.google ? "Connecté" : "Non connecté"],
+        ["Telegram", h.telegram ? "Connecté" : "Non connecté"],
+        ["École", h.ecoleSync ? "Synchronisée" : "Pas de synchronisation"],
+        ["Base D1", h.base === false ? "Absente" : "Disponible"],
+      ];
+      corps.innerHTML = '<p>Les services réellement branchés sur le Worker.</p>' + lignes.map(([k, val]) =>
+        '<div class="feuille-ligne"><span>' + esc(k) + "</span><b>" + esc(val) + "</b></div>").join("");
+    } catch (e) {
+      corps.innerHTML = '<p class="feuille-sortie ko">État indisponible : ' + esc(e.message) + "</p>";
+    }
+  }
+
+  /* ---------- Google ---------- */
+  function feuilleGoogle() {
+    const v = feuille("Google", '<p>Relie Gmail, l’agenda et Drive. Le jeton reste dans la base Cloudflare de JARVIS.</p>'
+      + '<ol class="feuille-etapes"><li>Sur ton PC, lance <b>connecter_google.py</b> et autorise Gmail et Drive.</li>'
+      + '<li>Ouvre <b>google_token.json</b> et copie tout son contenu.</li>'
+      + '<li>Colle-le ci-dessous, puis enregistre.</li></ol>'
+      + '<span class="feuille-libelle">Contenu de google_token.json</span>'
+      + '<textarea id="g-token" placeholder=\'{"token":"…","refresh_token":"…","client_id":"…","client_secret":"…"}\'></textarea>'
+      + '<span class="feuille-libelle">client_secret.json (si le jeton n’a pas client_id)</span>'
+      + '<textarea id="g-client" placeholder=\'{"installed":{"client_id":"…","client_secret":"…"}}\'></textarea>'
+      + '<button class="bouton noir" id="g-save" type="button">Enregistrer et tester</button>'
+      + '<p class="feuille-sortie" id="g-sortie"></p>');
+    const sortie = v.querySelector("#g-sortie");
+    const bouton = v.querySelector("#g-save");
+    bouton.addEventListener("click", async () => {
+      const token = v.querySelector("#g-token").value.trim();
+      const client = v.querySelector("#g-client").value.trim();
+      if (!token) { sortie.textContent = "Colle d’abord le contenu de google_token.json."; sortie.className = "feuille-sortie ko"; return; }
+      bouton.disabled = true;
+      sortie.textContent = "Vérification auprès de Google…";
+      sortie.className = "feuille-sortie";
+      try {
+        const d = await api("/google/enregistrer", { method: "POST", body: { token, client } });
+        const morceaux = [d.email ? "Gmail : " + d.email : "Gmail : non vérifié", d.drive ? "Drive : accessible" : "Drive : refusé"];
+        sortie.textContent = morceaux.join(" · ");
+        sortie.className = "feuille-sortie " + (d.email && d.drive ? "ok" : "ko");
+        if (d.email || d.drive) { toast("Google enregistré"); setTimeout(() => { v.remove(); if (window.bureauConnecteurs) dessinerConnecteurs(); }, 1200); }
+      } catch (e) {
+        sortie.textContent = "Échec : " + e.message;
+        sortie.className = "feuille-sortie ko";
+      } finally {
+        bouton.disabled = false;
+      }
+    });
+  }
+
+  /* ---------- site ---------- */
+  function feuilleSite() {
+    const v = feuille("Relier un site", '<p>JARVIS lit un flux RSS, une page ou une API JSON, puis s’en sert comme source.</p>'
+      + '<input id="s-url" type="url" placeholder="https://exemple.fr/flux.xml" />'
+      + '<button class="bouton noir" id="s-save" type="button">Relier ce site</button>'
+      + '<p class="feuille-sortie" id="s-sortie"></p>');
+    const sortie = v.querySelector("#s-sortie");
+    const bouton = v.querySelector("#s-save");
+    bouton.addEventListener("click", async () => {
+      const url = v.querySelector("#s-url").value.trim();
+      if (!url) { sortie.textContent = "Écris une adresse."; sortie.className = "feuille-sortie ko"; return; }
+      bouton.disabled = true;
+      sortie.textContent = "Lecture du site…";
+      sortie.className = "feuille-sortie";
+      try {
+        const d = await api("/sites/brancher", { method: "POST", body: { url } });
+        sortie.textContent = "Site relié : " + (d.titre || d.nom || url);
+        sortie.className = "feuille-sortie ok";
+        toast("Site relié");
+        setTimeout(() => { v.remove(); dessinerConnecteurs(); }, 900);
+      } catch (e) {
+        sortie.textContent = "Impossible : " + e.message;
+        sortie.className = "feuille-sortie ko";
+      } finally {
+        bouton.disabled = false;
+      }
+    });
+  }
+
+  /* ---------- connecteurs ---------- */
+  let connListe = [];
+  let connFamille = "Tous";
+  let connRecherche = "";
+  const LOGOS = { google: "G", gmail: "M", agenda: "A", drive: "D", github: "GH", telegram: "T", ecoledirecte: "ED", sites: "WWW", notion: "N", slack: "S", discord: "D", obsidian: "O" };
+
+  async function dessinerConnecteurs() {
+    const zone = $("vue-connecteurs");
+    if (!zone) return;
+    zone.innerHTML = page("Connecteurs", "Relie JARVIS à tes applications. Chaque carte dit la vérité sur son état.",
+      '<div class="conn-barre"><input id="conn-q" type="search" placeholder="Rechercher une application" autocomplete="off" />'
+      + '<div class="conn-familles" id="conn-familles"></div></div>'
+      + '<div class="conn-grille" id="conn-grille"><div class="conn-note">Chargement…</div></div>');
+    try {
+      connListe = (await api("/connecteurs")).connecteurs || [];
+    } catch (e) {
+      $("conn-grille").innerHTML = '<div class="conn-note">Connecteurs indisponibles : ' + esc(e.message) + "</div>";
+      return;
+    }
+    dessinerCartesConnexions();
+    $("conn-q").addEventListener("input", (e) => { connRecherche = e.target.value.toLowerCase(); dessinerCartesConnexions(); });
+    $("conn-familles").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-fam]");
+      if (!b) return;
+      connFamille = b.dataset.fam;
+      dessinerCartesConnexions();
+    });
+    $("conn-grille").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-conn]");
+      if (!b) return;
+      const c = connListe.find((x) => x.id === b.dataset.conn);
+      if (c) ouvrirConnecteur(c);
+    });
+  }
+
+  function dessinerCartesConnexions() {
+    const familles = ["Tous"].concat([...new Set(connListe.map((c) => c.famille).filter(Boolean))]);
+    const barre = $("conn-familles");
+    if (barre) barre.innerHTML = familles.map((f) => '<button class="conn-famille' + (f === connFamille ? " actif" : "") + '" type="button" data-fam="' + esc(f) + '">' + esc(f) + "</button>").join("");
+    const visibles = connListe.filter((c) => {
+      if (connFamille !== "Tous" && c.famille !== connFamille) return false;
+      if (connRecherche && (c.nom + " " + c.description).toLowerCase().indexOf(connRecherche) < 0) return false;
+      return true;
+    });
+    const grille = $("conn-grille");
+    if (!grille) return;
+    if (!visibles.length) { grille.innerHTML = '<div class="conn-note">Aucune application ne correspond.</div>'; return; }
+    grille.innerHTML = visibles.map((c) => {
+      const etat = c.etat === "connecte" ? '<span class="conn-etat ok"><i></i>Connecté</span>'
+        : c.etat === "bientot" ? '<span class="conn-etat"><i></i>Bientôt</span>'
+        : '<span class="conn-etat"><i></i>Non connecté</span>';
+      const libelle = c.etat === "connecte" ? "Gérer" : c.etat === "bientot" ? "Voir" : "Connecter";
+      return '<article class="conn-carte"><div class="conn-tete"><span class="conn-logo">' + esc(LOGOS[c.id] || c.nom.slice(0, 2).toUpperCase()) + "</span>"
+        + "<div><b>" + esc(c.nom) + "</b><small>" + esc(c.famille || "") + "</small></div></div>"
+        + '<p class="conn-desc">' + esc(c.description || "") + "</p>"
+        + '<div class="conn-pied">' + etat + '<button class="projet-bouton" type="button" data-conn="' + esc(c.id) + '">' + libelle + "</button></div></article>";
+    }).join("");
+  }
+
+  function ouvrirConnecteur(c) {
+    if (!c) return;
+    if (["google", "gmail", "agenda", "drive"].indexOf(c.id) >= 0) return feuilleGoogle();
+    if (c.id === "sites") return feuilleSite();
+    if (c.etat === "bientot") {
+      return feuille(c.nom, '<p>Ce connecteur n’est pas encore disponible. Je ne veux pas afficher un bouton Connecter qui ne ferait rien.</p>'
+        + '<p>Les connecteurs réellement branchés : Google, GitHub, Telegram, EcoleDirecte et les sites.</p>');
+    }
+    if (c.id === "github") {
+      return feuille("GitHub", '<p>L’atelier travaille sur le dépôt <b>Erwan136/J.A.R.V.I.S.</b> : il code, teste, fusionne et publie.</p>'
+        + '<button class="bouton noir" type="button" data-aller="atelier">Ouvrir l’atelier</button>');
+    }
+    if (c.id === "telegram") {
+      return feuille("Telegram", '<p>' + (c.etat === "connecte"
+        ? "Le bot est actif : JARVIS peut envoyer ses réponses et ses rappels sur ton téléphone."
+        : "Ajoute <b>TELEGRAM_TOKEN</b> dans les variables du Worker, puis recharge cette page.") + "</p>");
+    }
+    if (c.id === "ecoledirecte") {
+      return feuille("EcoleDirecte", '<p>Le relevé se lance depuis ton PC, avec le script local. JARVIS range ensuite les notes, les devoirs et l’emploi du temps.</p>'
+        + '<button class="bouton noir" type="button" data-outil="outil-ecole">Lancer le relevé</button>');
+    }
+    feuille(c.nom, '<p>' + esc(c.description || "") + "</p>");
+  }
+
+  /* ---------- espace ---------- */
+  let dernierEspace = null;
+
+  async function dessinerEspace() {
+    const zone = $("vue-espace");
+    if (!zone) return;
+    zone.innerHTML = page("Mon espace", "Tes tâches, tes projets et tes dossiers, ici même.", '<div class="vide-page">Chargement…</div>');
+    try {
+      dernierEspace = await api("/espace", { method: "POST", body: { action: "etat" } });
+      rendreEspace();
+    } catch (e) {
+      zone.innerHTML = page("Mon espace", "Tes tâches, tes projets et tes dossiers.", '<div class="vide-page">Espace indisponible : ' + esc(e.message) + "</div>");
+    }
+  }
+
+  function rendreEspace() {
+    const zone = $("vue-espace");
+    const d = dernierEspace || {};
+    const today = d.today || isoJour(new Date());
+    const taches = d.taches || [];
+    const projets = d.projets || [];
+    const dossiers = d.dossiers || [];
+    const jour = taches.filter((t) => t.jour === today);
+    const retard = taches.filter((t) => !t.fait && ((t.jour && t.jour < today) || (t.echeance && t.echeance < today)));
+    const vues = new Map();
+    [...retard, ...jour].forEach((t) => vues.set(String(t.id), t));
+    const liste = [...vues.values()].filter((t) => !t.fait).slice(0, 10);
+    const projetDe = (id) => projets.find((p) => Number(p.id) === Number(id));
+
+    const htmlTuiles = '<div class="tuiles">'
+      + '<div class="tuile"><b>' + jour.filter((t) => !t.fait).length + "</b><span>Aujourd’hui</span></div>"
+      + '<div class="tuile"><b>' + retard.length + "</b><span>En retard</span></div>"
+      + '<div class="tuile"><b>' + projets.length + "</b><span>Projets</span></div>"
+      + '<div class="tuile"><b>' + dossiers.length + "</b><span>Dossiers</span></div></div>";
+
+    const htmlTaches = '<section class="bloc-page"><div class="bloc-tete"><h2>À faire</h2><small>' + esc(dateLongue()) + "</small></div>"
+      + (liste.length ? liste.map((t) => {
+        const p = projetDe(t.projet_id);
+        return '<div class="ligne-objet' + (t.fait ? " faite" : "") + '"><button class="coche" type="button" data-tache="' + esc(t.id) + '" data-fait="' + (t.fait ? "0" : "1") + '" title="' + (t.fait ? "Rouvrir" : "Marquer faite") + '">' + I.coche + "</button>"
+          + "<span>" + esc(t.titre || "tâche") + "</span>"
+          + '<span class="meta">' + esc(p ? p.nom || p.titre || "" : (t.jour && t.jour < today ? "en retard" : "")) + "</span></div>";
+      }).join("") : '<div class="vide-page">Rien à faire. Ajoute une tâche ci-dessous.</div>')
+      + '<form class="ajout" id="espace-ajout"><input id="espace-titre" type="text" placeholder="Ajouter une tâche…" autocomplete="off" /><button class="bouton" type="submit">Ajouter</button></form></section>';
+
+    const htmlProjets = '<section class="bloc-page"><div class="bloc-tete"><h2>Projets</h2><small>' + projets.length + "</small></div>"
+      + (projets.length ? projets.slice(0, 6).map((p) => {
+        const n = taches.filter((t) => Number(t.projet_id) === Number(p.id) && !t.fait).length;
+        return '<div class="ligne-objet"><span>' + esc(p.nom || p.titre || "projet") + '</span><span class="meta">' + n + " ouverte" + (n > 1 ? "s" : "") + "</span></div>";
+      }).join("") : '<div class="vide-page">Aucun projet.</div>') + "</section>";
+
+    const htmlDossiers = '<section class="bloc-page" style="margin-top:14px"><div class="bloc-tete"><h2>Dossiers</h2><small>' + dossiers.length + "</small></div>"
+      + (dossiers.length ? dossiers.slice(0, 6).map((f) => '<div class="ligne-objet"><span>' + esc(f.nom || "dossier") + "</span></div>").join("") : '<div class="vide-page">Aucun dossier.</div>') + "</section>";
+
+    zone.innerHTML = page("Mon espace", "Tes tâches, tes projets et tes dossiers, ici même. Le détail complet reste dans l’espace.",
+      htmlTuiles + '<div class="grille-2">' + htmlTaches + "<div>" + htmlProjets + htmlDossiers + "</div></div>");
+
+    zone.querySelectorAll("[data-tache]").forEach((b) => {
+      b.onclick = async () => {
+        b.disabled = true;
+        try {
+          await api("/espace", { method: "POST", body: { action: "tache", op: "fait", id: Number(b.dataset.tache), fait: Number(b.dataset.fait) } });
+          dernierEspace = await api("/espace", { method: "POST", body: { action: "etat" } });
+          rendreEspace();
+        } catch (e) { toast("Tâche non modifiée : " + e.message); b.disabled = false; }
+      };
+    });
+    const form = $("espace-ajout");
+    if (form) form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const champ = $("espace-titre");
+      const titre = (champ.value || "").trim();
+      if (!titre) return;
+      champ.disabled = true;
+      try {
+        await api("/espace", { method: "POST", body: { action: "tache", op: "creer", titre, jour: "" } });
+        dernierEspace = await api("/espace", { method: "POST", body: { action: "etat" } });
+        rendreEspace();
+      } catch (err) { toast("Ajout impossible : " + err.message); champ.disabled = false; }
+    });
+  }
+
+  /* ---------- agents ---------- */
+  const EQUIPE = [
+    ["Chef d’orchestre", "Découpe la mission et signe la réponse finale.", "#c96442"],
+    ["Chercheur", "Trouve les faits, les chiffres et les sources.", "#4d7aa8"],
+    ["Analyste", "Compare, argumente, repère les risques.", "#3d7a57"],
+    ["Rédacteur", "Écrit un brouillon clair et structuré.", "#b98a2e"],
+    ["Planificateur", "Transforme la mission en étapes concrètes.", "#7a5a9e"],
+    ["Vérificateur", "Contrôle ce qui est prouvé et ce qui manque.", "#6f6b62"],
+  ];
+  let agentTimer = null;
+
+  function stopAgent() {
+    if (agentTimer) { clearInterval(agentTimer); agentTimer = null; }
+  }
+
+  function dessinerAgents() {
+    const zone = $("vue-agents");
+    if (!zone) return;
+    zone.innerHTML = page("Agents", "Une mission, plusieurs rôles, une réponse vérifiée.",
+      '<section class="carte"><form class="champ-carte" id="agent-form">'
+      + '<textarea id="agent-but" maxlength="600" placeholder="Ex. Prépare un plan de révision de 3 jours pour un contrôle de maths en 3e."></textarea>'
+      + '<div class="puces"><button class="puce" type="button" data-exemple="Compare trois méthodes pour réviser un contrôle de maths et dis laquelle est la plus efficace.">Comparer trois méthodes</button>'
+      + '<button class="puce" type="button" data-exemple="Organise une journée de révision de 4 heures avec des pauses, en gardant du temps pour le sport.">Organiser une journée</button>'
+      + '<button class="puce" type="button" data-exemple="Explique simplement la dérivation à un élève de première, avec un exemple et un piège à éviter.">Expliquer un sujet complexe</button></div>'
+      + '<div class="form-pied"><span class="form-note" id="agent-compte">0 / 600</span><button class="bouton noir" type="submit" id="agent-lancer">Lancer la mission</button></div></form></section>'
+      + '<div id="agent-etat" style="margin-top:14px"></div>'
+      + '<section class="page-section"><h2>L’équipe</h2><div class="equipe">'
+      + EQUIPE.map(([nom, desc, col]) => '<div class="role"><span class="point" style="background:' + col + '"></span><b>' + esc(nom) + "</b><small>" + esc(desc) + "</small></div>").join("")
+      + "</div></section>"
+      + '<section class="page-section"><h2>Historique</h2><div class="carte" id="agent-historique"><div class="vide-page">Chargement…</div></div></section>');
+
+    const champ = $("agent-but");
+    champ.addEventListener("input", () => { $("agent-compte").textContent = champ.value.length + " / 600"; });
+    zone.querySelectorAll("[data-exemple]").forEach((b) => b.addEventListener("click", () => { champ.value = b.dataset.exemple; champ.dispatchEvent(new Event("input")); }));
+    $("agent-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      lancerAgent(champ.value);
+    });
+    $("agent-historique").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-mission]");
+      if (b) ouvrirAgent(b.dataset.mission);
+    });
+    chargerAgents();
+    stopAgent();
+  }
+
+  async function chargerAgents() {
+    const zone = $("agent-historique");
+    if (!zone) return;
+    try {
+      const d = await api("/agents");
+      const liste = d.missions || [];
+      zone.innerHTML = liste.length ? liste.map((m) => {
+        const fini = m.statut === "fini";
+        return '<button class="hist-ligne" type="button" data-mission="' + esc(m.id) + '"><span>' + esc(m.but || "mission") + "</span><em>"
+          + (fini ? "terminée" : m.erreur ? "arrêtée" : (Number(m.progression) || 0) + " %") + "</em></button>";
+      }).join("") : '<div class="vide-page">Aucune mission pour l’instant.</div>';
+    } catch (e) {
+      zone.innerHTML = '<div class="vide-page">' + esc(e.message) + "</div>";
+    }
+  }
+
+  async function lancerAgent(texte) {
+    const but = String(texte || "").trim();
+    if (but.length < 8) { toast("Écris une mission d’au moins 8 caractères."); return; }
+    const bouton = $("agent-lancer");
+    bouton.disabled = true;
+    try {
+      const d = await api("/agents", { method: "POST", body: { but } });
+      $("agent-but").value = "";
+      $("agent-compte").textContent = "0 / 600";
+      rendreAgent(d.mission);
+      chargerAgents();
+      suivreAgent(d.mission.id);
+    } catch (e) {
+      toast("Mission impossible : " + e.message);
+    } finally {
+      bouton.disabled = false;
+    }
+  }
+
+  async function ouvrirAgent(id) {
+    try {
+      const d = await api("/agents?id=" + encodeURIComponent(id));
+      rendreAgent(d.mission);
+      if (d.mission && d.mission.statut !== "fini" && !d.mission.erreur) suivreAgent(d.mission.id);
+    } catch (e) { toast(e.message); }
+  }
+
+  function suivreAgent(id) {
+    stopAgent();
+    agentTimer = setInterval(async () => {
+      try {
+        const d = await api("/agents/run", { method: "POST", body: { id } });
+        if (!d.mission) { stopAgent(); return; }
+        rendreAgent(d.mission);
+        if (d.mission.statut === "fini" || d.mission.erreur) { stopAgent(); chargerAgents(); }
+      } catch (e) {
+        stopAgent();
+        toast("Suivi interrompu : " + e.message);
+      }
+    }, 1500);
+  }
+
+  function rendreAgent(m) {
+    const zone = $("agent-etat");
+    if (!zone || !m) return;
+    const fini = m.statut === "fini";
+    const enCours = !fini && !m.erreur;
+    const progres = Math.max(0, Math.min(100, Number(m.progression) || 0));
+    const badge = fini ? '<span class="badge-statut ok">terminée</span>'
+      : m.erreur ? '<span class="badge-statut ko">arrêtée</span>'
+      : '<span class="badge-statut encours">en cours · ' + progres + " %</span>";
+    zone.innerHTML = '<div class="courant"><p class="courant-but">' + esc(m.but || "mission") + " " + badge + "</p>"
+      + (enCours ? '<div class="barre-progres"><i style="width:' + Math.max(4, progres) + '%"></i></div>' : "")
+      + (m.erreur ? '<p class="feuille-sortie ko">' + esc(m.erreur) + "</p>" : "")
+      + (fini && m.reponse ? '<pre class="pre-reponse">' + blancs(m.reponse) + "</pre>" : "");
+  }
+
+  /* ---------- atelier ---------- */
+  const STATUTS = {
+    a_generer: "En attente", a_generer_web: "En attente", attente: "En attente", attente_web: "En attente",
+    validee: "Validée", validee_web: "Validée", appliquee: "Appliquée", deployee_cloudflare: "Publiée",
+    en_ligne: "En ligne", refusee: "Refusée", annulee: "Annulée", a_confier_freebuff: "À relancer",
+  };
+  const STATUTS_FINIS = ["appliquee", "deployee_cloudflare", "en_ligne", "refusee", "annulee"];
+  let atelierTimer = null;
+  let atelierCourant = null;
+
+  function stopAtelier() {
+    if (atelierTimer) { clearInterval(atelierTimer); atelierTimer = null; }
+  }
+
+  function dessinerAtelier() {
+    const zone = $("vue-atelier");
+    if (!zone) return;
+    zone.innerHTML = page("Atelier", "Tu décris la modification. L’agent la code, teste, fusionne et publie.",
+      '<section class="carte"><form class="champ-carte" id="atelier-form">'
+      + '<textarea id="atelier-demande" maxlength="600" placeholder="Ex. Dans les réponses, le bouton Copier doit disparaître. Garde le bouton Relire."></textarea>'
+      + '<div class="puces"><button class="puce" type="button" data-exemple="Corrige le bouton qui ne répond pas dans l’écran des tâches et explique la cause dans la réponse.">Corriger un bouton cassé</button>'
+      + '<button class="puce" type="button" data-exemple="Rends la page d’accueil plus lisible sur téléphone : moins de boutons dans la barre du haut, mêmes fonctions.">Simplifier le mobile</button></div>'
+      + '<div class="form-pied"><span class="form-note" id="atelier-compte">0 / 600</span><button class="bouton noir" type="submit" id="atelier-lancer">Lancer la modification</button></div></form></section>'
+      + '<div id="atelier-courant" style="margin-top:14px"></div>'
+      + '<section class="page-section"><h2>Demandes</h2><div class="carte historique-page" id="atelier-historique"><div class="vide-page">Chargement…</div></div></section>');
+
+    const champ = $("atelier-demande");
+    champ.addEventListener("input", () => { $("atelier-compte").textContent = champ.value.length + " / 600"; });
+    zone.querySelectorAll("[data-exemple]").forEach((b) => b.addEventListener("click", () => { champ.value = b.dataset.exemple; champ.dispatchEvent(new Event("input")); }));
+    $("atelier-form").addEventListener("submit", (e) => { e.preventDefault(); lancerAtelier(champ.value); });
+    $("atelier-historique").addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-prop]");
+      if (!b) return;
+      try {
+        const d = await api("/propositions?id=" + encodeURIComponent(b.dataset.prop));
+        if (d.proposition) { atelierCourant = d.proposition; dessinerAtelierCourant(); }
+      } catch (err) { toast(err.message); }
+    });
+    chargerAtelier();
+  }
+
+  async function chargerAtelier() {
+    try {
+      const d = await api("/propositions");
+      const liste = d.propositions || [];
+      atelierCourant = liste[0] || null;
+      dessinerAtelierCourant();
+      const zone = $("atelier-historique");
+      if (zone) {
+        zone.innerHTML = liste.length ? liste.map((p) => {
+          const cls = STATUTS_FINIS.indexOf(p.statut) >= 0 ? (p.statut === "refusee" || p.statut === "annulee" ? "ko" : "ok") : "encours";
+          return '<button class="hist-ligne" type="button" data-prop="' + esc(p.id) + '"><span>' + esc(p.demande || "modification") + "</span>"
+            + '<em class="badge-statut ' + cls + '">' + esc(STATUTS[p.statut] || p.statut || "—") + "</em></button>";
+        }).join("") : '<div class="vide-page">Aucune demande pour l’instant.</div>';
+      }
+      if (atelierCourant && STATUTS_FINIS.indexOf(atelierCourant.statut) < 0) demarrerAtelierBoucle(); else stopAtelier();
+    } catch (e) {
+      const zone = $("atelier-historique");
+      if (zone) zone.innerHTML = '<div class="vide-page">' + esc(e.message) + "</div>";
+    }
+  }
+
+  function dessinerAtelierCourant() {
+    const zone = $("atelier-courant");
+    if (!zone) return;
+    const p = atelierCourant;
+    if (!p) { zone.innerHTML = ""; return; }
+    const actif = STATUTS_FINIS.indexOf(p.statut) < 0;
+    const cls = actif ? "encours" : p.statut === "refusee" || p.statut === "annulee" ? "ko" : "ok";
+    const progres = Math.max(0, Math.min(100, Number(p.progres) || 0));
+    const noms = ["agent", "tests", "fusion", "publication"];
+    const position = progres < 25 ? 0 : progres < 60 ? 1 : progres < 95 ? 2 : 3;
+    zone.innerHTML = '<div class="courant"><p class="courant-but">' + esc(p.demande || "modification") + ' <span class="badge-statut ' + cls + '">' + esc(STATUTS[p.statut] || p.statut || "—") + "</span></p>"
+      + (actif ? '<div class="barre-progres"><i style="width:' + Math.max(4, progres) + '%"></i></div><div class="etapes">'
+        + noms.map((n, i) => '<span class="etape-p' + (i < position ? " faite" : i === position ? " courante" : "") + '">' + n + "</span>").join("") + "</div>" : "")
+      + (p.resume ? '<pre class="pre-reponse">' + esc(p.resume) + "</pre>" : "");
+  }
+
+  async function lancerAtelier(texte) {
+    const demande = String(texte || "").trim();
+    if (demande.length < 8) { toast("Décris la modification en quelques mots."); return; }
+    const bouton = $("atelier-lancer");
+    bouton.disabled = true;
+    try {
+      await api("/propositions", { method: "POST", body: { demande, cible: "web", direct: true } });
+      $("atelier-demande").value = "";
+      $("atelier-compte").textContent = "0 / 600";
+      await chargerAtelier();
+      toast("Demande envoyée à l’atelier");
+    } catch (e) {
+      toast("Envoi impossible : " + e.message);
+    } finally {
+      bouton.disabled = false;
+    }
+  }
+
+  function demarrerAtelierBoucle() {
+    if (atelierTimer) return;
+    atelierTimer = setInterval(async () => {
+      if (document.hidden) return;
+      try {
+        const d = await api("/propositions");
+        const liste = d.propositions || [];
+        if (liste.length) { atelierCourant = liste[0]; dessinerAtelierCourant(); }
+        const zone = $("atelier-historique");
+        if (zone) {
+          zone.innerHTML = liste.map((p) => {
+            const cls = STATUTS_FINIS.indexOf(p.statut) >= 0 ? (p.statut === "refusee" || p.statut === "annulee" ? "ko" : "ok") : "encours";
+            return '<button class="hist-ligne" type="button" data-prop="' + esc(p.id) + '"><span>' + esc(p.demande || "modification") + "</span>"
+              + '<em class="badge-statut ' + cls + '">' + esc(STATUTS[p.statut] || p.statut || "—") + "</em></button>";
+          }).join("");
+        }
+        if (!atelierCourant || STATUTS_FINIS.indexOf(atelierCourant.statut) >= 0) stopAtelier();
+      } catch (e) { stopAtelier(); }
+    }, 4000);
+  }
+
+  /* ---------- entrée ---------- */
+  window.bureauVue = function (nom) {
+    if (nom !== "agents") stopAgent();
+    if (nom !== "atelier") stopAtelier();
+    if (nom === "reglages") dessinerReglages();
+    else if (nom === "espace") dessinerEspace();
+    else if (nom === "agents") dessinerAgents();
+    else if (nom === "atelier") dessinerAtelier();
+    else if (nom === "connecteurs") dessinerConnecteurs();
+  };
+  window.bureauConnecteurs = dessinerConnecteurs;
+})();

@@ -51,21 +51,30 @@
   }
 
   /* ---------- vue ---------- */
+  const CONTENEURS = {
+    chat: "vue-chat", projet: "vue-projet", connecteurs: "vue-connecteurs",
+    reglages: "vue-reglages", espace: "vue-espace", agents: "vue-agents", atelier: "vue-atelier",
+  };
+  const LIEN_ACTIF = {
+    projet: "lat-projets", connecteurs: "lat-connecteurs", reglages: "lat-reglages",
+    espace: "lat-espace", agents: "lat-agents", atelier: "lat-atelier",
+  };
+
   function montrerVue(nom) {
     vue = nom;
-    $("vue-chat").hidden = nom !== "chat";
-    $("vue-projet").hidden = nom !== "projet";
-    $("vue-connecteurs").hidden = nom !== "connecteurs";
+    Object.keys(CONTENEURS).forEach((cle) => {
+      const el = $(CONTENEURS[cle]);
+      if (el) el.hidden = cle !== nom;
+    });
     document.querySelectorAll(".lat-lien").forEach((b) => b.classList.remove("actif"));
-    if (nom === "projet") $("lat-projets").classList.add("actif");
-    if (nom === "connecteurs") $("lat-connecteurs").classList.add("actif");
+    if (LIEN_ACTIF[nom]) $(LIEN_ACTIF[nom]).classList.add("actif");
     if (nom === "projet") window.jarvis.definirProjet(projetOuvert);
-    if (nom === "connecteurs") window.jarvis.definirProjet(0);
-    if (nom === "chat") {
+    else if (nom === "chat") {
       const c = chats.find((x) => x.id === chatOuvert);
       window.jarvis.definirProjet(c && c.projet_id ? c.projet_id : 0);
-    }
+    } else window.jarvis.definirProjet(0);
     majTitre();
+    if (window.bureauVue) window.bureauVue(nom);
     if (nom !== "chat" && window.innerWidth <= 760) fermerLateral();
   }
 
@@ -76,6 +85,10 @@
       return;
     }
     if (vue === "connecteurs") { window.jarvis.titre("Connecteurs"); return; }
+    if (vue === "reglages") { window.jarvis.titre("Réglages"); return; }
+    if (vue === "espace") { window.jarvis.titre("Mon espace"); return; }
+    if (vue === "agents") { window.jarvis.titre("Agents"); return; }
+    if (vue === "atelier") { window.jarvis.titre("Atelier"); return; }
     const c = chats.find((x) => x.id === chatOuvert);
     window.jarvis.titre(c ? c.titre : "Nouvelle conversation");
   }
@@ -424,6 +437,7 @@
 
   /* ---------- connecteurs ---------- */
   async function dessinerConnecteurs() {
+    if (window.bureauConnecteurs) return window.bureauConnecteurs();
     const zone = $("vue-connecteurs");
     zone.innerHTML = '<div class="projet-largeur"><div class="conn-entete"><h1>Connecteurs</h1><p>Reliez JARVIS à vos applications et à vos sites. Chaque carte indique l’état réel : un clic ouvre le réglage ou branche le service.</p></div><div class="conn-grille" id="conn-grille"><div class="conn-note">Chargement…</div></div></div>';
     window.jarvis.titre("Connecteurs");
@@ -557,12 +571,14 @@
       if (projets.length) ouvrirProjet(projets[0].id); else creerProjet();
     });
     lier("lat-projet-plus", creerProjet);
-    lier("lat-connecteurs", () => { montrerVue("connecteurs"); dessinerConnecteurs(); });
+    lier("lat-connecteurs", () => montrerVue("connecteurs"));
     lier("lat-biblio", () => { const b = $("ouvrir-biblio"); if (b) b.click(); });
     lier("lat-dossiers", () => { const b = $("matiere-bouton"); if (b) b.click(); });
-    lier("lat-espace", () => { const b = $("espace-bouton"); if (b) b.click(); });
-    lier("lat-reglages", () => { const b = $("outils-bouton"); if (b) b.click(); });
-    lier("haut-reglages", () => { const b = $("outils-bouton"); if (b) b.click(); });
+    lier("lat-espace", () => montrerVue("espace"));
+    lier("lat-reglages", () => montrerVue("reglages"));
+    lier("haut-reglages", () => montrerVue("reglages"));
+    lier("lat-agents", () => montrerVue("agents"));
+    lier("lat-atelier", () => montrerVue("atelier"));
     const rech = $("lat-recherche");
     if (rech) rech.addEventListener("input", rendreChats);
   });

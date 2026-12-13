@@ -37,6 +37,16 @@ test("la coquille claire (barre latérale, projets, connecteurs) est branchée",
   assert.match(js, /\/chats/);
   assert.match(js, /\/projets/);
   assert.match(js, /\/connecteurs/);
+  assert.match(page, /id="vue-reglages"/, "les réglages sont une page interne");
+  assert.match(page, /id="vue-espace"/, "Mon espace est une page interne");
+  assert.match(page, /id="vue-agents"/, "les agents sont une page interne");
+  assert.match(page, /id="vue-atelier"/, "l'atelier est une page interne");
+  assert.match(page, /bureau\.css\?v=\d+/);
+  assert.match(page, /bureau\.js\?v=\d+/);
+  assert.match(page, /<button class="lat-lien" id="lat-agents"/, "Agents ouvre une vue interne");
+  assert.match(page, /<button class="lat-lien" id="lat-atelier"/, "Atelier ouvre une vue interne");
+  assert.match(page, /<button class="lat-lien" id="lat-reglages"/, "Réglages ouvre une vue interne");
+  assert.match(page, /<button class="lat-lien" id="lat-espace"/, "Mon espace ouvre une vue interne");
 });
 
 test("la page et le service worker servent la même version", () => {

@@ -203,7 +203,9 @@ test("les connecteurs disent la verite sur l'etat reel", async () => {
   assert.equal(parId.github.etat, "connecte");
   assert.equal(parId.sites.etat, "non");
   for (const c of corps.connecteurs) {
-    assert.ok(c.nom && c.description && c.url && c.action);
+    assert.ok(c.nom && c.description);
+    if (c.etat === "bientot") { assert.equal(c.action, "bientot"); continue; }
+    assert.ok(c.url && c.action);
     assert.ok(c.etat === "connecte" || c.etat === "non");
   }
 });

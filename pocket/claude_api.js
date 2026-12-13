@@ -175,6 +175,21 @@ async function connecteursLire(env) {
       etat: google ? "connecte" : "non", url: "/google", action: "lien",
     },
     {
+      id: "gmail", nom: "Gmail", famille: "Google",
+      description: "JARVIS lit les mails non lus, les résume et prépare les réponses.",
+      etat: google ? "connecte" : "non", url: "/google", action: "google",
+    },
+    {
+      id: "agenda", nom: "Agenda", famille: "Google",
+      description: "Les rendez-vous du jour et de la semaine, dans le brief et les rappels.",
+      etat: google ? "connecte" : "non", url: "/google", action: "google",
+    },
+    {
+      id: "drive", nom: "Drive", famille: "Google",
+      description: "JARVIS retrouve et lit les fichiers utiles de ton Drive.",
+      etat: google ? "connecte" : "non", url: "/google", action: "google",
+    },
+    {
       id: "github", nom: "GitHub", famille: "Développement",
       description: "L'atelier est relié au dépôt : JARVIS prépare, teste et publie le code.",
       etat: "connecte", url: "/atelier_page", action: "lien",
@@ -193,6 +208,26 @@ async function connecteursLire(env) {
       id: "sites", nom: "Sites web", famille: "Sites",
       description: "Branche un site (flux RSS, WordPress ou API JSON) pour que JARVIS le lise." + (sites ? " " + sites + " site(s) branché(s)." : ""),
       etat: sites ? "connecte" : "non", url: "/espace", action: "site",
+    },
+    {
+      id: "notion", nom: "Notion", famille: "Travail",
+      description: "Lire les pages et les bases d’un espace Notion.",
+      etat: "bientot", url: "", action: "bientot",
+    },
+    {
+      id: "slack", nom: "Slack", famille: "Messages",
+      description: "Envoyer les réponses et les rappels dans un salon Slack.",
+      etat: "bientot", url: "", action: "bientot",
+    },
+    {
+      id: "discord", nom: "Discord", famille: "Messages",
+      description: "Recevoir les notes et les alertes JARVIS sur un serveur Discord.",
+      etat: "bientot", url: "", action: "bientot",
+    },
+    {
+      id: "obsidian", nom: "Obsidian", famille: "Travail",
+      description: "Lire et écrire dans un coffre Obsidian sur ton PC.",
+      etat: "bientot", url: "", action: "bientot",
     },
   ];
 }
