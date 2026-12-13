@@ -52,38 +52,7 @@
   }
   [hidden] { display: none !important; }
 
-  header {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: calc(10px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 10px calc(16px + env(safe-area-inset-left));
-    border-bottom: 1px solid var(--line);
-    background: linear-gradient(180deg, rgba(95, 230, 255, 0.06), transparent);
-    position: relative;
-  }
-  header::after {
-    content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px;
-    background: linear-gradient(90deg, transparent, var(--cy), transparent); opacity: 0.5;
-  }
-  .marque { font-size: 15px; letter-spacing: 0.34em; color: var(--cy); text-shadow: 0 0 14px rgba(95, 230, 255, 0.55); }
-  .marque a { color: inherit; text-decoration: none; }
-  .marque .lien-cockpit { display: inline-block; margin-left: 7px; color: var(--cy-dim); font-size: 10px; letter-spacing: 0; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; vertical-align: 2px; }
-  .marque small { display: block; font-size: 9px; letter-spacing: 0.2em; color: var(--muted); margin-top: 3px; }
-  .hud-droite { display: flex; align-items: center; gap: 10px; font-size: 10px; color: var(--muted); letter-spacing: 0.14em; }
-  #horloge { color: var(--gold); }
-  .etat-pastille { display: inline-flex; align-items: center; gap: 6px; }
-  .etat-pastille i { width: 6px; height: 6px; border-radius: 50%; background: var(--cy); box-shadow: 0 0 8px var(--cy); animation: battement 2.4s ease-in-out infinite; }
-  @keyframes battement { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
-  .hud-bouton {
-    height: 28px; min-width: 28px; padding: 0 8px; font-size: 13px; border-radius: 4px;
-    border: 1px solid var(--line); background: rgba(6, 12, 20, 0.8); color: var(--cy-dim);
-    cursor: pointer; display: grid; place-items: center; font-family: var(--mono);
-  }
-  .hud-bouton:active { background: rgba(95, 230, 255, 0.18); }
-  .hud-bouton { position: relative; }
-  .hud-bouton i {
-    position: absolute; top: -5px; right: -5px; font-style: normal; background: var(--gold); color: #10161f;
-    font-size: 9px; font-weight: 600; min-width: 14px; height: 14px; border-radius: 7px; padding: 0 3px;
-    display: grid; place-items: center; letter-spacing: 0;
-  }
+  header { display: none !important; }
   body.dispo-compact #statut, body.dispo-compact .barre-mode { display: none; }
   body.dispo-focus > header { display: none; }
   #disposition-flottant {
