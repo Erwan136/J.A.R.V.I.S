@@ -357,8 +357,9 @@
     const htmlDossiers = '<section class="bloc-page" style="margin-top:14px"><div class="bloc-tete"><h2>Dossiers</h2><small>' + dossiers.length + "</small></div>"
       + (dossiers.length ? dossiers.slice(0, 6).map((f) => '<div class="ligne-objet"><span>' + esc(f.nom || "dossier") + "</span></div>").join("") : '<div class="vide-page">Aucun dossier.</div>') + "</section>";
 
-    zone.innerHTML = page("Mon espace", "Tes tâches, tes projets et tes dossiers, ici même. Le détail complet reste dans l’espace.",
-      htmlTuiles + '<div class="grille-2">' + htmlTaches + "<div>" + htmlProjets + htmlDossiers + "</div></div>");
+    zone.innerHTML = page("Mon espace", "Tes tâches du jour, tes projets et tes dossiers. L’agenda, les notes et les fichiers restent dans l’espace complet.",
+      htmlTuiles + '<div class="grille-2">' + htmlTaches + "<div>" + htmlProjets + htmlDossiers + "</div></div>"
+      + '<p class="espace-lien"><a href="/espace">Ouvrir l’espace complet : agenda, notes, fichiers, objectifs →</a></p>');
 
     zone.querySelectorAll("[data-tache]").forEach((b) => {
       b.onclick = async () => {
@@ -376,9 +377,10 @@
       const champ = $("espace-titre");
       const titre = (champ.value || "").trim();
       if (!titre) return;
+      const jourCree = (dernierEspace && dernierEspace.today) || isoJour(new Date());
       champ.disabled = true;
       try {
-        await api("/espace", { method: "POST", body: { action: "tache", op: "creer", titre, jour: "" } });
+        await api("/espace", { method: "POST", body: { action: "tache", op: "creer", titre, jour: jourCree } });
         dernierEspace = await api("/espace", { method: "POST", body: { action: "etat" } });
         rendreEspace();
       } catch (err) { toast("Ajout impossible : " + err.message); champ.disabled = false; }
@@ -513,6 +515,7 @@
   const STATUTS_FINIS = ["appliquee", "deployee_cloudflare", "en_ligne", "refusee", "annulee"];
   let atelierTimer = null;
   let atelierCourant = null;
+  let atelierFige = false;
 
   function stopAtelier() {
     if (atelierTimer) { clearInterval(atelierTimer); atelierTimer = null; }
@@ -521,6 +524,7 @@
   function dessinerAtelier() {
     const zone = $("vue-atelier");
     if (!zone) return;
+    atelierFige = false;
     zone.innerHTML = page("Atelier", "Tu décris la modification. L’agent la code, teste, fusionne et publie.",
       '<section class="carte"><form class="champ-carte" id="atelier-form">'
       + '<textarea id="atelier-demande" maxlength="600" placeholder="Ex. Dans les réponses, le bouton Copier doit disparaître. Garde le bouton Relire."></textarea>'
@@ -539,7 +543,7 @@
       if (!b) return;
       try {
         const d = await api("/propositions?id=" + encodeURIComponent(b.dataset.prop));
-        if (d.proposition) { atelierCourant = d.proposition; dessinerAtelierCourant(); }
+        if (d.proposition) { atelierFige = true; atelierCourant = d.proposition; dessinerAtelierCourant(); }
       } catch (err) { toast(err.message); }
     });
     chargerAtelier();
@@ -549,7 +553,7 @@
     try {
       const d = await api("/propositions");
       const liste = d.propositions || [];
-      atelierCourant = liste[0] || null;
+      if (!atelierFige) atelierCourant = liste[0] || null;
       dessinerAtelierCourant();
       const zone = $("atelier-historique");
       if (zone) {
@@ -589,6 +593,7 @@
     bouton.disabled = true;
     try {
       await api("/propositions", { method: "POST", body: { demande, cible: "web", direct: true } });
+      atelierFige = false;
       $("atelier-demande").value = "";
       $("atelier-compte").textContent = "0 / 600";
       await chargerAtelier();
@@ -607,7 +612,7 @@
       try {
         const d = await api("/propositions");
         const liste = d.propositions || [];
-        if (liste.length) { atelierCourant = liste[0]; dessinerAtelierCourant(); }
+        if (liste.length && !atelierFige) { atelierCourant = liste[0]; dessinerAtelierCourant(); }
         const zone = $("atelier-historique");
         if (zone) {
           zone.innerHTML = liste.map((p) => {
