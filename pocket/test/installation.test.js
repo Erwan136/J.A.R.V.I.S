@@ -6,20 +6,20 @@ const ici = new URL(".", import.meta.url);
 const lire = (nom) => fs.readFileSync(new URL(nom, ici), "utf8");
 const manifest = JSON.parse(lire("../public/manifest.webmanifest"));
 
-test("le manifeste garde la fenêtre et demande la bande de titre dessinée par la page", () => {
-  assert.equal(manifest.display, "standalone", "standalone garde la barre des tâches de Windows");
-  assert.deepEqual(manifest.display_override, ["window-controls-overlay", "standalone"],
-    "WCO d'abord, jamais fullscreen : le plein écran retire la barre des tâches");
-  assert.notEqual(manifest.theme_color, "#04070d",
-    "changer theme_color force Edge à relire le manifeste de l'application déjà installée");
+test("l'application installée s'ouvre en plein écran, sans barre blanche d'Edge", () => {
+  assert.equal(manifest.display, "fullscreen", "le plein écran natif retire la barre d'Edge");
+  assert.deepEqual(manifest.display_override, ["fullscreen"],
+    "aucun repli vers standalone : Edge y ajoute sa barre blanche");
+  assert.ok(manifest.theme_color, "le thème de la fenêtre reste défini");
 });
 
-test("la page ne force pas le plein écran et dessine la bande de fenêtre", () => {
+test("la page ne dessine pas de bande de fenêtre et propose de quitter", () => {
   const page = lire("../public/index.html");
-  assert.doesNotMatch(page, /plein-ecran-bouton/, "le bouton plein écran cachait la barre des tâches");
-  assert.doesNotMatch(page, /requestFullscreen/, "le plein écran cachait la barre des tâches");
-  assert.match(page, /id="barre-fenetre"/, "la bande sombre remplace la barre blanche de la fenêtre");
-  assert.match(page, /@media \(display-mode: window-controls-overlay\)/, "la bande s'affiche seulement en fenêtre installée");
+  const js = lire("../public/coquille.js");
+  assert.doesNotMatch(page, /barre-fenetre/, "plus de bande de titre dans la page");
+  assert.doesNotMatch(page, /requestFullscreen/, "le plein écran vient du manifeste, pas d'un bouton");
+  assert.match(page, /id="lat-quitter"/, "le bouton Quitter referme la fenêtre plein écran");
+  assert.match(js, /window\.close\(\)/, "Quitter ferme vraiment l'application");
 });
 
 test("la coquille claire (barre latérale, projets, connecteurs) est branchée", () => {

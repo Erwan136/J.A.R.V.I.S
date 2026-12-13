@@ -494,7 +494,6 @@ input:focus, textarea:focus, select:focus { outline: 2px solid #e8cfc3; outline-
   margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 62vh; overflow: auto;
   font-family: var(--code); font-size: 12.5px; line-height: 1.6; color: var(--texte);
 }
-#barre-fenetre { background: var(--fond) !important; color: var(--doux) !important; }
 header { display: none !important; }
 #espace { z-index: 130; }
 #vue-chat, .scene { background: var(--fond); }
