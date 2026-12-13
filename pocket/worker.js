@@ -488,7 +488,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v173";
+const VERSION = "v174";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -5888,6 +5888,10 @@ export default {
       } catch (e) {
         return json({ erreur: erreurDouce(e) }, 502);
       }
+    }
+
+    if (url.pathname === "/espace" && request.method === "GET") {
+      return Response.redirect(new URL("/#espace", url).toString(), 302);
     }
 
     if (url.pathname === "/widget-boutons") {

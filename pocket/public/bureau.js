@@ -367,9 +367,19 @@
   async function dessinerEspace() {
     const zone = $("vue-espace");
     if (!zone) return;
-    zone.innerHTML = page("Mon espace", "Tes tâches, tes projets et tes dossiers, ici même.", '<div class="vide-page">Chargement…</div>');
+    zone.innerHTML = page("Mon espace", "Tes tâches, ton agenda, tes notes et tes fichiers, ici même.", '<div class="vide-page">Chargement…</div>');
     try {
-      dernierEspace = await api("/espace", { method: "POST", body: { action: "etat" } });
+      const debut = new Date();
+      const fin = new Date(Date.now() + 7 * 86400000);
+      const [etat, ag, ob] = await Promise.all([
+        api("/espace", { method: "POST", body: { action: "etat" } }),
+        api("/espace", { method: "POST", body: { action: "agenda", debut: debut.toISOString(), fin: fin.toISOString() } }).catch(() => ({ evenements: [] })),
+        api("/espace", { method: "POST", body: { action: "objectifs" } }).catch(() => ({ objectifs: [] })),
+      ]);
+      dernierEspace = Object.assign({}, etat, {
+        agenda: (ag && ag.evenements) || [],
+        objectifs: (ob && ob.objectifs) || [],
+      });
       rendreEspace();
     } catch (e) {
       zone.innerHTML = page("Mon espace", "Tes tâches, tes projets et tes dossiers.", '<div class="vide-page">Espace indisponible : ' + esc(e.message) + "</div>");
@@ -383,6 +393,10 @@
     const taches = d.taches || [];
     const projets = d.projets || [];
     const dossiers = d.dossiers || [];
+    const agenda = (d.agenda || []).slice(0, 4);
+    const notes = (d.notes || []).slice(0, 3);
+    const fichiers = (d.fichiers || []).slice(0, 3);
+    const objectifs = (d.objectifs || []).filter((o) => o.statut !== "termine").slice(0, 3);
     const jour = taches.filter((t) => t.jour === today);
     const retard = taches.filter((t) => !t.fait && ((t.jour && t.jour < today) || (t.echeance && t.echeance < today)));
     const vues = new Map();
@@ -414,9 +428,25 @@
     const htmlDossiers = '<section class="bloc-page" style="margin-top:14px"><div class="bloc-tete"><h2>Dossiers</h2><small>' + dossiers.length + "</small></div>"
       + (dossiers.length ? dossiers.slice(0, 6).map((f) => '<div class="ligne-objet"><span>' + esc(f.nom || "dossier") + "</span></div>").join("") : '<div class="vide-page">Aucun dossier.</div>') + "</section>";
 
-    zone.innerHTML = page("Mon espace", "Tes tâches du jour, tes projets et tes dossiers. L’agenda, les notes et les fichiers restent dans l’espace complet.",
+    const quand = (iso) => {
+      if (!iso) return "";
+      const x = new Date(iso);
+      if (isNaN(x)) return "";
+      return x.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric" }) + " · " + x.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+    };
+    const htmlAgenda = '<section class="bloc-page"><div class="bloc-tete"><h2>Agenda</h2><small>7 jours</small></div>'
+      + (agenda.length ? agenda.map((ev) => '<div class="ligne-objet"><span class="quand">' + esc(quand(ev.debut)) + "</span><span>" + esc(ev.titre || "événement") + "</span></div>").join("") : '<div class="vide-page">Aucun rendez-vous cette semaine.</div>') + "</section>";
+    const htmlNotes = '<section class="bloc-page"><div class="bloc-tete"><h2>Notes</h2><small>' + notes.length + "</small></div>"
+      + (notes.length ? notes.map((n) => '<div class="ligne-objet"><span>' + esc(n.titre || "note") + '</span><span class="meta">' + esc(String(n.maj || n.cree || "").slice(0, 10)) + "</span></div>").join("") : '<div class="vide-page">Aucune note.</div>') + "</section>";
+    const htmlFichiers = '<section class="bloc-page"><div class="bloc-tete"><h2>Fichiers</h2><small>' + fichiers.length + "</small></div>"
+      + (fichiers.length ? fichiers.map((f) => '<div class="ligne-objet"><a href="' + esc(f.lien || "#") + '" target="_blank" rel="noopener">' + esc(f.nom || "fichier") + "</a>" + (f.taille ? '<span class="meta">' + Math.round(Number(f.taille) / 1024) + " Ko</span>" : "") + "</div>").join("") : '<div class="vide-page">Aucun fichier.</div>') + "</section>";
+    const htmlObjectifs = '<section class="bloc-page"><div class="bloc-tete"><h2>Objectifs</h2><small>' + objectifs.length + "</small></div>"
+      + (objectifs.length ? objectifs.map((o) => '<div class="ligne-objet"><span>' + esc(o.titre || "objectif") + '</span><span class="meta">en cours</span></div>').join("") : '<div class="vide-page">Aucun objectif en cours.</div>') + "</section>";
+
+    zone.innerHTML = page("Mon espace", "Tes tâches, ton agenda, tes notes et tes fichiers, ici même.",
       htmlTuiles + '<div class="grille-2">' + htmlTaches + "<div>" + htmlProjets + htmlDossiers + "</div></div>"
-      + '<p class="espace-lien"><a href="/espace">Ouvrir l’espace complet : agenda, notes, fichiers, objectifs →</a></p>');
+      + '<div class="grille-2">' + htmlAgenda + htmlNotes + "</div>"
+      + '<div class="grille-2">' + htmlFichiers + htmlObjectifs + "</div>");
 
     zone.querySelectorAll("[data-tache]").forEach((b) => {
       b.onclick = async () => {

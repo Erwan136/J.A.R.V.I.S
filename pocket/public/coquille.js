@@ -541,6 +541,7 @@
         document.body.classList.remove("lat-fermee");
       }
     });
+    if (location.hash === "#espace") montrerVue("espace");
   }
 
   // liens de la barre latérale
