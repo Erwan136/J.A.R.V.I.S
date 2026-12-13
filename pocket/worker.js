@@ -653,6 +653,29 @@ async function noterEssai(env, ip, reussi) {
   } catch (e) { /* le compteur ne doit jamais bloquer la connexion */ }
 }
 
+/* ---------- cle Claude : parler a JARVIS, rien d'autre ----------
+   Secret Cloudflare CLAUDE_API_KEY, envoye en "Authorization: Bearer ...".
+   Elle n'ouvre QUE POST /ask, et dans ce cas JARVIS n'a acces qu'a ses outils
+   de lecture : pas d'action sur le PC, pas d'ecriture dans l'espace, pas de
+   modification du code, pas de Telegram. Pour la couper : supprimer le secret. */
+const OUTILS_CLAUDE = new Set([
+  "recherche_web", "wikipedia", "actualites", "vacances", "change", "meteo",
+  "vent_lancieux", "cinema_richardais", "lire_site", "espace_lister",
+  "retenir", "retenir_relation",
+]);
+
+async function cleClaudeValide(request, env) {
+  const attendue = String((env && env.CLAUDE_API_KEY) || "").trim();
+  if (attendue.length < 20) return false;
+  const m = /^Bearer\s+(.+)$/i.exec(request.headers.get("Authorization") || "");
+  if (!m) return false;
+  return await egalSecret(m[1].trim(), attendue);
+}
+
+function envClaude(env) {
+  return Object.create(env, { __claude: { value: true } });
+}
+
 async function accesAutorise(request, url, env) {
   return (await sessionValide(request, env)) || (await jetonMachineValide(request, url, env));
 }
@@ -4734,6 +4757,9 @@ async function lireDocument(env, b64, mime) {
 
 async function executerOutil(nom, args, env, attente) {
   const a0 = args || {};
+  if (env && env.__claude && !OUTILS_CLAUDE.has(nom)) {
+    return "Outil " + nom + " refuse : la cle Claude ne permet que la lecture. Reponds sans agir.";
+  }
   if (nom === "retenir_relation") {
     try {
       const r = await relationsRetenir(env, a0.sujet, a0.lien, a0.objet, "conversation");
@@ -6018,7 +6044,8 @@ export default {
 
     // Porte d'entree : sans session ni cle machine, une page renvoie vers la
     // connexion et une API repond 401.
-    if (!cheminPublic(url.pathname) && !(await accesAutorise(request, url, env))) {
+    const parClaude = url.pathname === "/ask" && request.method === "POST" && await cleClaudeValide(request, env);
+    if (!parClaude && !cheminPublic(url.pathname) && !(await accesAutorise(request, url, env))) {
       if (estNavigation(request)) {
         const suite = suiteSure(url.pathname + url.search);
         const cible = url.origin + "/connexion" + (suite === "/" ? "" : "?suite=" + encodeURIComponent(suite));
@@ -7382,8 +7409,9 @@ export default {
       let texte = "";
       let canal = "telephone";
       const debutRequete = Date.now();
+      if (parClaude) env = envClaude(env);
       try {
-        if (env.APP_TOKEN) {
+        if (env.APP_TOKEN && !parClaude) {
           const donne = url.searchParams.get("t") || request.headers.get("X-Token") || "";
           if (donne !== env.APP_TOKEN) return json({ erreur: "jeton invalide" }, 401);
         }
@@ -7415,7 +7443,7 @@ export default {
 
         if (!matiere || MATIERES_REV.indexOf(matiere) < 0) matiere = "";
         canal = revisions ? ("revisions" + (matiere ? ":" + matiere : ""))
-          : (chatId && chatId !== "principal" ? "chat:" + chatId : "telephone");
+          : (chatId && chatId !== "principal" ? "chat:" + chatId : (parClaude ? "claude" : "telephone"));
         const documents = projetId > 0 ? await projetDocumentsTexte(env, projetId) : "";
         await quotaCharger(env);
         const secoursPret = !!secoursGratuit(env);
@@ -7424,7 +7452,7 @@ export default {
 
         // Ordres nets (« ouvre ecoledirecte.com », « eteins le pc ») : on agit
         // directement, sans laisser le modele repondre qu'il ne peut pas.
-        const ordre = commandeDirecte(texte);
+        const ordre = parClaude ? null : commandeDirecte(texte);
         if (ordre && !image && !revisions) {
           try {
             const ouvrir = ordre.outil === "ouvrir" ? String(ordre.args.url || "") : "";
