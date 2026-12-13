@@ -565,3 +565,18 @@
 @media (max-width: 360px) {
   #espace .esp-tuiles { grid-template-columns: 1fr; }
 }
+
+/* --- missions : demandes de code et missions des agents --- */
+.esp-missions { display: flex; flex-direction: column; gap: 10px; }
+.esp-missions-intro { margin: 0 0 4px; font-size: 13px; line-height: 1.55; color: var(--esp-faible); }
+.esp-missions-tete { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0 8px; }
+.esp-missions-tete h2 { margin: 0; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--esp-faible); }
+.esp-mission { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 12px; padding: 13px 14px; border: 1px solid #e4e7ec; border-radius: 10px; background: #ffffff; }
+.esp-mission > div:first-child { flex: 1 1 240px; min-width: 0; }
+.esp-mission b { display: block; font-size: 13.5px; line-height: 1.45; font-weight: 600; color: var(--esp-texte); overflow-wrap: anywhere; }
+.esp-mission small { display: block; margin-top: 4px; font-size: 11px; color: var(--esp-faible); }
+.esp-mission-statut { flex: 0 0 auto; padding: 3px 8px; border-radius: 20px; background: #f2f4f7; color: #475467; font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; }
+.esp-mission-statut.ok { background: #ecfdf3; color: #067647; }
+.esp-mission-statut.ko { background: #fef3f2; color: #b42318; }
+.esp-mission-statut.encours { background: #fffaeb; color: #b54708; }
+.esp-mission .esp-bouton { height: 32px; padding: 0 11px; font-size: 11px; text-decoration: none; }

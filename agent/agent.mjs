@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { boucleCodebuff } from "./codebuff.mjs";
+import { interfaceReliee } from "./garde.mjs";
 
 const ROOT = process.env.AGENT_ROOT ? path.resolve(process.env.AGENT_ROOT) : path.resolve(import.meta.dirname, "..");
 const POCKET = path.join(ROOT, "pocket");
@@ -593,16 +594,18 @@ const CONSIGNE = [
   "- pocket/public/espace.js : l'onglet espace côté navigateur.",
   "- Si la demande vient d'une erreur affichée dans le chat, commence par chercher_dans_code le texte exact de cette erreur ; si elle décrit un bouton ou un libellé, cherche ce libellé à l'écran.",
   "- Si tu ajoutes ou modifies un appel réseau, vérifie avec chercher_dans_code que la route existe côté serveur avant de conclure.",
+  "- Une demande d'onglet, de bouton, de barre ou d'interface doit modifier un fichier de pocket/public/ et être reliée aux données. Une fonction serveur ajoutée mais jamais appelée est un échec : le test doit la couvrir.",
   "- Lis toujours la partie à modifier avant de la toucher. Pour une modification ciblée, utilise remplacer_texte avec un extrait exact et court.",
   "- N'utilise ecrire_fichier que pour un fichier court que tu peux recopier intégralement. Ne réécris jamais en entier un fichier de plus de 300 lignes : ta réponse serait coupée et le build casserait.",
   "- Après chaque écriture, le build est lancé : s'il échoue, corrige tout de suite avec remplacer_texte avant d'appeler terminer.",
   "- Si la demande est dangereuse ou impossible, n'écris rien et explique-le dans terminer.",
   "- Tu dois modifier au moins un fichier : terminer sans aucune écriture est refusé et te renvoie une erreur.",
   "- Méthode pour une modification d'interface : 1) chercher_dans_code avec un mot visible à l'écran (ex. « HISTORIQUE ») ; 2) lire_fichier avec debut = ligne trouvée - 40 et nombre = 100 ; 3) remplacer_texte avec un extrait exact de 2 à 10 lignes copié depuis cette lecture ; 4) terminer.",
-  "- Va vite : une recherche, une lecture ciblée, une modification, terminer. Ne relis jamais un fichier déjà lu et n'explore pas les dossiers un par un.",
+  "- Pour une petite retouche, va vite : une recherche, une lecture ciblée, une modification. Pour une fonctionnalité (onglet, page, mission), prévois plusieurs fichiers et relie l'écran aux données. Ne termine jamais avec du code mort.",
   "- Ne lance jamais deux fois la même recherche : le résultat est déjà dans la conversation, et une recherche identique te sera refusée.",
   "- Après trois recherches sans avoir écrit, arrête-toi de chercher : choisis l'extrait le plus plausible et modifie-le.",
   "- Si la demande est vague, prends l'interprétation la plus probable et fais la plus petite modification concrète : une proposition vide est pire qu'une modification imparfaite.",
+  "- Avant terminer, vérifie que chaque nouvelle fonction ou route est appelée quelque part ; sinon, supprime-la ou relie-la.",
   "- Quand c'est fini, appelle terminer avec un résumé en une phrase. Le build est lancé automatiquement ; s'il échoue, corrige.",
   "- Tu couvres deux dossiers : pocket/ (le site, chemins comme public/index.html) et agent/ (ton propre code, chemins comme agent/agent.mjs). Le reste du depot t'est interdit.",
   "- Commence par un plan de trois lignes maximum (fichiers concernés, étapes), puis exécute-le sans le répéter.",
@@ -1330,6 +1333,15 @@ async function generer(proposition, cleCB) {
     // pas passer pour un run reussi, sinon personne ne voit pourquoi.
     throw new Error("l'agent a cherché sans écrire, donc rien à proposer — reformule en citant le texte exact à changer."
       + " Outils utilisés : " + (journal.slice(-18).join(" → ") || "aucun"));
+  }
+
+  const fichiers = git(["diff", "--name-only", ...dossiersGit()])
+    .split("\n").map((f) => f.trim()).filter(Boolean);
+  const garde = interfaceReliee(proposition.demande, fichiers);
+  if (!garde.ok) {
+    git(["reset", "--hard"]);
+    git(["clean", "-fd", "--", "pocket"]);
+    throw new Error(garde.erreur);
   }
 
   git(["add", ...dossiersGit()]);

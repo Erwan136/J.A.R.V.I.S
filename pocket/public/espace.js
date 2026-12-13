@@ -14,6 +14,7 @@
     vue: "aujourdhui", vuePrecedente: "aujourdhui", derniereVue: "",
     data: { today: "", projets: [], taches: [], dossiers: [], notes: [], fichiers: [] },
     objectifs: [], jalons: [], alertes: [], journal: [], pc: [],
+    missions: [], missionsAgents: [], missionsCharge: false,
     semaine: lundiDe(new Date()), ecole: null, agenda: [], agendaCle: "", agendaCharge: false, agendaErreurs: [], agendaComptes: {},
     filtre: "jour", projet: null, dossier: null, requete: "", haut: true,
     vus: new Set(), envoi: 0, dispo: "equilibre", perso: null, persoDraft: null,
@@ -288,6 +289,37 @@
   }
 
   /* ---------- ouverture / fermeture ---------- */
+  function majCompteMissions() {
+    const el = $("esp-cpt-missions");
+    if (!el) return;
+    const n = (S.missions || []).filter((p) => !["deployee_cloudflare", "en_ligne", "refusee", "annulee"].includes(p.statut)).length;
+    el.textContent = n ? String(n) : "";
+  }
+
+  let missionsEnCours = false;
+  async function chargerMissions(discret) {
+    if (missionsEnCours) return;
+    missionsEnCours = true;
+    try {
+      const d = await api("missions");
+      S.missions = d.demandes || [];
+      S.missionsAgents = d.agents || [];
+      S.missionsCharge = true;
+      majCompteMissions();
+    } catch (e) {
+      if (!discret) dire("Missions indisponibles : " + e.message);
+    } finally {
+      missionsEnCours = false;
+    }
+    if (S.ouvert && S.vue === "missions") rendre();
+  }
+
+  let minuteurMissions = null;
+  function demarrerMissions() {
+    if (minuteurMissions) return;
+    minuteurMissions = setInterval(() => { if (S.ouvert) chargerMissions(true); }, 30000);
+  }
+
   function ouvrir() {
     racine.hidden = false;
     S.ouvert = true;
@@ -306,6 +338,8 @@
     // Toujours relire les taches : JARVIS peut en avoir ajoute une pendant
     // que l'espace etait ferme, ou juste avant que Monsieur le rouvre.
     charger(true);
+    chargerMissions(true);
+    demarrerMissions();
     fetch("/health", { cache: "no-store", signal: delai(15000) }).then((r) => r.json()).then((d) => { S.ecole = d.ecoleSync || null; if (S.ouvert) rendre(); }).catch(() => {});
     if (S.agendaCle !== isoJour(S.semaine)) chargerAgenda(true);
     demarrerRappels();
@@ -337,6 +371,7 @@
     const enCours = taches().filter((t) => !t.fait);
     const projetsActifs = projets().filter((p) => p.statut !== "termine");
     const cpt = (id, n) => { const el = $(id); if (el) el.textContent = n ? String(n) : ""; };
+    majCompteMissions();
     cpt("esp-cpt-jour", duJour.filter((t) => !t.fait).length);
     cpt("esp-cpt-taches", enCours.length);
     cpt("esp-cpt-projets", projetsActifs.length);
@@ -366,6 +401,7 @@
     else if (S.vue === "projets") vue.innerHTML = S.projet ? vueProjetDetail() : vueProjets();
     else if (S.vue === "dossiers") vue.innerHTML = vueDossiers();
     else if (S.vue === "objectifs") vue.innerHTML = vueObjectifs();
+    else if (S.vue === "missions") vue.innerHTML = vueMissions();
     else if (S.vue === "reglages") vue.innerHTML = vueReglages();
     else if (S.vue === "recherche") vue.innerHTML = vueRecherche();
     else vue.innerHTML = vueAujourdhui();
@@ -379,6 +415,7 @@
     if (S.vue === "projets") return S.projet && projetDe(S.projet) ? projetDe(S.projet).titre : "Projets";
     if (S.vue === "dossiers") return S.dossier && dossierDe(S.dossier) ? dossierDe(S.dossier).nom : "Dossiers";
     if (S.vue === "objectifs") return "Objectifs";
+    if (S.vue === "missions") return "Missions";
     if (S.vue === "reglages") return "Réglages";
     if (S.vue === "recherche") return "Recherche";
     return "Espace";
@@ -394,6 +431,7 @@
     if (S.vue === "projets") return projets().filter((p) => p.statut !== "termine").length + " projet(s) en cours";
     if (S.vue === "dossiers") return "notes, fichiers et sous-dossiers";
     if (S.vue === "objectifs") return S.objectifs.filter((o) => o.statut !== "termine").length + " objectif(s) en cours — les tâches sont des moyens";
+    if (S.vue === "missions") return "tes demandes de code et les missions des agents, mises à jour toutes seules";
     if (S.vue === "reglages") return "sauvegarde, rappels et connexions";
     if (S.vue === "recherche") return S.requete ? "pour « " + S.requete + " »" : "tape au moins deux lettres";
     return "";
@@ -889,6 +927,55 @@
   }
 
   /* ---------- réglages ---------- */
+  const STATUTS_DEMANDE = {
+    a_generer_web: "agent", a_generer: "préparation", attente_web: "à valider", attente: "prête",
+    validee_web: "fusion", validee: "validation", appliquee: "fusionnée", deployee_cloudflare: "déployée",
+    en_ligne: "déployée", a_confier_freebuff: "ancienne", refusee: "échec", annulee: "annulée",
+  };
+  const STATUTS_AGENT = { plan: "plan", travail: "travail", verif: "vérification", synthese: "synthèse", fini: "terminé", annulee: "annulée" };
+
+  function dateMission(iso) {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return "";
+    return d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })
+      + " " + d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  }
+
+  function classeMission(statut, erreur) {
+    if (erreur) return " ko";
+    if (["deployee_cloudflare", "en_ligne", "fini"].includes(statut)) return " ok";
+    if (["refusee", "annulee"].includes(statut)) return " ko";
+    if (statut) return " encours";
+    return "";
+  }
+
+  function vueMissions() {
+    if (!S.missionsCharge) return vide("Chargement des missions…", "Elles arrivent de l'atelier.");
+    const demandes = S.missions || [];
+    const agents = S.missionsAgents || [];
+    const cartes = demandes.map((p) => {
+      const statut = STATUTS_DEMANDE[p.statut] || p.statut || "?";
+      return '<div class="esp-mission"><div>'
+        + '<b>#' + e(p.id) + ' · ' + e(p.demande || "demande") + '</b>'
+        + '<small>' + e(dateMission(p.maj || p.cree)) + (p.cible === "web" ? " · site" : "") + '</small>'
+        + '</div><span class="esp-mission-statut' + classeMission(p.statut) + '">' + e(statut) + '</span>'
+        + '<a class="esp-bouton" href="/atelier_page" target="_blank" rel="noopener">Atelier</a></div>';
+    }).join("");
+    const cartesAgents = agents.map((m) => {
+      const statut = m.erreur ? "arrêtée" : (STATUTS_AGENT[m.statut] || m.statut || "?");
+      return '<div class="esp-mission"><div><b>' + e(m.but || "mission") + '</b>'
+        + '<small>' + e(dateMission(m.maj || m.cree)) + '</small></div>'
+        + '<span class="esp-mission-statut' + classeMission(m.statut, m.erreur) + '">' + e(statut) + '</span></div>';
+    }).join("");
+    return '<div class="esp-missions">'
+      + '<p class="esp-missions-intro">Chaque demande de modification et chaque mission d\'agent arrive ici automatiquement. L\'état se met à jour tout seul.</p>'
+      + '<div class="esp-missions-tete"><h2>Demandes de code</h2><button class="esp-bouton" type="button" data-action="missions-rafraichir">Rafraîchir</button></div>'
+      + (cartes || vide("Aucune demande", "Demande une modification à JARVIS dans le chat : elle apparaîtra ici."))
+      + '<div class="esp-missions-tete"><h2>Missions des agents</h2></div>'
+      + (cartesAgents || vide("Aucune mission d'agent", "Lance une mission dans Agents IA : elle apparaîtra ici."))
+      + '</div>';
+  }
+
   function vueReglages() {
     const notif = typeof Notification !== "undefined" ? Notification.permission : "indisponible";
     const notifTexte = notif === "granted" ? "activées" : notif === "denied" ? "refusées par le navigateur" : "pas encore demandées";
@@ -1610,6 +1697,7 @@
         if (rech) rech.value = "";
         S.haut = true;
         if (S.vue === "calendrier") chargerAgenda();
+        if (S.vue === "missions") chargerMissions();
         rendre();
         $("esp-app").classList.remove("side-ouvert");
         return;
@@ -1624,7 +1712,9 @@
       if (!b) return;
       const a = b.dataset.action;
       const id = Number(b.dataset.id) || 0;
-      if (a === "ajout-tache-jour") {
+      if (a === "missions-rafraichir") {
+        await chargerMissions();
+      } else if (a === "ajout-tache-jour") {
         const inp = $("esp-nouvelle-tache");
         const ok = capturer(inp ? inp.value : "");
         if (ok && inp) inp.value = "";
@@ -1929,6 +2019,7 @@
     + '<button type="button" data-vue="projets"><span class="esp-ico">◇</span>Projets<span class="esp-compte" id="esp-cpt-projets"></span></button>'
     + '<button type="button" data-vue="dossiers"><span class="esp-ico">▤</span>Dossiers<span class="esp-compte" id="esp-cpt-dossiers"></span></button>'
     + '<button type="button" data-vue="objectifs"><span class="esp-ico">◎</span>Objectifs<span class="esp-compte" id="esp-cpt-objectifs"></span></button>'
+    + '<button type="button" data-vue="missions"><span class="esp-ico">◈</span>Missions<span class="esp-compte" id="esp-cpt-missions"></span></button>'
     + '<button type="button" data-vue="reglages"><span class="esp-ico">⚙</span>Réglages</button>'
     + "</nav>"
     + '<div class="esp-side-pied"><div class="esp-aide"><b>Dis-le à JARVIS.</b><br />« ajoute une tâche demain »<br />« range ça dans le dossier achat »<br />« crée un projet déménagement »</div></div>'
@@ -1951,7 +2042,7 @@
   window.ouvrirEspace = ouvrir;
   window.ouvrirEspaceVue = function (section, action, photo, filtre) {
     ouvrir();
-    if (["aujourdhui", "calendrier", "taches", "projets", "dossiers", "objectifs", "reglages"].includes(section)) {
+    if (["aujourdhui", "calendrier", "taches", "projets", "dossiers", "objectifs", "missions", "reglages"].includes(section)) {
       S.vue = section;
       S.vuePrecedente = "aujourdhui";
       S.haut = true;
@@ -1959,6 +2050,7 @@
         S.filtre = filtre;
       }
       if (section === "calendrier") chargerAgenda();
+      if (section === "missions") chargerMissions();
       rendre();
     }
     if (action === "nouvelle-tache") {

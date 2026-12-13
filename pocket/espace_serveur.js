@@ -289,14 +289,22 @@ export async function agentCapturesLire(ctx, limite) {
   };
 }
 
+// Les missions sont les demandes de code envoyees a l'agent et les missions
+// des agents IA. Elles vivent dans les tables propositions et missions :
+// chaque nouvelle demande y entre automatiquement, sans copie manuelle.
 export async function espaceMissionsLire(ctx) {
   await espacePreparer(ctx);
+  let demandes = [];
+  let agents = [];
   try {
-    const lignes = await dbTous(ctx, "SELECT id, titre, notes, jour, heure, fait, cree FROM espace_taches WHERE notes LIKE '%[Mission]%' OR titre LIKE '%mission%' ORDER BY id DESC LIMIT 50");
-    return { ok: true, missions: lignes };
-  } catch (e) {
-    return { ok: true, missions: [] };
-  }
+    demandes = await dbTous(ctx,
+      "SELECT id, demande, statut, cible, cree, maj, resume FROM propositions ORDER BY id DESC LIMIT 50");
+  } catch (e) { demandes = []; }
+  try {
+    agents = await dbTous(ctx,
+      "SELECT id, but, statut, erreur, cree, maj FROM missions ORDER BY maj DESC LIMIT 30");
+  } catch (e) { agents = []; }
+  return { ok: true, demandes, agents };
 }
 
 export async function agentCaptureSupprimer(ctx, id) {
@@ -1568,6 +1576,7 @@ async function executerAction(ctx, o) {
   if (action === "journal") return await journalLire(ctx);
   if (action === "annuler") return await annulerAction(ctx, o);
   if (action === "alertes") return await alertesAction(ctx, o);
+  if (action === "missions") return await espaceMissionsLire(ctx);
   if (action === "pc") return await pcAction(ctx, o);
   throw new Error("action espace inconnue : " + action);
 }
@@ -1579,7 +1588,7 @@ export async function espaceAction(ctx, o) {
       || action === "alertes" || action === "export" || action === "import"
       || action === "agenda" || action === "rappels" || action === "google_taches"
       || action === "fichier" || action === "sauvegarde" || action === "annuler"
-      || action === "reamenager" || action === "pc") {
+      || action === "reamenager" || action === "missions" || action === "pc") {
     return await executerAction(ctx, o);
   }
   const avant = await instantane(ctx, action, o);

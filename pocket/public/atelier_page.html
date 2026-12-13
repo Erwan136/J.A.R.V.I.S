@@ -149,7 +149,7 @@
     </ol>
   </section>
 
-  <p class="pied" id="pied">v160 · agent GitHub · Cloudflare + D1</p>
+  <p class="pied" id="pied">v161 · agent GitHub · Cloudflare + D1</p>
 </main>
 
 <script>
@@ -214,7 +214,7 @@ function texteStatut(p) {
   if (p.statut === "validee") return "Validation transmise au PC…";
   if (p.statut === "appliquee" && p.etape) return p.etape + " Le site reprendra à la prochaine publication réussie ; rien à cliquer.";
   if (p.statut === "appliquee") return "PR fusionnée. Cloudflare publie automatiquement ; le statut passe à « en ligne » tout seul, rien à cliquer.";
-  if (p.statut === "deployee_cloudflare") return "En ligne sur Cloudflare. La modification est publiée.";
+  if (p.statut === "deployee_cloudflare") return "Déployée sur Cloudflare. Ouvre JARVIS pour l'utiliser.";
   if (p.statut === "a_confier_freebuff") return "Ancienne demande manuelle. Relance-la : elle partira vers l'agent automatique.";
   if (p.statut === "refusee") return "L'agent n'a pas abouti. Le détail est ci-dessous ; rien n'a été fusionné.";
   if (p.statut === "annulee") return "Demande annulée. Aucune modification fusionnée.";
@@ -231,7 +231,7 @@ function libelleBadge(p) {
   if (!p) return "";
   return ({
     a_generer_web:"agent", a_generer:"préparation", attente_web:"à valider", attente:"prête",
-    validee_web:"fusion", validee:"validation", appliquee:"fusionnée", deployee_cloudflare:"en ligne",
+    validee_web:"fusion", validee:"validation", appliquee:"fusionnée", deployee_cloudflare:"déployée",
     a_confier_freebuff:"ancienne", en_ligne:"ancien statut", refusee:"échec", annulee:"annulée",
   })[p.statut] || p.statut;
 }

@@ -57,6 +57,23 @@ test("une tache creee peut etre annulee depuis le journal", async () => {
   assert.equal(apres.taches.filter((x) => x.titre === "ranger le bureau").length, 0);
 });
 
+test("les missions rassemblent les demandes de code et les missions des agents", async () => {
+  const c = await propre();
+  c.env.DB.db.exec("CREATE TABLE IF NOT EXISTS propositions (id INTEGER PRIMARY KEY AUTOINCREMENT, demande TEXT, resume TEXT, statut TEXT, cible TEXT, cree TEXT, maj TEXT)");
+  c.env.DB.db.exec("DELETE FROM propositions");
+  c.env.DB.db.exec("INSERT INTO propositions (demande, resume, statut, cible, cree, maj) VALUES ('ajoute un onglet missions', '', 'deployee_cloudflare', 'web', '2026-12-13T00:00:00Z', '2026-12-13T00:00:00Z')");
+  c.env.DB.db.exec("CREATE TABLE IF NOT EXISTS missions (id TEXT PRIMARY KEY, but TEXT, statut TEXT, erreur TEXT, cree TEXT, maj TEXT)");
+  c.env.DB.db.exec("DELETE FROM missions");
+  c.env.DB.db.exec("INSERT INTO missions (id, but, statut, erreur, cree, maj) VALUES ('m1', 'range mon bureau', 'fini', '', '2026-12-13T00:00:00Z', '2026-12-13T00:00:00Z')");
+
+  const d = await espaceAction(c, { action: "missions" });
+  assert.equal(d.ok, true);
+  assert.equal(d.demandes.length, 1);
+  assert.equal(d.demandes[0].demande, "ajoute un onglet missions");
+  assert.equal(d.agents.length, 1);
+  assert.equal(d.agents[0].but, "range mon bureau");
+});
+
 test("une suppression annulee remet la tache exactement comme avant", async () => {
   const c = await propre();
   const jour = jourDans(10);

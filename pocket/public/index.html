@@ -555,7 +555,7 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v160 &middot; automatique</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v161 &middot; automatique</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="matiere-bouton" type="button" title="dossiers et mes chats Gemini">Dossiers</button>
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
@@ -3304,7 +3304,7 @@ function etatLisible(statut, cible) {
   if (statut === "validee") return "validée — le PC va l'appliquer";
   if (statut === "validee_web") return "validée — l'agent GitHub fusionne";
   if (statut === "appliquee") return cible === "web" ? "fusionnée — publication Cloudflare automatique en cours, rien à faire" : "appliquée et compilée";
-  if (statut === "deployee_cloudflare") return "en ligne sur Cloudflare";
+  if (statut === "deployee_cloudflare") return "déployée sur Cloudflare — ouvre l'app pour l'utiliser";
   if (statut === "en_ligne") return "Cloudflare déployé (ancien statut)";
   if (statut === "refusee") return "échec — aucune modification fusionnée";
   if (statut === "annulee") return "préparation annulée";
@@ -3468,7 +3468,7 @@ function dessinerPropositions(liste) {
     enPreparation.forEach((p) => listeProps.appendChild(blocProposition(p)));
   }
   if (cloudflare.length) {
-    groupe("En ligne sur Cloudflare (" + cloudflare.length + ")");
+    groupe("Déployées sur Cloudflare (" + cloudflare.length + ")");
     cloudflare.forEach((p) => listeProps.appendChild(blocProposition(p)));
   }
   if (enLigne.length) {
