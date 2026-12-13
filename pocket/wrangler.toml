@@ -8,6 +8,10 @@ workers_dev = true
 [assets]
 directory = "./public"
 binding = "ASSETS"
+# Chaque demande passe d'abord par le worker : c'est lui qui verifie le mot de
+# passe avant de servir une page. Sans cette ligne, Cloudflare servirait
+# index.html et les autres fichiers directement, sans controle.
+run_worker_first = true
 
 # Base D1. Remplace database_id par l'identifiant renvoye par :
 #   npx wrangler d1 create jarvis-de-poche
