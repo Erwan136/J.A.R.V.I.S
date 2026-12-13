@@ -108,6 +108,13 @@
   .mode[data-mode="fluide"].actif { color: var(--gold); border-color: rgba(255, 179, 71, 0.55); background: rgba(255, 179, 71, 0.1); box-shadow: inset 0 0 18px rgba(255, 179, 71, 0.12); }
   .mode-pilote { color: var(--gold); border-color: rgba(255, 179, 71, 0.3); }
   .mode-pilote.actif { color: #071019; border-color: var(--gold); background: var(--gold); box-shadow: 0 0 18px rgba(255, 179, 71, 0.28); }
+  .barre-plein { flex: 0 0 40px; height: 34px; border: 1px solid rgba(95, 230, 255, 0.18); background: rgba(6, 12, 20, 0.8); color: var(--muted); border-radius: 3px; font-family: var(--mono); font-size: 15px; line-height: 1; cursor: pointer; }
+  .barre-plein:hover, .barre-plein.actif { color: var(--cy); border-color: rgba(95, 230, 255, 0.55); background: rgba(95, 230, 255, 0.1); }
+  /* Application installée (Edge/Chrome) : les boutons de fenêtre se posent sur
+     le fond sombre. Plus de barre de titre blanche ni de barre d'adresse. */
+  @media (display-mode: window-controls-overlay) {
+    body { padding-top: env(titlebar-area-height, 0px); }
+  }
   .pilote-panneau { width: min(780px, 96vw); }
   .pilote-corps { overflow-y: auto; padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 14px; }
   .pilote-commande { display: flex; gap: 8px; }
@@ -150,6 +157,7 @@
   @media (max-width: 620px) {
     .barre-mode { gap: 5px; padding: 0 8px 8px; }
     .mode { font-size: 8px; letter-spacing: .08em; }
+    .barre-plein { flex-basis: 34px; font-size: 13px; }
     .pilote-grille { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .pilote-action { min-height: 82px; padding: 10px; }
     .pilote-action b { font-size: 11px; }
@@ -555,7 +563,7 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v161 &middot; automatique</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v162 &middot; automatique</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="matiere-bouton" type="button" title="dossiers et mes chats Gemini">Dossiers</button>
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
@@ -629,6 +637,7 @@
   <button class="mode" data-mode="questions">QUESTIONS</button>
   <button class="mode" data-mode="fluide">CONVERSATION</button>
   <button class="mode mode-pilote" id="pilote-bouton" type="button" aria-haspopup="dialog" title="pilote : actions, applications, sites, écran">PILOTE</button>
+  <button class="barre-plein" id="plein-ecran-bouton" type="button" title="plein écran — masque la barre du navigateur" aria-label="plein écran">⛶</button>
 </div>
 
 <main class="fil" id="fil">
@@ -4471,6 +4480,27 @@ document.querySelectorAll(".mode").forEach((b) => {
     }
   });
 });
+
+/* ---------- plein écran : enlève la barre du navigateur ---------- */
+const pleinEcranBouton = document.getElementById("plein-ecran-bouton");
+if (pleinEcranBouton) {
+  const majPleinEcran = () => {
+    const actif = !!document.fullscreenElement;
+    pleinEcranBouton.classList.toggle("actif", actif);
+    pleinEcranBouton.textContent = actif ? "⤡" : "⛶";
+    pleinEcranBouton.title = actif ? "quitter le plein écran" : "plein écran — masque la barre du navigateur";
+  };
+  pleinEcranBouton.addEventListener("click", async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen({ navigationUI: "hide" });
+    } catch (e) { statut.textContent = "le navigateur refuse le plein écran"; }
+    majPleinEcran();
+  });
+  document.addEventListener("fullscreenchange", majPleinEcran);
+  if (!document.documentElement.requestFullscreen) pleinEcranBouton.hidden = true;
+  majPleinEcran();
+}
 
 /* ---------- mes chats Gemini importés ---------- */
 const gVoile = document.getElementById("gvoile");
