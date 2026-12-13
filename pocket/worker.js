@@ -488,7 +488,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v175";
+const VERSION = "v176";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -6558,7 +6558,8 @@ export default {
           if (request.method !== "GET" && request.method !== "POST") return json({ erreur: "methode inconnue" }, 405);
           if (!(await jetonMachineValide(request, url, env))) return json({ erreur: "cle invalide" }, 401);
           const liste = await agents.missionsLire(env, 10);
-          const active = liste.find((m) => m.statut !== "fini" && !m.erreur);
+          // La plus ancienne active : sinon une mission neuve affame les autres.
+          const active = liste.filter((m) => m.statut !== "fini" && !m.erreur).pop();
           if (!active) return json({ ok: true, rien: true });
           const r = await agents.missionExecuter(env, active.id, fonctionsAgents(env, attente));
           return json({ ok: true, mission: r.mission, progression: agents.progression(r.mission), occupe: !!r.occupe });
@@ -6569,7 +6570,7 @@ export default {
           if (id) {
             const m = await agents.missionLire(env, id);
             if (!m) return json({ erreur: "mission inconnue" }, 404);
-            return json({ mission: m, progression: agents.progression(m), statut: agents.statutTexte(m), roles: agents.ROLES_AGENTS });
+            return json({ mission: Object.assign({}, m, { progression: agents.progression(m) }), progression: agents.progression(m), statut: agents.statutTexte(m), roles: agents.ROLES_AGENTS });
           }
           return json({ missions: await agents.missionsLire(env, 12), roles: agents.ROLES_AGENTS });
         }
@@ -6582,7 +6583,7 @@ export default {
           if (compte.actives >= 3) return json({ erreur: "trois missions tournent deja ; attends qu'elles finissent" }, 429);
           if (compte.jour >= 8) return json({ erreur: "limite de 8 missions par jour ; reviens demain" }, 429);
           const m = await agents.missionCreer(env, but);
-          return json({ mission: m, progression: agents.progression(m), statut: agents.statutTexte(m), roles: agents.ROLES_AGENTS });
+          return json({ mission: Object.assign({}, m, { progression: agents.progression(m) }), progression: agents.progression(m), statut: agents.statutTexte(m), roles: agents.ROLES_AGENTS });
         }
 
         if (url.pathname === "/agents" && request.method === "DELETE") {
@@ -6601,7 +6602,7 @@ export default {
           const deps = fonctionsAgents(env, attente);
           const r = await agents.missionExecuter(env, id, deps);
           return json({
-            mission: r.mission,
+            mission: Object.assign({}, r.mission, { progression: agents.progression(r.mission) }),
             progression: agents.progression(r.mission),
             statut: agents.statutTexte(r.mission),
             occupe: !!r.occupe,
@@ -7450,7 +7451,8 @@ export default {
   async scheduled(event, env, ctx) {
     try {
       const liste = await agents.missionsLire(env, 10);
-      const active = liste.find((m) => m.statut !== "fini" && !m.erreur);
+      // La plus ancienne active : sinon une mission neuve affame les autres.
+      const active = liste.filter((m) => m.statut !== "fini" && !m.erreur).pop();
       if (!active) return;
       await agents.missionExecuter(
         env,

@@ -187,7 +187,7 @@
       const fini = m.statut === "fini";
       const etat = fini ? '<small class="ok">' + esc(jourCourt(m.maj || m.cree)) + " · compte rendu</small>"
         : m.erreur ? '<small class="ko">arrêtée</small>'
-        : '<small>en cours · ' + (Number(m.progression) || 0) + " %</small>";
+        : '<small>en cours · ' + Math.max(5, Math.min(99, Number(m.progression) || 0)) + " %</small>";
       return '<button class="lat-mission' + (String(m.id) === rapportOuvert && vue === "rapport" ? " actif" : "") + '" type="button" data-rapport="' + esc(m.id) + '" title="Ouvrir le compte rendu">'
         + '<span class="lat-mission-but">' + esc(m.but || "mission") + "</span>" + etat + "</button>";
     }).join("");

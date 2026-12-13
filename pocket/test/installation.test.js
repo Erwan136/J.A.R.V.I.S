@@ -78,6 +78,10 @@ test("la coquille claire (barre latérale, projets, connecteurs) est branchée",
   assert.doesNotMatch(bureau, /\["Google", "Gmail, Agenda et Drive"/, "Google n'est plus une ligne séparée");
   assert.doesNotMatch(bureau, /\["Sites et flux"/, "Sites et flux n'est plus une ligne séparée");
   assert.equal((bureau.match(/Applications connectées/g) || []).length, 1, "un seul point d'entrée pour les applications");
+  assert.match(bureau, /function progressionMission/, "l'avancement de la mission se calcule dans la page");
+  assert.match(bureau, /id="agent-reprendre"/, "on peut reprendre le suivi d'une mission");
+  assert.match(bureau, /id="atelier-relancer"/, "on peut relancer un agent bloqué");
+  assert.match(lire("../worker.js"), /\.filter\(\(m\) => m\.statut !== "fini" && !m\.erreur\)\.pop\(\)/, "le cron avance la plus ancienne mission active");
   assert.match(lire("../worker.js"), /url\.pathname === "\/espace" \|\| url\.pathname === "\/espace\/"/, "/espace renvoie vers l'application");
 });
 

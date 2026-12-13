@@ -511,9 +511,10 @@
     ["Vérificateur", "Contrôle ce qui est prouvé et ce qui manque.", "#6f6b62"],
   ];
   let agentTimer = null;
+  let agentEssais = 0;
 
   function stopAgent() {
-    if (agentTimer) { clearInterval(agentTimer); agentTimer = null; }
+    if (agentTimer) { clearTimeout(agentTimer); clearInterval(agentTimer); agentTimer = null; }
   }
 
   function dessinerAgents() {
@@ -556,8 +557,13 @@
       zone.innerHTML = liste.length ? liste.map((m) => {
         const fini = m.statut === "fini";
         return '<button class="hist-ligne" type="button" data-mission="' + esc(m.id) + '"><span>' + esc(m.but || "mission") + "</span><em>"
-          + (fini ? "terminée" : m.erreur ? "arrêtée" : (Number(m.progression) || 0) + " %") + "</em></button>";
+          + (fini ? "terminée" : m.erreur ? "arrêtée" : progressionMission(m) + " %") + "</em></button>";
       }).join("") : '<div class="vide-page">Aucune mission pour l’instant.</div>';
+      // Une mission interrompue par un rechargement reprend toute seule.
+      if (!agentTimer) {
+        const active = liste.find((m) => m.statut !== "fini" && !m.erreur);
+        if (active) ouvrirAgent(active.id);
+      }
     } catch (e) {
       zone.innerHTML = '<div class="vide-page">' + esc(e.message) + "</div>";
     }
@@ -591,23 +597,88 @@
     } catch (e) { toast(e.message); }
   }
 
+  /* Le suivi ne s’arrête plus au premier échec : une requête coupée (le pas
+     peut durer 50 s) réessaie avec un délai qui grandit et le dit à l’écran. */
   function suivreAgent(id) {
     stopAgent();
-    agentTimer = setInterval(async () => {
+    agentEssais = 0;
+    const tour = async () => {
+      let delai = 1500;
       try {
         const d = await api("/agents/run", { method: "POST", body: { id } });
+        agentEssais = 0;
         if (!d.mission) { stopAgent(); return; }
         rendreAgent(d.mission);
         if (d.mission.statut === "fini" || d.mission.erreur) {
           stopAgent();
           chargerAgents();
           if (window.coquilleMissions) window.coquilleMissions();
+          return;
         }
       } catch (e) {
-        stopAgent();
-        toast("Suivi interrompu : " + e.message);
+        agentEssais += 1;
+        suiviEnAttente(e.message, agentEssais);
+        delai = Math.min(8000, 1500 * Math.pow(2, Math.min(agentEssais, 3)));
+        if (agentEssais >= 15) {
+          stopAgent();
+          toast("Le serveur ne répond plus. Clique sur « Reprendre le suivi ».");
+          return;
+        }
       }
-    }, 1500);
+      if (agentTimer) agentTimer = setTimeout(tour, delai);
+    };
+    agentTimer = setTimeout(tour, 1500);
+  }
+
+  function suiviEnAttente(message, n) {
+    const zone = $("agent-etat");
+    const courant = zone && zone.querySelector(".courant");
+    if (!courant) return;
+    let p = courant.querySelector(".agent-attente");
+    if (!p) {
+      p = document.createElement("p");
+      p.className = "agent-attente";
+      const bouton = courant.querySelector("#agent-reprendre");
+      if (bouton) courant.insertBefore(p, bouton);
+      else courant.appendChild(p);
+    }
+    p.textContent = "En attente du serveur (essai " + n + ") : " + message;
+  }
+
+  function ilYA(iso) {
+    const d = new Date(iso);
+    if (!iso || isNaN(d)) return "";
+    const s = Math.max(0, Math.round((Date.now() - d.getTime()) / 1000));
+    if (s < 60) return "à l’instant";
+    if (s < 3600) return "il y a " + Math.round(s / 60) + " min";
+    return "il y a " + Math.round(s / 3600) + " h";
+  }
+
+  /* Le serveur renvoie l’avancement à côté de la mission, pas dedans. Le
+     pourcentage se calcule donc ici, sinon l’écran reste bloqué à 0 %. */
+  function progressionMission(m) {
+    if (!m) return 0;
+    if (m.statut === "fini") return 100;
+    const donne = Number(m.progression);
+    if (donne > 0) return Math.min(100, donne);
+    if (m.statut === "synthese") return 90;
+    if (m.statut === "verif") return 82;
+    if (m.statut === "travail") {
+      const total = Math.max(1, (m.plan || []).length);
+      const faites = (m.plan || []).filter((t) => t.resultat).length;
+      return 12 + Math.round((66 * faites) / total);
+    }
+    return 5;
+  }
+
+  function etapeAgent(m, courante) {
+    if (m.statut === "plan") return "Le chef d’orchestre prépare le plan.";
+    if (m.statut === "travail") return courante
+      ? "L’agent " + (courante.role || "analyste") + " travaille : " + (courante.titre || "étape")
+      : "Les agents ont fini leur travail.";
+    if (m.statut === "verif") return "Le vérificateur contrôle le travail.";
+    if (m.statut === "synthese") return "Le chef d’orchestre rédige la réponse finale.";
+    return "Mission en attente.";
   }
 
   function rendreAgent(m) {
@@ -615,14 +686,19 @@
     if (!zone || !m) return;
     const fini = m.statut === "fini";
     const enCours = !fini && !m.erreur;
-    const progres = Math.max(0, Math.min(100, Number(m.progression) || 0));
+    const progres = Math.max(0, Math.min(100, progressionMission(m)));
+    const courante = (m.plan || []).find((t) => !t.resultat);
     const badge = fini ? '<span class="badge-statut ok">terminée</span>'
       : m.erreur ? '<span class="badge-statut ko">arrêtée</span>'
       : '<span class="badge-statut encours">en cours · ' + progres + " %</span>";
     zone.innerHTML = '<div class="courant"><p class="courant-but">' + esc(m.but || "mission") + " " + badge + "</p>"
+      + (enCours ? '<p class="agent-etape">' + esc(etapeAgent(m, courante)) + (m.maj ? " · " + esc(ilYA(m.maj)) : "") + "</p>" : "")
       + (enCours ? '<div class="barre-progres"><i style="width:' + Math.max(4, progres) + '%"></i></div>' : "")
       + (m.erreur ? '<p class="feuille-sortie ko">' + esc(m.erreur) + "</p>" : "")
+      + (enCours ? '<button class="bouton" type="button" id="agent-reprendre">Reprendre le suivi</button>' : "")
       + (fini && m.reponse ? '<pre class="pre-reponse">' + blancs(m.reponse) + "</pre>" : "");
+    const reprendre = $("agent-reprendre");
+    if (reprendre) reprendre.onclick = () => { suivreAgent(m.id); toast("Suivi relancé"); };
   }
 
   /* ---------- atelier ---------- */
@@ -699,10 +775,35 @@
     const progres = Math.max(0, Math.min(100, Number(p.progres) || 0));
     const noms = ["agent", "tests", "fusion", "publication"];
     const position = progres < 25 ? 0 : progres < 60 ? 1 : progres < 95 ? 2 : 3;
+    const age = p.maj ? Math.round((Date.now() - new Date(p.maj).getTime()) / 1000) : 0;
+    const gele = actif && p.maj && age > 180;
+    // Un run GitHub dure plusieurs minutes et ne s’annule pas : une seule
+    // relance toutes les 10 minutes, sinon les runs s’empilent.
+    let dernierLancement = 0;
+    try { dernierLancement = Number(localStorage.getItem("jarvis_relance_" + p.id) || 0) || 0; } catch (e) { dernierLancement = 0; }
+    const attenteRelance = Math.max(0, 600000 - (Date.now() - dernierLancement));
     zone.innerHTML = '<div class="courant"><p class="courant-but">' + esc(p.demande || "modification") + ' <span class="badge-statut ' + cls + '">' + esc(STATUTS[p.statut] || p.statut || "—") + "</span></p>"
       + (actif ? '<div class="barre-progres"><i style="width:' + Math.max(4, progres) + '%"></i></div><div class="etapes">'
         + noms.map((n, i) => '<span class="etape-p' + (i < position ? " faite" : i === position ? " courante" : "") + '">' + n + "</span>").join("") + "</div>" : "")
+      + (p.maj ? '<p class="atelier-maj">Dernière activité : ' + esc(ilYA(p.maj)) + "</p>" : "")
+      + (gele ? '<p class="feuille-sortie ko">Aucun agent n’a bougé depuis ' + Math.round(age / 60) + " min. La demande est enregistrée mais personne ne la traite.</p>"
+        + (attenteRelance > 0
+          ? '<p class="atelier-maj">Agent relancé il y a ' + Math.max(1, Math.round((600000 - attenteRelance) / 60000)) + " min. Nouvelle relance possible dans " + Math.ceil(attenteRelance / 60000) + " min.</p>"
+          : '<button class="bouton" type="button" id="atelier-relancer">Relancer l’agent</button>') : "")
       + (p.resume ? '<pre class="pre-reponse">' + esc(p.resume) + "</pre>" : "");
+    const relancer = $("atelier-relancer");
+    if (relancer) relancer.onclick = async () => {
+      relancer.disabled = true;
+      try {
+        await api("/propositions?id=" + encodeURIComponent(p.id), { method: "POST", body: { statut: "validee_web" } });
+        try { localStorage.setItem("jarvis_relance_" + p.id, String(Date.now())); } catch (e) { /* mémoire du navigateur fermée */ }
+        toast("Agent relancé");
+        await chargerAtelier();
+      } catch (e) {
+        toast("Relance impossible : " + e.message);
+        relancer.disabled = false;
+      }
+    };
   }
 
   async function lancerAtelier(texte) {
@@ -711,12 +812,16 @@
     const bouton = $("atelier-lancer");
     bouton.disabled = true;
     try {
-      await api("/propositions", { method: "POST", body: { demande, cible: "web", direct: true } });
+      const d = await api("/propositions", { method: "POST", body: { demande, cible: "web", direct: true } });
       atelierFige = false;
       $("atelier-demande").value = "";
       $("atelier-compte").textContent = "0 / 600";
       await chargerAtelier();
-      toast("Demande envoyée à l’atelier");
+      if (d.agent === false) {
+        toast(d.agentConfigure ? "Demande enregistrée, mais l’agent GitHub n’a pas démarré" : "Demande enregistrée. L’agent GitHub n’est pas configuré");
+      } else {
+        toast("Demande envoyée : l’agent travaille");
+      }
     } catch (e) {
       toast("Envoi impossible : " + e.message);
     } finally {
@@ -768,7 +873,7 @@
     const quand = dateCree && !isNaN(dateCree) ? dateCree.toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" }) : "";
     const badge = fini ? '<span class="rapport-badge ok">terminée</span>'
       : m.erreur ? '<span class="rapport-badge ko">arrêtée</span>'
-      : '<span class="rapport-badge">en cours · ' + (Number(m.progression) || 0) + " %</span>";
+      : '<span class="rapport-badge">en cours · ' + progressionMission(m) + " %</span>";
     const etapes = plan.length ? '<ol class="rapport-etapes">' + plan.map((t, i) => {
       const res = String(t.resultat || "");
       const corps = res
@@ -791,6 +896,7 @@
       + '<section class="page-section" style="margin-top:0"><h2>Réponse finale</h2><section class="carte" style="padding:16px">' + reponse + "</section></section>"
       + '<section class="page-section"><h2>Étapes</h2><section class="carte" style="padding:16px">' + etapes + "</section></section>"
       + '<div class="rapport-actions"><button class="bouton noir" type="button" id="rapport-copier">Copier le compte rendu</button>'
+      + (!fini && !m.erreur ? '<button class="bouton" type="button" id="rapport-reprendre">Reprendre la mission</button>' : "")
       + '<button class="bouton" type="button" id="rapport-nouveau">Nouvelle mission</button>'
       + '<button class="bouton" type="button" id="rapport-retour">Retour</button></div>');
     window.jarvis.titre(m.but || "Compte rendu");
@@ -800,6 +906,11 @@
         await navigator.clipboard.writeText(texteRapport(m));
         toast("Compte rendu copié");
       } catch (e) { toast("Copie impossible : " + e.message); }
+    };
+    const reprendre = $("rapport-reprendre");
+    if (reprendre) reprendre.onclick = () => {
+      if (window.coquilleVue) window.coquilleVue("agents");
+      setTimeout(() => ouvrirAgent(m.id), 80);
     };
     const nouveau = $("rapport-nouveau");
     if (nouveau) nouveau.onclick = () => { if (window.coquilleVue) window.coquilleVue("agents"); };
