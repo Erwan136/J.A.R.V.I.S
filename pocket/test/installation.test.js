@@ -45,8 +45,13 @@ test("la coquille claire (barre latérale, projets, connecteurs) est branchée",
   assert.match(page, /bureau\.css\?v=\d+/);
   assert.match(page, /bureau\.js\?v=\d+/);
   assert.match(bureau, /id="g-fichier"/, "on choisit google_token.json au lieu de le copier");
-  assert.match(bureau, /connecter_google\.py/, "le script de connexion est telechargeable");
+  assert.match(bureau, /jarvis-google\.zip/, "le dossier Google est telechargeable");
+  assert.match(bureau, /connecter_google\.cmd/, "le lanceur Windows est explique");
   assert.ok(fs.existsSync(new URL("../public/connecter_google.py", ici)), "le script est servi par l'application");
+  assert.ok(fs.existsSync(new URL("../public/jarvis-google.zip", ici)), "le dossier Google est telechargeable");
+  assert.ok(fs.existsSync(new URL("../public/connecter_google.cmd", ici)), "le lanceur Windows existe");
+  assert.deepEqual(fs.readFileSync(new URL("../public/connecter_google.py", ici)), fs.readFileSync(new URL("../../connecter_google.py", ici)), "le script servi est identique a la source");
+  assert.doesNotMatch(bureau, /C:\/Users\/Antoine/, "aucun chemin d'une autre machine dans le guide");
   assert.match(page, /<button class="lat-lien" id="lat-agents"/, "Agents ouvre une vue interne");
   assert.match(page, /<button class="lat-lien" id="lat-atelier"/, "Atelier ouvre une vue interne");
   assert.match(page, /<button class="lat-lien" id="lat-reglages"/, "Réglages ouvre une vue interne");

@@ -157,28 +157,38 @@
   }
 
   /* ---------- Google ---------- */
+  function lireJetonGoogle(texte) {
+    let d = null;
+    try { d = JSON.parse(texte); } catch (e) { return { type: "invalide", message: "Ce fichier n’est pas du JSON lisible." }; }
+    if (d && d.refresh_token) return { type: "jeton" };
+    const bloc = d && (d.installed || d.web);
+    if (bloc && bloc.client_id && bloc.client_secret) return { type: "client", message: "C’est un client_secret.json : il va dans les options avancées." };
+    return { type: "inconnu", message: "Ce fichier ne contient pas de jeton Google (refresh_token)." };
+  }
+
   function feuilleGoogle() {
-    const v = feuille("Connecter Google", '<p>JARVIS peut lire Gmail, l’agenda et Drive. Il faut un fichier déjà présent sur ce PC : <b>google_token.json</b>.</p>'
+    const v = feuille("Connecter Google", '<p>JARVIS peut lire Gmail, l’agenda et Drive. Le jeton reste dans la base Cloudflare de JARVIS, jamais dans une page publique.</p>'
       + '<div class="aide-etapes">'
-      + '<div class="aide-etape"><span>1</span><div><b>Ouvre le dossier JARVIS</b><small>C:/Users/Antoine/jarvis, ou le dossier où JARVIS est installé.</small></div></div>'
+      + '<div class="aide-etape"><span>1</span><div><b>Ouvre le dossier JARVIS</b><small>Celui qui contient déjà <b>client_secret.json</b>.</small></div></div>'
       + '<div class="aide-etape"><span>2</span><div><b>Prends le fichier google_token.json</b><small>Il ressemble à {"token":"…","refresh_token":"…"}.</small></div></div>'
       + '<div class="aide-etape"><span>3</span><div><b>Ajoute-le ici</b><small>Le bouton ouvre l’explorateur de fichiers.</small></div></div>'
       + "</div>"
       + '<label class="fichier-bouton"><input type="file" id="g-fichier" accept=".json,application/json" hidden /><span>Choisir google_token.json</span></label>'
       + '<p class="fichier-nom" id="g-nom">Aucun fichier choisi.</p>'
-      + '<details class="feuille-details"><summary>Ou coller le contenu à la main</summary><textarea id="g-token" placeholder=\'{"token":"…","refresh_token":"…"}\'></textarea></details>'
       + '<details class="feuille-details"><summary>Le fichier n’existe pas encore ?</summary>'
-      + '<ol class="feuille-etapes"><li>Dans le dossier JARVIS, double-clique sur <b>connecter_google.py</b>.</li>'
-      + '<li>Choisis ton compte Google et autorise Gmail, Agenda et Drive.</li>'
-      + '<li>Le fichier <b>google_token.json</b> apparaît dans le dossier. Reviens ici et choisis-le.</li></ol>'
-      + '<p><a href="/connecter_google.py" download>Télécharger connecter_google.py</a> · <a href="https://www.python.org/downloads/" target="_blank" rel="noopener">Installer Python</a></p>'
-      + '<p>Si le script demande <b>client_secret.json</b>, il faut créer un client OAuth « Desktop app » dans Google Cloud Console.</p></details>'
-      + '<details class="feuille-details"><summary>Options avancées (client_secret.json)</summary><textarea id="g-client" placeholder=\'{"installed":{"client_id":"…","client_secret":"…"}}\'></textarea></details>'
+      + '<p><a href="/jarvis-google.zip" download>Télécharger le dossier Google (ZIP)</a></p>'
+      + '<ol class="feuille-etapes"><li>Décompresse le ZIP dans ton dossier JARVIS, à côté de <b>client_secret.json</b>.</li>'
+      + '<li>Double-clique sur <b>connecter_google.cmd</b>. Il installe Python si besoin, ouvre la page Google et crée <b>google_token.json</b>.</li>'
+      + '<li>Reviens ici et choisis le fichier.</li></ol>'
+      + '<p>Python absent ? Le lanceur te donne le lien. Un client OAuth « Desktop app » est nécessaire dans Google Cloud Console.</p></details>'
+      + '<details class="feuille-details"><summary>Ou coller le contenu à la main</summary><textarea id="g-token" placeholder=\'{"token":"…","refresh_token":"…"}\'></textarea></details>'
+      + '<details class="feuille-details" id="g-avance"><summary>Options avancées (client_secret.json)</summary><textarea id="g-client" placeholder=\'{"installed":{"client_id":"…","client_secret":"…"}}\'></textarea></details>'
       + '<button class="bouton noir" id="g-save" type="button" disabled>Enregistrer et tester</button>'
       + '<p class="feuille-sortie" id="g-sortie"></p>');
     const sortie = v.querySelector("#g-sortie");
     const bouton = v.querySelector("#g-save");
     const champ = v.querySelector("#g-token");
+    const client = v.querySelector("#g-client");
     const nom = v.querySelector("#g-nom");
     const fichier = v.querySelector("#g-fichier");
     fichier.addEventListener("change", async () => {
@@ -186,27 +196,51 @@
       if (!f) return;
       let texte = "";
       try { texte = await f.text(); } catch (e) { texte = ""; }
-      let valide = false;
-      try { const d = JSON.parse(texte); valide = !!(d && (d.refresh_token || d.installed)); } catch (e) { valide = false; }
-      champ.value = texte;
-      nom.textContent = f.name + (valide ? " · fichier reconnu" : " · ce fichier ne ressemble pas à un jeton Google");
-      nom.className = "fichier-nom " + (valide ? "ok" : "ko");
-      bouton.disabled = !valide;
+      const r = lireJetonGoogle(texte);
+      if (r.type === "jeton") {
+        champ.value = texte;
+        nom.textContent = f.name + " · jeton reconnu";
+        nom.className = "fichier-nom ok";
+        bouton.disabled = false;
+      } else if (r.type === "client") {
+        client.value = texte;
+        v.querySelector("#g-avance").open = true;
+        nom.textContent = f.name + " · client_secret.json placé dans les options avancées";
+        nom.className = "fichier-nom";
+        bouton.disabled = true;
+      } else {
+        nom.textContent = f.name + " · " + r.message;
+        nom.className = "fichier-nom ko";
+        bouton.disabled = true;
+      }
     });
-    champ.addEventListener("input", () => { bouton.disabled = !champ.value.trim(); });
+    champ.addEventListener("input", () => {
+      bouton.disabled = !champ.value.trim() || lireJetonGoogle(champ.value).type !== "jeton";
+    });
     bouton.addEventListener("click", async () => {
       const token = champ.value.trim();
-      const client = v.querySelector("#g-client").value.trim();
-      if (!token) { sortie.textContent = "Choisis d’abord le fichier google_token.json."; sortie.className = "feuille-sortie ko"; return; }
+      if (!token || lireJetonGoogle(token).type !== "jeton") {
+        sortie.textContent = "Choisis le fichier google_token.json (avec un refresh_token).";
+        sortie.className = "feuille-sortie ko";
+        return;
+      }
       bouton.disabled = true;
       sortie.textContent = "Vérification auprès de Google…";
       sortie.className = "feuille-sortie";
       try {
-        const d = await api("/google/enregistrer", { method: "POST", body: { token, client } });
+        const d = await api("/google/enregistrer", { method: "POST", body: { token, client: client.value.trim() } });
         const morceaux = [d.email ? "Gmail : " + d.email : "Gmail : non vérifié", d.drive ? "Drive : accessible" : "Drive : refusé"];
         sortie.textContent = morceaux.join(" · ");
         sortie.className = "feuille-sortie " + (d.email && d.drive ? "ok" : "ko");
-        if (d.email || d.drive) { toast("Google enregistré"); setTimeout(() => { v.remove(); if (window.bureauConnecteurs) dessinerConnecteurs(); }, 1200); }
+        if (d.email || d.drive) {
+          toast("Google enregistré");
+          if (window.bureauConnecteurs) dessinerConnecteurs();
+          bouton.textContent = "Fermer";
+          bouton.disabled = false;
+          bouton.onclick = () => v.remove();
+        } else {
+          bouton.disabled = false;
+        }
       } catch (e) {
         sortie.textContent = "Échec : " + e.message;
         sortie.className = "feuille-sortie ko";
