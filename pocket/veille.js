@@ -501,6 +501,20 @@ export async function veilleGmail(env, ctx = {}) {
     }
     messages.push(texte);
     for (const m of d.mails) { idsAlerte.add(String(m.id)); idsVus.add(String(m.id)); }
+    // Le cerveau garde une boucle ouverte sur chaque alerte : il saura si
+    // Monsieur a répondu, et pourra relancer une seule fois sans insister.
+    if (typeof ctx.ouvrirBoucle === "function") {
+      try {
+        await ctx.ouvrirBoucle(env, {
+          cle: "mail:" + d.cle,
+          type: d.categorie === "securite" || d.categorie === "verification" ? "attente_reponse" : "attente_validation",
+          sujet: sujetCourt((d.mails[0] || {}).objet) || "Mail important",
+          contexte: texte,
+          echeance: (d.mails[0] && d.mails[0].moment) || "",
+          source: "mail",
+        });
+      } catch (e) { /* la boucle est facultative */ }
+    }
     if (typeof ctx.filEcrire === "function") {
       try { await ctx.filEcrire(env, "telephone", "assistant", texte); } catch (e) { /* conversation facultative */ }
     }

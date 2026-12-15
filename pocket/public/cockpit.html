@@ -213,6 +213,7 @@
 
   <nav class="ck-onglets" aria-label="Sections">
     <button class="ck-onglet actif" data-vue="veille" type="button">Veille</button>
+    <button class="ck-onglet" data-vue="cerveau" type="button">Cerveau</button>
     <button class="ck-onglet" data-vue="carte" type="button">Carte</button>
     <button class="ck-onglet" data-vue="tuteur" type="button">Précepteur</button>
     <button class="ck-onglet" data-vue="conseil" type="button">Conseil</button>
@@ -241,6 +242,32 @@
       <div class="ck-panneau ck-panneau-large">
         <div class="ck-panneau-titre">Journal de la veille <span>ce que JARVIS a décidé de dire</span></div>
         <ul class="ck-liste" id="ck-journal"></ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="ck-vue" id="ck-vue-cerveau">
+    <div class="ck-grille">
+      <div class="ck-panneau ck-panneau-large">
+        <div class="ck-panneau-titre">Cerveau <span id="ck-cerveau-etat"></span></div>
+        <p class="ck-brief" id="ck-cerveau-focus">Je n'ai pas encore de focus. Lance une pensée pour que je regarde la journée.</p>
+        <div class="ck-ligne" style="margin-top:12px">
+          <button class="ck-btn ck-btn-cy" id="ck-cerveau-penser" type="button">Penser maintenant</button>
+          <span class="ck-muted" id="ck-cerveau-info"></span>
+        </div>
+      </div>
+      <div class="ck-panneau">
+        <div class="ck-panneau-titre">Boucles ouvertes <span id="ck-boucles-nb"></span></div>
+        <p class="ck-muted">Ce que j'ai proposé ou retenu et qui attend ta réponse.</p>
+        <ul class="ck-liste" id="ck-boucles"></ul>
+      </div>
+      <div class="ck-panneau ck-panneau-large">
+        <div class="ck-panneau-titre">Pensées <span>ce que j'ai remarqué et décidé</span></div>
+        <ul class="ck-liste" id="ck-pensees"></ul>
+      </div>
+      <div class="ck-panneau">
+        <div class="ck-panneau-titre">Ce que j'ai appris <span>de tes réponses</span></div>
+        <ul class="ck-liste" id="ck-retours"></ul>
       </div>
     </div>
   </section>
@@ -456,6 +483,7 @@
       renderTuteur(d.tuteur || {});
       renderConseil(d.conseil);
       renderLabo(d.organisme || []);
+      chargerCerveau();
       S.memoire = d.memoire || { relations: [], faits: [] };
       renderCarte();
       renderPresence(d.presence || []);
@@ -552,6 +580,72 @@
         + "<span class=\"ck-journal-type\">" + esc(j.type) + "</span> · " + esc(heureCourte(j.quand))
         + (Number(j.notifie) ? " · envoyé" : "") + "</small></span></li>").join("")
       : "<li><span class=\"ck-vide\">Le journal est vide.</span></li>";
+  }
+
+  /* ---------- cerveau ---------- */
+
+  async function chargerCerveau() {
+    try {
+      const d = await api("/cerveau");
+      renderCerveau(d);
+    } catch (e) { /* le cerveau est facultatif */ }
+  }
+
+  function renderCerveau(d) {
+    const e = (d && d.etat) || {};
+    const boucles = (d && d.boucles) || [];
+    const ouvertes = boucles.filter((b) => b.statut === "ouvert");
+    const focus = e.focus || "";
+    $("ck-cerveau-focus").textContent = focus
+      ? "Focus : " + focus + (e.derniere_decision ? " — " + e.derniere_decision : ".")
+      : "Je n'ai pas encore de focus. Lance une pensée pour que je regarde la journée.";
+    $("ck-cerveau-etat").textContent = e.dernier_cycle
+      ? "· dernier cycle " + heureCourte(e.dernier_cycle) + (e.cycles ? " · " + e.cycles + " cycles" : "")
+      : "";
+    $("ck-cerveau-info").textContent = e.humeur ? "humeur : " + e.humeur : "";
+    $("ck-boucles-nb").textContent = ouvertes.length
+      ? ouvertes.length + " ouverte" + (ouvertes.length > 1 ? "s" : "") : "";
+    $("ck-boucles").innerHTML = ouvertes.length
+      ? ouvertes.map((b) => "<li><span class=\"ck-item-txt\"><b>" + esc(b.sujet) + "</b><small>"
+        + esc(b.type || "boucle") + (b.echeance ? " · " + esc(b.echeance) : "")
+        + (b.age_heures ? " · " + esc(b.age_heures) + " h" : "") + "</small></span>"
+        + "<span class=\"ck-ligne\">"
+        + "<button class=\"ck-btn ck-btn-ghost\" type=\"button\" data-boucle=\"" + esc(b.id) + "\" data-reponse=\"fait\">fait</button>"
+        + "<button class=\"ck-btn ck-btn-ghost\" type=\"button\" data-boucle=\"" + esc(b.id) + "\" data-reponse=\"plus_tard\">plus tard</button>"
+        + "<button class=\"ck-btn ck-btn-ghost\" type=\"button\" data-boucle=\"" + esc(b.id) + "\" data-reponse=\"non\">non</button>"
+        + "</span></li>").join("")
+      : "<li><span class=\"ck-vide\">Aucune boucle ouverte. Tout est clair.</span></li>";
+    const pensees = (d && d.pensees) || [];
+    $("ck-pensees").innerHTML = pensees.length
+      ? pensees.slice(0, 12).map((p) => "<li><span class=\"ck-item-txt\"><b>" + esc(p.sujet || p.decision || "pensée") + "</b><small>"
+        + "<span class=\"ck-journal-type\">" + esc(p.type || "") + "</span> · " + esc(heureCourte(p.quand))
+        + (p.confiance ? " · confiance " + esc(p.confiance) + "%" : "") + "</small>"
+        + (p.constat ? "<small>" + esc(p.constat) + "</small>" : "")
+        + (p.constat && p.decision ? "<small>→ " + esc(p.decision) + "</small>" : "")
+        + "</span></li>").join("")
+      : "<li><span class=\"ck-vide\">Aucune pensée pour l'instant.</span></li>";
+    const retours = (d && d.retours) || [];
+    $("ck-retours").innerHTML = retours.length
+      ? retours.slice(0, 8).map((r) => "<li><span class=\"ck-item-txt\"><b>" + esc(r.reponse || "retour") + "</b><small>"
+        + (r.effet ? esc(r.effet) + " · " : "") + esc(heureCourte(r.cree)) + "</small></span></li>").join("")
+      : "<li><span class=\"ck-vide\">Aucun retour. Réponds à une boucle pour m'apprendre.</span></li>";
+  }
+
+  async function penserCerveau() {
+    const b = $("ck-cerveau-penser");
+    b.disabled = true;
+    b.textContent = "Je pense…";
+    try {
+      const d = await api("/cerveau", { method: "POST", body: JSON.stringify({ op: "penser" }) });
+      toast(d.messages && d.messages.length ? "J'ai agi sur " + d.messages.length + " point(s)." : "Cycle terminé : rien à signaler.");
+      await chargerCerveau();
+      await charger();
+    } catch (e) {
+      toast(e.message, true);
+    } finally {
+      b.disabled = false;
+      b.textContent = "Penser maintenant";
+    }
   }
 
   async function lancerVeille() {
@@ -963,9 +1057,27 @@
       const vue = $("ck-vue-" + b.dataset.vue);
       if (vue) vue.classList.add("actif");
       if (b.dataset.vue === "carte") dessinerCarte();
+      if (b.dataset.vue === "cerveau") chargerCerveau();
     });
   });
 
+  $("ck-cerveau-penser").addEventListener("click", penserCerveau);
+  $("ck-boucles").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-boucle]");
+    if (!btn) return;
+    btn.disabled = true;
+    try {
+      await api("/cerveau", {
+        method: "POST",
+        body: JSON.stringify({ op: "feedback", id: Number(btn.dataset.boucle), reponse: btn.dataset.reponse }),
+      });
+      toast("Retour enregistré.");
+      await chargerCerveau();
+    } catch (err) {
+      btn.disabled = false;
+      toast(err.message, true);
+    }
+  });
   $("ck-veille").addEventListener("click", lancerVeille);
   $("ck-veille-encore").addEventListener("click", lancerVeille);
   $("ck-refresh").addEventListener("click", () => { toast("Je rafraîchis."); charger(); });

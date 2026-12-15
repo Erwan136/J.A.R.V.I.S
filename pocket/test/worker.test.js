@@ -1465,6 +1465,31 @@ test("v185 : la route /veille/gmail est protegee et branchee sur Gmail", async (
   }
 });
 
+test("v186 : la route /cerveau est protegee et lance un cycle de pensée", async () => {
+  const env = { DB: fauxDbComplet(), APP_TOKEN: "jeton-test" };
+  const ctx = { waitUntil: () => {} };
+  const sans = await worker.fetch(new Request("https://jarvis.test/cerveau"), env, ctx);
+  assert.equal(sans.status, 401, "sans session ni cle machine, le cerveau reste ferme");
+  const get = await worker.fetch(new Request("https://jarvis.test/cerveau", {
+    headers: { "X-Token": "jeton-test" },
+  }), env, ctx);
+  assert.equal(get.status, 200);
+  const etat = await get.json();
+  assert.equal(etat.ok, true);
+  assert.ok(Array.isArray(etat.pensees));
+  assert.ok(Array.isArray(etat.boucles));
+  const post = await worker.fetch(new Request("https://jarvis.test/cerveau", {
+    method: "POST",
+    headers: { "X-Token": "jeton-test", "Content-Type": "application/json" },
+    body: JSON.stringify({ op: "penser" }),
+  }), env, ctx);
+  assert.equal(post.status, 200);
+  const r = await post.json();
+  assert.equal(r.ok, true);
+  assert.equal(r.decisions, 0);
+  assert.ok(Array.isArray(r.messages));
+});
+
 test("v183 : Claude est appele sur demande explicite, pas sur une mention ordinaire", () => {
   assert.equal(demandeClaude("demande à Claude de m'expliquer la photosynthèse"), "m'expliquer la photosynthèse");
   assert.equal(demandeClaude("Demande a claude : corrige mon raisonnement"), "corrige mon raisonnement");

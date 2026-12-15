@@ -201,8 +201,10 @@ test("v185 : veille Gmail alerte, regroupe, enregistre et ne repete pas", async 
   try {
     const fil = [];
     const telegram = [];
+    const boucles = [];
     const ctx = {
       jetonGoogle: async () => "tok",
+      ouvrirBoucle: async (e, o) => { boucles.push(o); return { ok: true, id: boucles.length, nouvelle: true }; },
       gmailLire: async (tok, a) => {
         const x = boite[a.id];
         if (!x) return "";
@@ -218,6 +220,11 @@ test("v185 : veille Gmail alerte, regroupe, enregistre et ne repete pas", async 
     assert.equal(r1.alertes, 2, "securite Google groupee + reponse Vmeta");
     assert.equal(fil.length, 2);
     assert.equal(telegram.length, 2);
+    assert.equal(boucles.length, 2, "chaque alerte ouvre une boucle dans le cerveau");
+    assert.equal(boucles[0].type, "attente_reponse");
+    assert.match(boucles[0].cle, /^mail:m[12]\+m[12]$/);
+    assert.equal(boucles[1].type, "attente_validation");
+    assert.match(boucles[1].sujet, /Demande iMuse/);
     assert.equal(fil[0].canal, "telephone");
     assert.equal(fil[0].role, "assistant");
     assert.match(fil[0].texte, /^Deux mails de sécurité de Google/);
@@ -266,6 +273,10 @@ test("v185 : veille Gmail alerte, regroupe, enregistre et ne repete pas", async 
     assert.doesNotMatch(r4.messages[0], /18h44/, "l'heure de l'en-tete ne remplace pas celle du rendez-vous");
     assert.equal(fil.length, 1);
     assert.equal(telegram.length, 1);
+    assert.equal(boucles.length, 3, "le rendez-vous ouvre aussi sa boucle");
+    assert.equal(boucles[2].type, "attente_validation");
+    assert.match(boucles[2].sujet, /Confirmation de rendez-vous/);
+    assert.match(boucles[2].echeance, /mercredi 16 à 14h30/);
   } finally {
     globalThis.fetch = original;
   }

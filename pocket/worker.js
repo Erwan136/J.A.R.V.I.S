@@ -5,6 +5,7 @@ import * as dim from "./dimensions.js";
 import * as agents from "./agents.js";
 import { claudeApi, projetDocumentsTexte } from "./claude_api.js";
 import { veilleGmail } from "./veille.js";
+import * as cerveau from "./cerveau.js";
 
 // Ligne dure, partagee par tous les modes : pas de flagornerie, un verdict
 // honnete sur ce qui est possible, et une vraie recherche avant de conclure.
@@ -56,6 +57,7 @@ const SYSTEM = [
   "Tu es en MODE CONVERSATION ORALE : tu réponds comme au téléphone, avec une à trois phrases courtes et simples.",
   "Tes réponses sont lues à voix haute par JARVIS quand la voix est activée : ne dis jamais que l'application est uniquement écrite ou que la synthèse vocale n'est pas disponible.",
   "Tu surveilles aussi les mails importants en arrière-plan : tes messages de veille arrivent dans la conversation. Si Monsieur répond « oui », « ajoute-le » ou « rédige », agis avec l'outil adapté (creer_evenement, gmail_brouillon, creer_tache) d'après ton dernier message.",
+  "Tu as un cerveau qui tourne en arrière-plan : un focus, des engagements en cours et des décisions passées. Sers-t'en pour poursuivre naturellement, sans le réciter ni dire que tu as une mémoire de travail.",
   "Réponse directe dès la première phrase. Pas de préambule, pas de titre, pas de liste, pas de tableau, pas de Markdown, pas de lien affiché.",
   "Ton objectif est d'être compris à l'oral : une idée par phrase, des mots courants, des phrases prononçables. Soixante mots maximum.",
   "Si Monsieur demande une explication, donne trois phrases maximum. Pour un développement structuré, dis-lui de passer en mode Questions.",
@@ -283,6 +285,7 @@ const SYSTEM_Q = [
   "Tu es JARVIS, l'assistant personnel d'Antoine, et tu réponds en français en l'appelant \"Monsieur\".",
   "Tes réponses sont lues à voix haute par JARVIS quand la voix est activée : ne dis jamais que l'application est uniquement écrite ou que la synthèse vocale n'est pas disponible.",
   "Tu surveilles aussi les mails importants en arrière-plan : tes messages de veille arrivent dans la conversation. Si Monsieur répond « oui », « ajoute-le » ou « rédige », agis avec l'outil adapté (creer_evenement, gmail_brouillon, creer_tache) d'après ton dernier message.",
+  "Tu as un cerveau qui tourne en arrière-plan : un focus, des engagements en cours et des décisions passées. Sers-t'en pour poursuivre naturellement, sans le réciter ni dire que tu as une mémoire de travail.",
   "Pour le vent à Lancieux, appelle l'outil vent_lancieux et reprends ses chiffres tels quels, sans en inventer.",
   "Ici, Monsieur pose une QUESTION : il attend une vraie réponse développée, pas une phrase.",
   "Tu écris en Markdown propre, comme un document : un titre court en ## quand le sujet le mérite,",
@@ -525,7 +528,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v185";
+const VERSION = "v186";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -5417,6 +5420,12 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
   }));
   const morceaux = [];
   if (ctx) morceaux.push(ctx);
+  if (!estRev(ici) && !isole) {
+    try {
+      const cerveauTxt = await cerveau.contexte(env);
+      if (cerveauTxt) morceaux.push(cerveauTxt);
+    } catch (e) { /* le contexte du cerveau est facultatif */ }
+  }
   if (o.archive) morceaux.push(String(o.archive));
   if (o.documents) morceaux.push(String(o.documents));
   const filAilleurs = filTexte(autres);
@@ -5766,6 +5775,12 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
   }));
   const morceaux = [];
   if (ctx) morceaux.push(ctx);
+  if (!estRev(ici) && !isole) {
+    try {
+      const cerveauTxt = await cerveau.contexte(env);
+      if (cerveauTxt) morceaux.push(cerveauTxt);
+    } catch (e) { /* le contexte du cerveau est facultatif */ }
+  }
   if (o.archive) morceaux.push(String(o.archive));
   if (o.documents) morceaux.push(String(o.documents));
   const filAilleurs = filTexte(autres);
@@ -6044,6 +6059,28 @@ async function geminiDim(env, prompt, opts) {
   if (o.json) corps.generationConfig.responseMimeType = "application/json";
   const parts = await appelGemini(env, corps, o.useCase || "dim", null);
   return parts.map((p) => p.text || "").join("").trim();
+}
+
+// Agenda du cerveau : lu au plus toutes les 10 minutes, jamais la nuit.
+let cacheAgendaCerveau = { ms: 0, ev: [] };
+async function agendaCerveau(env) {
+  const maintenant = Date.now();
+  if (maintenant - cacheAgendaCerveau.ms < 10 * 60000) return cacheAgendaCerveau.ev;
+  const h = dim.heureParis();
+  if (h < 6 || h > 23) return [];
+  const today = dim.jourParis();
+  try {
+    const r = await espaceAction({ env, jetonGoogle, jetonGoogle2, envoyerTelegram }, {
+      action: "agenda",
+      debut: today + "T00:00:00.000Z",
+      fin: dim.ajouterJours(today, 1) + "T23:59:59.000Z",
+    });
+    const ev = Array.isArray(r && r.evenements) ? r.evenements : [];
+    cacheAgendaCerveau = { ms: maintenant, ev };
+    return ev;
+  } catch (e) {
+    return cacheAgendaCerveau.ev || [];
+  }
 }
 
 // Redige les alertes de veille a partir des mails deja classes. Utilise le
@@ -6746,9 +6783,31 @@ export default {
         if (!(await jetonMachineValide(request, url, env))) return json({ erreur: "jeton invalide" }, 401);
         const resultat = await veilleGmail(env, {
           jetonGoogle, gmailLire, filEcrire, envoyerTelegram, rediger: redigerAlertesVeille,
+          ouvrirBoucle: cerveau.boucleOuvrir,
           forcer: url.searchParams.get("forcer") === "1",
         });
         return json(resultat);
+      } catch (e) {
+        return json({ erreur: String((e && e.message) || e) }, 502);
+      }
+    }
+
+    if (url.pathname === "/cerveau") {
+      // Le cerveau : état pour le cockpit, cycle de pensée à la demande,
+      // retours de Monsieur sur une boucle.
+      try {
+        if (request.method === "GET") return json(await cerveau.etatCerveau(env));
+        const o = await request.json().catch(() => ({}));
+        if (o.op === "penser") {
+          return json(await cerveau.boucleCerveau(env, {
+            filEcrire, envoyerTelegram,
+            chargerAgenda: () => agendaCerveau(env),
+            forcer: true,
+          }));
+        }
+        if (o.op === "feedback") return json(await cerveau.feedback(env, o));
+        if (o.op === "boucle") return json(await cerveau.boucleFermer(env, o));
+        return json(await cerveau.etatCerveau(env));
       } catch (e) {
         return json({ erreur: String((e && e.message) || e) }, 502);
       }
@@ -7340,6 +7399,7 @@ export default {
         }
 
         const ctx = await contexteBride(texte, env);
+        try { await cerveau.observerReponse(env, texte); } catch (e) { /* le cerveau ne bloque jamais */ }
         const reponse = await discuter(texte, env, ctx, null, "telegram", undefined, attente);
         await memoireEcrire(env, "user", texte);
         await memoireEcrire(env, "assistant", reponse);
@@ -7817,6 +7877,11 @@ export default {
         canal = revisions ? ("revisions" + (matiere ? ":" + matiere : ""))
           : (chatId && chatId !== "principal" ? "chat:" + chatId : (parClaude ? "claude" : "telephone"));
         const documents = projetId > 0 ? await projetDocumentsTexte(env, projetId) : "";
+        // Le cerveau observe la reponse de Monsieur avant tout traitement : un
+        // « oui » ferme la boucle ouverte, un « je dois… » cree un engagement.
+        if (!revisions && !canal.startsWith("chat:")) {
+          try { await cerveau.observerReponse(env, texte); } catch (e) { /* le cerveau ne bloque jamais */ }
+        }
         await quotaCharger(env);
         const secoursPret = !!secoursGratuit(env);
         // Un message de conversation basique (« bonjour », « tu m'entends ? »)
@@ -8123,8 +8188,16 @@ export default {
     // Toutes les 3 minutes au plus : mails importants (securite, rendez-vous,
     // reponse a une demande...). La veille ne casse jamais le cron.
     try {
-      await veilleGmail(env, { jetonGoogle, gmailLire, filEcrire, envoyerTelegram, rediger: redigerAlertesVeille });
+      await veilleGmail(env, { jetonGoogle, gmailLire, filEcrire, envoyerTelegram, rediger: redigerAlertesVeille, ouvrirBoucle: cerveau.boucleOuvrir });
     } catch (e) { /* veille facultative */ }
+    // Le cerveau : percevoir, décider, agir, réfléchir. Une passe toutes les
+    // 5 minutes au plus ; il ne casse jamais le cron.
+    try {
+      await cerveau.boucleCerveau(env, {
+        filEcrire, envoyerTelegram,
+        chargerAgenda: () => agendaCerveau(env),
+      });
+    } catch (e) { /* cerveau facultatif */ }
     try {
       const liste = await agents.missionsLire(env, 10);
       // La plus ancienne active : sinon une mission neuve affame les autres.
