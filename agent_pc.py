@@ -40,7 +40,7 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-AGENT_PC_VERSION = "4"
+AGENT_PC_VERSION = "5"
 
 ICI = Path(__file__).resolve().parent
 SITE = os.environ.get("JARVIS_SITE", "https://jarvis-de-poche.erwanprevost9.workers.dev").rstrip("/")
@@ -203,6 +203,88 @@ def ecrire_presse_papier(texte):
     if r.returncode != 0:
         raise RuntimeError("presse-papiers refuse par Windows")
     return "presse-papiers mis a jour"
+
+
+def trouver_claude():
+    """Commande Claude Code installee sur ce PC (claude.exe, claude.cmd de npm...)."""
+    for nom in ("claude.exe", "claude.cmd", "claude.bat", "claude"):
+        chemin = shutil.which(nom)
+        if chemin:
+            return chemin
+    maison = Path(os.environ.get("USERPROFILE", str(Path.home())))
+    candidats = [
+        Path(os.environ.get("APPDATA", str(maison / "AppData" / "Roaming"))) / "npm" / "claude.cmd",
+        maison / ".local" / "bin" / "claude.exe",
+        maison / ".claude" / "local" / "claude.exe",
+    ]
+    for candidat in candidats:
+        try:
+            if candidat.exists():
+                return str(candidat)
+        except OSError:
+            pass
+    return ""
+
+
+def claude_question(question):
+    """Interroge Claude Code sur ce PC (abonnement Claude Code, sans cle API).
+
+    Le texte part sur l'entree standard : aucun probleme de guillemets ni de
+    longueur de ligne de commande. Reponse texte uniquement, 70 s maximum.
+    """
+    texte = str(question or "").strip()
+    if not texte:
+        raise ValueError("question vide")
+    if len(texte) > 12000:
+        texte = texte[:12000]
+    exe = trouver_claude()
+    if not exe:
+        raise RuntimeError("Claude Code introuvable sur ce PC : installe-le et connecte-le (commande claude)")
+    dossier = Path(os.environ.get("TEMP", ".")) / "jarvis-claude"
+    try:
+        dossier.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        dossier = ICI
+    demande = "Reponds directement a la demande de Monsieur fournie sur l'entree standard. Donne seulement la reponse finale, en francais, sans commenter tes outils."
+    def lancer(options):
+        params = dict(input=texte.encode("utf-8"), capture_output=True, timeout=70, cwd=str(dossier), creationflags=SANS_FENETRE)
+        try:
+            return subprocess.run([exe] + options, **params)
+        except OSError:
+            # .cmd de npm parfois refuse par CreateProcess : repli via cmd.exe.
+            if os.name != "nt" or not exe.lower().endswith((".cmd", ".bat")):
+                raise
+            ligne = 'cmd.exe /d /s /c ""' + exe + '" ' + " ".join(options) + '"'
+            return subprocess.run(ligne, **params)
+
+    base = ["-p", "--output-format", "text"]
+    essais = [base + ["--permission-mode", "dontAsk", demande], base + [demande]]
+    erreur = ""
+    for i, options in enumerate(essais):
+        try:
+            r = lancer(options)
+        except FileNotFoundError:
+            raise RuntimeError("Claude Code introuvable sur ce PC : commande claude absente")
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("Claude a mis trop de temps (70 s)")
+        except OSError as e:
+            raise RuntimeError("Impossible de lancer Claude Code : " + str(e)[:120])
+        sortie = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", r.stdout.decode("utf-8", errors="replace")).strip()
+        erreur = r.stderr.decode("utf-8", errors="replace").strip()
+        if r.returncode == 0 and sortie:
+            if re.search(r"(not logged in|please run /login|invalid api key|authentication_error|api key error)", sortie, re.I):
+                raise RuntimeError("Claude Code n'est pas connecte sur ce PC (lance claude puis /login)")
+            return sortie[:6000]
+        if r.returncode == 0 and not sortie:
+            raise RuntimeError("Claude Code n'a pas renvoye de reponse")
+        # Ancienne version de Claude Code : --permission-mode inconnu, on reessaie sans.
+        if i == 0 and re.search(r"(unknown option|unexpected argument|permission-mode)", erreur, re.I):
+            continue
+        detail = (erreur or sortie or ("code " + str(r.returncode))).replace("\n", " ")[:200]
+        if re.search(r"(not logged in|/login|invalid api key|authentication)", detail, re.I):
+            raise RuntimeError("Claude Code n'est pas connecte sur ce PC (lance claude puis /login)")
+        raise RuntimeError("Claude Code a echoue : " + detail)
+    raise RuntimeError("Claude Code a echoue" + (" : " + erreur[:200] if erreur else ""))
 
 
 def taper_texte(texte):
@@ -1184,6 +1266,8 @@ def executer(action, cible):
         if not str(contenu or "").strip():
             raise ValueError("presse-papiers vide")
         return str(contenu)[:6000]
+    if action == "claude_question":
+        return claude_question(cible)
     if action == "raccourci":
         slug = sans_accents(cible).replace("-", "_").replace(" ", "_")
         if slug not in RACCOURCIS:

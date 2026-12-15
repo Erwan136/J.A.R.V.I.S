@@ -59,7 +59,8 @@ export const CONSIGNE_ESPACE = " Tu disposes aussi de son ESPACE personnel (tach
   + " Dis toujours ou trouver la tache : Taches > Aujourd'hui, Taches > A venir, ou Taches > Sans date."
   + " Si Monsieur dit qu'il ne voit pas une tache, appelle espace_lister avec quoi=taches et quand=demain (ou quand=tout), puis indique-lui le chemin exact."
   + " Pour automatiser ce qui revient (« chaque matin a 7h30... », « prepare tout chaque lundi... »), utilise l'outil espace_routine : il cree une routine qui execute seule des actions sur le PC a heure dite (Europe/Paris), meme quand Monsieur ne demande rien. Cree-la directement, repete l'heure et les jours dans ta reponse et indique Mon espace > Routines. Les actions sensibles (verrouiller, eteindre, redemarrer, fermer_app) sont refusees par l'outil : si Monsieur en veut une dans une routine, dis-lui de la creer dans Mon espace > Routines (bouton Nouvelle routine). Si le PC est eteint, les actions partent a son prochain demarrage."
-  + " Pour lire ce que Monsieur vient de copier (« resume ce que j'ai copie »), appelle action_pc avec action lire_presse_papier : le texte copie revient dans la reponse de l'outil ; reponds seulement d'apres ce texte.";
+  + " Pour lire ce que Monsieur vient de copier (« resume ce que j'ai copie »), appelle action_pc avec action lire_presse_papier : le texte copie revient dans la reponse de l'outil ; reponds seulement d'apres ce texte."
+  + " Pour une question vraiment difficile (raisonnement, explication, comparaison), tu peux consulter Claude Code installe sur le PC de Monsieur avec action_pc, action claude_question, cible = la question complete avec le contexte utile : c'est l'abonnement Claude Code de Monsieur, le PC doit etre allume et la reponse prend 10 a 50 secondes. La reponse de Claude revient dans le resultat de l'outil ; reponds ensuite d'apres elle, sans l'inventer ni la contredire. Ne l'utilise pas pour les taches simples, et jamais si Monsieur demande d'aller sur Internet ou d'agir sur son PC.";
 
 export async function reamenagerEspace(env) {
   const sql = env.DB;
@@ -136,12 +137,12 @@ export const ESPACE_OUTILS = [
   },
   {
     name: "action_pc",
-    description: "Agit sur l'ordinateur Windows de Monsieur : ouvrir un site, un dossier, une application, piloter la musique et le son, taper ou copier du texte, lire le presse-papiers (lire_presse_papier), envoyer un raccourci clavier, capture d'ecran, verrouiller, eteindre, redemarrer, fermer une application. Pilote aussi le navigateur de JARVIS : ouvrir une page, lire la page active, cliquer sur un lien ou un bouton, taper dans un champ, appuyer sur une touche, defiler, gerer les onglets, retour, rafraichir, capture de la page. L'agent PC local execute l'action en quelques secondes ; nav_lire, la liste des onglets et lire_presse_papier renvoient le resultat dans la reponse de l'outil. Une action sensible attend la confirmation de Monsieur dans Pilote > Sur ton PC.",
+    description: "Agit sur l'ordinateur Windows de Monsieur : ouvrir un site, un dossier, une application, piloter la musique et le son, taper ou copier du texte, lire le presse-papiers (lire_presse_papier), envoyer un raccourci clavier, capture d'ecran, verrouiller, eteindre, redemarrer, fermer une application. Pilote aussi le navigateur de JARVIS : ouvrir une page, lire la page active, cliquer sur un lien ou un bouton, taper dans un champ, appuyer sur une touche, defiler, gerer les onglets, retour, rafraichir, capture de la page. Interroge aussi Claude Code installe sur le PC (claude_question, cible = question complete ; abonnement Claude Code, PC allume, 10 a 50 secondes) pour une question difficile. L'agent PC local execute l'action en quelques secondes ; nav_lire, la liste des onglets, lire_presse_papier et claude_question renvoient le resultat dans la reponse de l'outil. Une action sensible attend la confirmation de Monsieur dans Pilote > Sur ton PC.",
     parameters: {
       type: "OBJECT",
       properties: {
-        action: { type: "STRING", enum: ["ouvrir_url", "ouvrir_dossier", "ouvrir_app", "media_lecture", "media_suivant", "media_precedent", "media_stop", "media_muet", "volume_plus", "volume_moins", "taper_texte", "copier_texte", "lire_presse_papier", "raccourci", "capture_ecran", "verrouiller", "eteindre", "redemarrer", "annuler_extinction", "fermer_app", "nav_ouvrir", "nav_lire", "nav_cliquer", "nav_taper", "nav_touche", "nav_defiler", "nav_onglet", "nav_retour", "nav_rafraichir", "nav_capture"] },
-        cible: { type: "STRING", description: "URL pour ouvrir_url et nav_ouvrir (vide pour ouvrir le navigateur) ; dossier connu (telechargements, documents, images, bureau, musique, videos, corbeille) ou chemin pour ouvrir_dossier ; nom court pour ouvrir_app (chrome, edge, firefox, brave, opera, word, excel, powerpoint, outlook, onenote, teams, whatsapp, telegram, discord, spotify, steam, notepad, paint, calculatrice, explorateur, parametres, vscode, photos, vlc, zoom, terminal) ; texte exact pour taper_texte, copier_texte et nav_taper ; texte du lien, du bouton ou du champ pour nav_cliquer ; touche pour nav_touche (entree, echap, tabulation, retour, supprimer, bas, haut, gauche, droite, page_bas, page_haut, debut, fin) ; sens pour nav_defiler (bas, haut, page_bas, page_haut) ; action pour nav_onglet (nouveau, fermer, suivant, precedent, liste) ; nom court pour raccourci (copier, coller, tout_selectionner, enregistrer, annuler, retablir, fermer_onglet, nouvel_onglet, changer_fenetre, bureau, capture_windows) ; nom court pour fermer_app ; vide sinon" },
+        action: { type: "STRING", enum: ["ouvrir_url", "ouvrir_dossier", "ouvrir_app", "media_lecture", "media_suivant", "media_precedent", "media_stop", "media_muet", "volume_plus", "volume_moins", "taper_texte", "copier_texte", "lire_presse_papier", "claude_question", "raccourci", "capture_ecran", "verrouiller", "eteindre", "redemarrer", "annuler_extinction", "fermer_app", "nav_ouvrir", "nav_lire", "nav_cliquer", "nav_taper", "nav_touche", "nav_defiler", "nav_onglet", "nav_retour", "nav_rafraichir", "nav_capture"] },
+        cible: { type: "STRING", description: "URL pour ouvrir_url et nav_ouvrir (vide pour ouvrir le navigateur) ; dossier connu (telechargements, documents, images, bureau, musique, videos, corbeille) ou chemin pour ouvrir_dossier ; nom court pour ouvrir_app (chrome, edge, firefox, brave, opera, word, excel, powerpoint, outlook, onenote, teams, whatsapp, telegram, discord, spotify, steam, notepad, paint, calculatrice, explorateur, parametres, vscode, photos, vlc, zoom, terminal) ; texte exact pour taper_texte, copier_texte et nav_taper ; texte du lien, du bouton ou du champ pour nav_cliquer ; touche pour nav_touche (entree, echap, tabulation, retour, supprimer, bas, haut, gauche, droite, page_bas, page_haut, debut, fin) ; sens pour nav_defiler (bas, haut, page_bas, page_haut) ; action pour nav_onglet (nouveau, fermer, suivant, precedent, liste) ; nom court pour raccourci (copier, coller, tout_selectionner, enregistrer, annuler, retablir, fermer_onglet, nouvel_onglet, changer_fenetre, bureau, capture_windows) ; question complete avec le contexte utile pour claude_question ; nom court pour fermer_app ; vide sinon" },
       },
       required: ["action"],
     },
@@ -1099,6 +1100,18 @@ export async function espaceExecuter(ctx, nom, args) {
     if (nom === "espace_objectif") return await outilObjectif(ctx, a);
     if (nom === "espace_routine") return await outilRoutine(ctx, a);
     if (nom === "action_pc") {
+      if (texte(a.action, 40) === "claude_question") {
+        const rel = await relaisClaude(ctx, a.cible, ATTENTE_CLAUDE_OUTIL_MS);
+        if (rel.ok) return "Réponse de Claude :\n" + String(rel.texte || "").slice(0, 6000);
+        if (rel.raison === "pc_absent") {
+          return "Le PC de Monsieur n'est pas joignable pour le moment (agent PC eteint ou arrete) : ne reponds pas comme si Claude avait repondu ; dis en une phrase que le PC doit etre allume avec l'agent JARVIS.";
+        }
+        if (rel.raison === "delai") {
+          return "Claude n'a pas repondu a temps (PC eteint, agent arrete ou Claude Code occupe). Ne reponds pas comme si tu avais sa reponse : dis en une phrase que le relais Claude n'a pas repondu.";
+        }
+        if (rel.raison === "annule") return "La question a Claude a ete annulee.";
+        return "Le relais Claude a echoue sur le PC : " + String(rel.texte || "erreur inconnue").slice(0, 300);
+      }
       const r = await pcCreer(ctx, { action: a.action, cible: a.cible });
       if (r.attendre) {
         const fin = await pcAttendre(ctx, r.id, 20000);
@@ -1582,7 +1595,7 @@ export function reponseLocale(intention, date) {
     "JARVIS, Monsieur : mémoire, école, agenda, documents et pilotage du PC, depuis ce téléphone.",
   ]);
   if (intention === "capacites") return varier([
-    "Je réponds aux ordres simples sans modèle : ouvrir un site, un mail, l'agenda ou un dossier, lancer la musique, régler le son, taper ou copier du texte, lire ce que vous avez copié, piloter mon navigateur (ouvrir une page, cliquer, taper, lire la page), verrouiller, éteindre ou redémarrer le PC. Je peux aussi programmer des routines qui agissent seules à heure fixe, depuis Mon espace. Pour réfléchir, chercher, me souvenir de vos échanges et utiliser l'école, l'agenda ou vos documents, j'ai besoin de Gemini.",
+    "Je réponds aux ordres simples sans modèle : ouvrir un site, un mail, l'agenda ou un dossier, lancer la musique, régler le son, taper ou copier du texte, lire ce que vous avez copié, piloter mon navigateur (ouvrir une page, cliquer, taper, lire la page), verrouiller, éteindre ou redémarrer le PC. Je peux aussi programmer des routines qui agissent seules à heure fixe, depuis Mon espace. Pour réfléchir, chercher, me souvenir de vos échanges et utiliser l'école, l'agenda ou vos documents, j'ai besoin de Gemini ; et si vous me demandez Claude ou que Gemini est à court, je peux poser la question à Claude Code sur votre PC, quand il est allumé.",
   ]);
   if (intention === "salutation") {
     if (h < 6) return varier(["Bonsoir, Monsieur. Je veille.", "Il est tard, Monsieur, mais je suis là.", "Bonsoir, Monsieur. Je vous écoute."]);
@@ -1608,6 +1621,7 @@ const PC_ACTIONS = {
   taper_texte: { danger: false },
   copier_texte: { danger: false },
   lire_presse_papier: { danger: false },
+  claude_question: { danger: false },
   raccourci: { danger: false },
   capture_ecran: { danger: false },
   verrouiller: { danger: true },
@@ -1654,6 +1668,11 @@ function pcValider(action, cible) {
     const brut = typeof cible === "string" ? cible : String(cible == null ? "" : cible);
     if (!brut.trim()) throw new Error("texte attendu");
     return { action: a, cible: brut.slice(0, 4000), danger: false };
+  }
+  if (a === "claude_question") {
+    const brut = typeof cible === "string" ? cible : String(cible == null ? "" : cible);
+    if (!brut.trim()) throw new Error("question attendue");
+    return { action: a, cible: brut.slice(0, 12000), danger: false, attendre: true };
   }
   if (a === "nav_taper") {
     const brut = typeof cible === "string" ? cible : String(cible == null ? "" : cible);
@@ -1782,7 +1801,9 @@ export async function pcResultat(ctx, o) {
   const ok = o.ok ? 1 : 0;
   // Le texte lu d'une page peut etre long : 6 000 caracteres, retours a la ligne compris.
   const res = String(o.resultat == null ? "" : o.resultat).trim().slice(0, 6000);
-  await dbExec(ctx, "UPDATE espace_actions_pc SET statut = ?, resultat = ?, maj = ? WHERE id = ?",
+  // Un resultat arrive apres un delai depasse ou une annulation ne doit pas
+  // transformer l'echec en reussite dans l'historique.
+  await dbExec(ctx, "UPDATE espace_actions_pc SET statut = ?, resultat = ?, maj = ? WHERE id = ? AND statut NOT IN ('annulee', 'faite', 'erreur')",
     [ok ? "faite" : "erreur", res, maintenant(), id]);
   return { ok: true, id };
 }
@@ -1797,6 +1818,87 @@ export async function pcAttendre(ctx, id, ms) {
     if (a && (a.statut === "faite" || a.statut === "erreur" || a.statut === "annulee")) return a;
     if (Date.now() >= fin) return null;
     await new Promise((r) => setTimeout(r, 300));
+  }
+}
+
+/* ---------- presence du PC et relais Claude Code local ----------
+   L'agent PC interroge /actions-pc toutes les 2,5 s : chaque passage note
+   l'heure dans reglages.pc_vu. Le worker s'en sert pour savoir si le PC est
+   allume avant de lui confier une question pour Claude Code (abonnement
+   Claude Code sur le PC, aucune cle API). */
+// L'agent peut rester occupe jusqu'a 70 s sur une question Claude sans
+// interroger JARVIS : on le considere encore en ligne pendant 80 s.
+const PC_VU_FRAICHEUR_MS = 80000;
+// Attente maximale du relais Claude (l'agent laisse 70 s au CLI, puis renvoie
+// son erreur ; l'outil garde une marge plus courte pour laisser au modele le
+// temps de rediger sa reponse finale).
+export const ATTENTE_CLAUDE_MS = 75000;
+export const ATTENTE_CLAUDE_OUTIL_MS = 58000;
+let dernierPcVuEcrit = 0;
+
+export async function pcNoterVu(ctx, force) {
+  const maintenant = Date.now();
+  if (!force && maintenant - dernierPcVuEcrit < 20000) return;
+  dernierPcVuEcrit = maintenant;
+  try {
+    if (!ctx || !ctx.env || !ctx.env.DB) return;
+    await dbExec(ctx, "CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT)");
+    await dbExec(
+      ctx,
+      "INSERT INTO reglages (cle, valeur) VALUES ('pc_vu', ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur",
+      [String(maintenant)],
+    );
+  } catch (e) { /* heartbeat facultatif */ }
+}
+
+export async function pcEnLigne(ctx, fraicheurMs) {
+  try {
+    if (!ctx || !ctx.env || !ctx.env.DB) return false;
+    const r = await dbUn(ctx, "SELECT valeur FROM reglages WHERE cle = 'pc_vu'");
+    return !!r && Date.now() - Number(r.valeur || 0) < (Number(fraicheurMs) > 0 ? Number(fraicheurMs) : PC_VU_FRAICHEUR_MS);
+  } catch (e) {
+    return false;
+  }
+}
+
+// Pose une question a Claude Code sur le PC et attend sa reponse (50 s max).
+// Une seule question en attente : la nouvelle remplace les anciennes.
+export async function relaisClaude(ctx, question, ms) {
+  await espacePreparer(ctx);
+  const v = pcValider("claude_question", question);
+  if (!(await pcEnLigne(ctx))) return { ok: false, raison: "pc_absent" };
+  const maintenant = Date.now();
+  await dbExec(
+    ctx,
+    "UPDATE espace_actions_pc SET statut = 'annulee', resultat = 'remplacee', maj = ? WHERE action = 'claude_question' AND statut IN ('attente', 'en_cours')",
+    [maintenant],
+  );
+  const r = await dbExec(
+    ctx,
+    "INSERT INTO espace_actions_pc (action, args, statut, resultat, cree, maj) VALUES (?, ?, ?, ?, ?, ?)",
+    [v.action, v.cible, "attente", "", maintenant, maintenant],
+  );
+  const id = r.meta.last_row_id;
+  const fin = Date.now() + (Number(ms) > 0 ? Number(ms) : ATTENTE_CLAUDE_MS);
+  let tours = 0;
+  for (;;) {
+    const a = await dbUn(ctx, "SELECT statut, resultat FROM espace_actions_pc WHERE id = ?", [id]);
+    if (a && (a.statut === "faite" || a.statut === "erreur" || a.statut === "annulee")) {
+      if (a.statut === "faite") return { ok: true, texte: String(a.resultat || "").trim(), id };
+      if (a.statut === "annulee") return { ok: false, raison: "annule", texte: String(a.resultat || ""), id };
+      return { ok: false, raison: "erreur", texte: String(a.resultat || "").slice(0, 300), id };
+    }
+    if (Date.now() >= fin) {
+      // Trop tard : on retire la question pour qu'elle ne soit pas executee plus tard.
+      await dbExec(
+        ctx,
+        "UPDATE espace_actions_pc SET statut = 'annulee', resultat = 'delai depasse', maj = ? WHERE id = ? AND statut IN ('attente', 'en_cours')",
+        [Date.now(), id],
+      );
+      return { ok: false, raison: "delai", id };
+    }
+    await new Promise((res) => setTimeout(res, tours ? 1000 : 300));
+    tours++;
   }
 }
 

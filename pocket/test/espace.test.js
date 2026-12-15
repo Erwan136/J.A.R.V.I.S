@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { espaceAction, espaceExecuter, agentCapture, commandeDirecte, intentionLocale, reponseLocale, poulsEspace, pcPrendre, pcResultat, routinesExecuter } from "../espace_serveur.js";
+import { espaceAction, espaceExecuter, agentCapture, commandeDirecte, intentionLocale, reponseLocale, poulsEspace, pcPrendre, pcResultat, routinesExecuter, relaisClaude, pcNoterVu } from "../espace_serveur.js";
 
 /* Petit D1 de bureau : SQLite en memoire, meme surface que Cloudflare D1. */
 class Stmt {
@@ -33,6 +33,7 @@ const TABLES = ["espace_taches", "espace_projets", "espace_dossiers", "espace_no
 async function propre() {
   await espaceAction(PARTAGE, { action: "etat" });
   for (const t of TABLES) PARTAGE.env.DB.db.exec("DELETE FROM " + t);
+  try { PARTAGE.env.DB.db.exec("DELETE FROM reglages WHERE cle = 'pc_vu'"); } catch (e) { /* table pas encore creee */ }
   await espaceAction(PARTAGE, { action: "etat" });
   return PARTAGE;
 }
@@ -585,4 +586,82 @@ test("v182 : lire_presse_papier attend le texte copie et le renvoie au modele", 
   const rep = await attente;
   assert.match(rep, /faite sur ton PC/);
   assert.match(rep, /Bonjour le monde/);
+});
+
+test("v183 : le relais Claude passe par l'agent PC et renvoie sa reponse", async () => {
+  const c = await propre();
+  // PC hors ligne : refus immediat, rien n'est mis en file.
+  const hors = await relaisClaude(c, "Explique la photosynthese", 1000);
+  assert.equal(hors.ok, false);
+  assert.equal(hors.raison, "pc_absent");
+  assert.equal((await pcPrendre(c)).vide, true);
+
+  // L'agent PC vient de parler a JARVIS : le relais accepte la question.
+  await pcNoterVu(c, true);
+  const attente = relaisClaude(c, "Explique la photosynthese\nen 3 phrases.", 4000);
+  await new Promise((r) => setTimeout(r, 150));
+  const prise = await pcPrendre(c);
+  assert.equal(prise.action, "claude_question");
+  assert.equal(prise.cible, "Explique la photosynthese\nen 3 phrases.");
+  await pcResultat(c, { id: prise.id, ok: true, resultat: "La photosynthese transforme la lumiere en sucre." });
+  const rel = await attente;
+  assert.equal(rel.ok, true);
+  assert.match(rel.texte, /transforme la lumiere/);
+
+  // Une erreur de l'agent remonte telle quelle.
+  const attente2 = relaisClaude(c, "Une autre question", 4000);
+  await new Promise((r) => setTimeout(r, 150));
+  const prise2 = await pcPrendre(c);
+  await pcResultat(c, { id: prise2.id, ok: false, resultat: "RuntimeError: Claude Code introuvable sur ce PC" });
+  const rel2 = await attente2;
+  assert.equal(rel2.ok, false);
+  assert.equal(rel2.raison, "erreur");
+  assert.match(rel2.texte, /introuvable/);
+
+  // Question vide refusee, question longue bornee a 12 000 caracteres.
+  await assert.rejects(() => relaisClaude(c, "   ", 500), /question/);
+  const attente3 = relaisClaude(c, "A".repeat(13000), 4000);
+  await new Promise((r) => setTimeout(r, 150));
+  const prise3 = await pcPrendre(c);
+  assert.equal(prise3.cible.length, 12000);
+  await pcResultat(c, { id: prise3.id, ok: true, resultat: "ok" });
+  assert.equal((await attente3).ok, true);
+
+  // Une nouvelle question annule celle qui attendait encore.
+  await pcNoterVu(c, true);
+  const q1 = relaisClaude(c, "Premiere question", 1500);
+  await new Promise((r) => setTimeout(r, 150));
+  const p1 = await pcPrendre(c);
+  assert.equal(p1.cible, "Premiere question");
+  const q2 = relaisClaude(c, "Deuxieme question", 4000);
+  const r1 = await q1;
+  assert.equal(r1.ok, false);
+  assert.equal(r1.raison, "annule");
+  await new Promise((r) => setTimeout(r, 150));
+  const p2 = await pcPrendre(c);
+  assert.equal(p2.cible, "Deuxieme question", "seule la nouvelle question reste a executer");
+  assert.equal((await pcPrendre(c)).vide, true);
+  await pcResultat(c, { id: p2.id, ok: true, resultat: "Deux" });
+  assert.equal((await q2).ok, true);
+
+  // Delai depasse : la question est retiree de la file.
+  await pcNoterVu(c, true);
+  const q3 = await relaisClaude(c, "Trop lente", 350);
+  assert.equal(q3.ok, false);
+  assert.equal(q3.raison, "delai");
+  assert.equal((await pcPrendre(c)).vide, true);
+  // Le POST tardif de l'agent ne doit pas transformer l'echec en reussite.
+  await pcResultat(c, { id: q3.id, ok: true, resultat: "Trop tard" });
+  const tard = await c.env.DB.prepare("SELECT statut, resultat FROM espace_actions_pc WHERE id = ?").bind(q3.id).first();
+  assert.equal(tard.statut, "annulee");
+  assert.equal(tard.resultat, "delai depasse");
+
+  // Outil du modele : la reponse de Claude revient formatee.
+  await pcNoterVu(c, true);
+  const outil = espaceExecuter(c, "action_pc", { action: "claude_question", cible: "Combien font 17 x 23 ?" });
+  await new Promise((r) => setTimeout(r, 150));
+  const p4 = await pcPrendre(c);
+  assert.equal(p4.action, "claude_question");
+  await pcResultat(c, { id: p4.id, ok: true, resultat: "391." });
+  assert.match(await outil, /Réponse de Claude :\n391\./);
 });

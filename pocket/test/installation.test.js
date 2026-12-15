@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -199,7 +201,7 @@ test("v180 : l'agent PC v2, la confirmation et les actions etendues sont branche
   const serveur = lire("../espace_serveur.js");
   const worker = lire("../worker.js");
   assert.equal(agent, racine, "le script servi est identique a la source");
-  assert.match(agent, /AGENT_PC_VERSION = "4"/);
+  assert.match(agent, /AGENT_PC_VERSION = "5"/);
   assert.match(agent, /def verifier_maj\(/);
   assert.match(agent, /PAUSE_REPOS = 2\.5/, "l'agent interroge JARVIS toutes les 2,5 s");
   for (const action of ["media_lecture", "media_suivant", "volume_plus", "taper_texte", "copier_texte", "raccourci", "fermer_app", "redemarrer"]) {
@@ -210,10 +212,10 @@ test("v180 : l'agent PC v2, la confirmation et les actions etendues sont branche
   assert.match(page, /data-pc="media_lecture"/);
   assert.match(page, /ok\.textContent = "Confirmer"/);
   assert.match(page, /piloteActionPc\("confirmer"/);
-  assert.match(page, /Télécharger agent_pc\.py \(v4\)/);
+  assert.match(page, /Télécharger agent_pc\.py \(v5\)/);
   assert.match(worker, /name: "gmail_ouvrir"/);
   assert.match(worker, /name: "gmail_brouillon"/);
-  assert.match(sw, /jarvis-coquille-v69/);
+  assert.match(sw, /jarvis-coquille-v70/);
   assert.doesNotMatch(page, /v=179/);
 });
 
@@ -244,7 +246,7 @@ test("v181 : JARVIS pilote le navigateur (agent PC v3, outils, interface)", () =
   assert.match(page, /data-pc="nav_onglet" data-cible="nouveau"/);
   assert.match(page, /id="pilote-nav-form"/);
   assert.match(page, /id="pilote-clique-form"/);
-  assert.match(sw, /jarvis-coquille-v69/);
+  assert.match(sw, /jarvis-coquille-v70/);
 });
 
 test("v182 : routines automatiques, rappels au cron et lecture du presse-papiers", () => {
@@ -257,7 +259,7 @@ test("v182 : routines automatiques, rappels au cron et lecture du presse-papiers
   const agent = lire("../public/agent-pc.py");
   const racine = lire("../../agent_pc.py");
   assert.equal(agent, racine, "le script servi est identique a la source");
-  assert.match(agent, /AGENT_PC_VERSION = "4"/);
+  assert.match(agent, /AGENT_PC_VERSION = "5"/);
   assert.match(agent, /if action == "lire_presse_papier":/);
   assert.match(serveur, /name: "espace_routine"/);
   assert.match(serveur, /export async function routinesExecuter\(/);
@@ -265,16 +267,90 @@ test("v182 : routines automatiques, rappels au cron et lecture du presse-papiers
   assert.match(serveur, /"lire_presse_papier"/);
   assert.match(worker, /routinesExecuter\(\{ env \}\)/);
   assert.match(worker, /action: "rappels"/);
-  assert.match(worker, /const VERSION = "v182"/);
+  assert.match(worker, /const VERSION = "v183"/);
   assert.match(espace, /function vueRoutines\(/);
   assert.match(espace, /data-vue="routines"/);
   assert.match(espace, /data-action="routine-preset"/);
   assert.match(espace, /data-action="routine-nouvelle"/);
   assert.match(espace, /PRESETS_ROUTINES/);
   assert.match(css, /\.esp-routine /);
-  assert.match(page, /Télécharger agent_pc\.py \(v4\)/);
-  assert.match(sw, /jarvis-coquille-v69/);
+  assert.match(page, /Télécharger agent_pc\.py \(v5\)/);
+  assert.match(sw, /jarvis-coquille-v70/);
   assert.doesNotMatch(page, /v=181/);
+});
+
+test("v183 : relais Claude Code local (agent PC v5, worker, outils, interface)", () => {
+  const page = lire("../public/index.html");
+  const sw = lire("../public/sw.js");
+  const serveur = lire("../espace_serveur.js");
+  const worker = lire("../worker.js");
+  const agent = lire("../public/agent-pc.py");
+  const racine = lire("../../agent_pc.py");
+  assert.equal(agent, racine, "le script servi est identique a la source");
+  assert.match(agent, /AGENT_PC_VERSION = "5"/);
+  assert.match(agent, /def trouver_claude\(\):/);
+  assert.match(agent, /def claude_question\(question\):/);
+  assert.match(agent, /if action == "claude_question":/);
+  assert.match(agent, /--permission-mode/, "Claude est lance sans demande de permission");
+  assert.match(serveur, /claude_question: \{ danger: false \}/);
+  assert.match(serveur, /"lire_presse_papier", "claude_question"/, "l'action est proposee au modele");
+  assert.match(serveur, /export async function relaisClaude\(/);
+  assert.match(serveur, /export const ATTENTE_CLAUDE_MS = 75000/);
+  assert.match(serveur, /statut NOT IN \('annulee', 'faite', 'erreur'\)/, "un resultat tardif n'ecrase pas un echec");
+  assert.match(serveur, /export async function pcNoterVu\(/);
+  assert.match(serveur, /export async function pcEnLigne\(/);
+  assert.match(worker, /const VERSION = "v183"/);
+  assert.match(worker, /export function demandeClaude\(/);
+  assert.match(worker, /export function promptRelaisClaude\(/);
+  assert.match(worker, /async function demanderClaude\(/);
+  assert.match(worker, /pcNoterVu\(\{ env \}\)/, "le passage de l'agent PC note sa presence");
+  assert.match(worker, /etatChat\.etape = "claude"/);
+  assert.match(worker, /dernierModeleUtilise = "claude-code:pc"/);
+  assert.match(page, /Nouvelle version 5 :/);
+  assert.match(page, /demande à Claude/);
+  assert.match(page, /claude_question: "Question à Claude/);
+  assert.match(page, /Télécharger agent_pc\.py \(v5\)/);
+  assert.match(sw, /jarvis-coquille-v70/);
+  assert.doesNotMatch(page, /v=182/);
+});
+
+test("v183 : l'agent PC interroge Claude Code par stdin et retente sans --permission-mode", (t) => {
+  if (process.platform === "win32") { t.skip("script shell de test"); return; }
+  const dossier = fs.mkdtempSync(path.join(os.tmpdir(), "jarvis-claude-"));
+  const faux = path.join(dossier, "claude");
+  fs.writeFileSync(faux, "#!/bin/sh\n"
+    + "for a in \"$@\"; do\n"
+    + "  if [ \"$a\" = \"--permission-mode\" ]; then echo \"error: unknown option --permission-mode\" >&2; exit 2; fi\n"
+    + "done\n"
+    + "data=$(cat)\n"
+    + "printf 'REPONSE:%s' \"$data\"\n");
+  fs.chmodSync(faux, 0o755);
+  const script = [
+    "import importlib.util, os, sys",
+    "spec = importlib.util.spec_from_file_location('agent_pc', sys.argv[1])",
+    "agent = importlib.util.module_from_spec(spec)",
+    "spec.loader.exec_module(agent)",
+    "dossier = sys.argv[2]",
+    "os.environ['PATH'] = dossier + os.pathsep + os.environ.get('PATH', '')",
+    "rep = agent.claude_question('Bonjour\\nMonde')",
+    "print('REP=' + rep)",
+    "os.environ['PATH'] = ''",
+    "os.environ['USERPROFILE'] = dossier",
+    "os.environ['APPDATA'] = dossier",
+    "os.environ['TEMP'] = dossier",
+    "try:",
+    "    agent.claude_question('x')",
+    "    print('SANS_ERREUR')",
+    "except RuntimeError as e:",
+    "    print('ERR=' + str(e))",
+  ].join("\n");
+  const r = spawnSync("python3", ["-I", "-c", script, fileURLToPath(new URL("../../agent_pc.py", import.meta.url)), dossier], { encoding: "utf8", timeout: 60000 });
+  fs.rmSync(dossier, { recursive: true, force: true });
+  if (r.error && r.error.code === "ENOENT") { t.skip("python3 absent"); return; }
+  assert.equal(r.status, 0, String(r.stderr || "") + String(r.stdout || ""));
+  assert.match(r.stdout, /REP=REPONSE:Bonjour\nMonde/);
+  assert.match(r.stdout, /ERR=.*introuvable/);
+  assert.doesNotMatch(r.stdout, /SANS_ERREUR/);
 });
 
 test("v181 : le pilote navigateur de l'agent PC fonctionne avec un Chrome simule", (t) => {

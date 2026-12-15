@@ -545,9 +545,9 @@
     .md { font-size: 14.5px; }
   }
 </style>
-<link rel="stylesheet" href="espace.css?v=182" />
-<link rel="stylesheet" href="coquille.css?v=182" />
-<link rel="stylesheet" href="bureau.css?v=182" />
+<link rel="stylesheet" href="espace.css?v=183" />
+<link rel="stylesheet" href="coquille.css?v=183" />
+<link rel="stylesheet" href="bureau.css?v=183" />
 </head>
 <body>
 <button id="disposition-flottant" type="button" title="mise en page de l'accueil">☷</button>
@@ -564,13 +564,13 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v182 &middot; automatique</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v183 &middot; automatique</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="matiere-bouton" type="button" title="dossiers et mes chats Gemini">Dossiers</button>
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
     <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="demander une modification de JARVIS" style="display:none">✎<i id="nb-props" hidden></i></button>
-    <a class="hud-bouton" href="/atelier_page?v=182" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
+    <a class="hud-bouton" href="/atelier_page?v=183" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
     <button class="hud-bouton" id="questionnaire-bouton" type="button" title="questionnaire de configuration">📋</button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <a class="hud-bouton" href="/agents_page" title="agents IA" style="text-decoration:none">🤖</a>
@@ -853,7 +853,7 @@
   <div class="panneau">
     <div class="panneau-tete">
       <b>Modifications du code</b>
-      <a href="/atelier_page?v=182" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
+      <a href="/atelier_page?v=183" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
       <button id="fermer-propositions" type="button" title="fermer">✕</button>
     </div>
     <form class="demande-agent" id="demande-agent">
@@ -974,8 +974,8 @@
         <summary style="cursor:pointer; color:var(--gold); font-size:12.5px;">💻 Agent PC en veille</summary>
         <div style="display:flex; flex-direction:column; gap:7px; margin-top:9px;">
           <p class="etat" style="margin:0; line-height:1.5;">Télécharge le fichier, place-le dans <code>C:\Users\Antoine\jarvis</code>, puis lance l'installation. L'agent démarre avec Windows, exécute les actions autorisées et surveille <code>JARVIS\Inbox</code>.</p>
-          <p class="etat" style="margin:0; line-height:1.5;"><b>Nouvelle version 4 :</b> JARVIS lit le presse-papiers (pour résumer ou réutiliser ce que tu viens de copier), en plus du pilotage du navigateur (ouvrir une page, cliquer, taper, lire la page, onglets, capture), de la musique, du son, du texte, des raccourcis et des applications. Remplace <code>agent_pc.py</code> par ce fichier puis relance <code>python agent_pc.py --boucle</code> (ou reconnecte-toi à Windows).</p>
-          <a href="/agent-pc.py" download class="esp-bouton principal" style="align-self:flex-start; text-decoration:none;">Télécharger agent_pc.py (v4)</a>
+          <p class="etat" style="margin:0; line-height:1.5;"><b>Nouvelle version 5 :</b> JARVIS peut confier une question difficile à Claude Code installé sur ton PC (abonnement Claude Code, sans clé API) : dis « demande à Claude de m'expliquer… », ou pose une question difficile quand Gemini n'a plus de quota. Ton PC doit être allumé et Claude Code installé et connecté (lance <code>claude</code> une fois pour te connecter) ; la réponse prend 10 à 50 secondes. En plus : lecture du presse-papiers, pilotage du navigateur (ouvrir une page, cliquer, taper, lire la page, onglets, capture), musique, son, texte, raccourcis et applications. Remplace <code>agent_pc.py</code> par ce fichier puis relance <code>python agent_pc.py --boucle</code> (ou reconnecte-toi à Windows).</p>
+          <a href="/agent-pc.py" download class="esp-bouton principal" style="align-self:flex-start; text-decoration:none;">Télécharger agent_pc.py (v5)</a>
           <pre id="agent-commande-pc" style="white-space:pre-wrap; font-size:10px; line-height:1.5; color:var(--txt); background:rgba(255,179,71,.05); border:1px solid rgba(255,179,71,.18); border-radius:6px; padding:8px; margin:0;"></pre>
           <button type="button" class="esp-bouton" data-copie="agent-commande-pc">Copier les commandes</button>
         </div>
@@ -2776,7 +2776,7 @@ async function pilotePc(silencieux) {
       media_lecture: "Musique lecture / pause", media_suivant: "Musique suivante", media_precedent: "Musique précédente",
       media_stop: "Stop musique", media_muet: "Couper le son", volume_plus: "Monter le son", volume_moins: "Baisser le son",
       taper_texte: "Taper du texte", copier_texte: "Copier dans le presse-papiers", raccourci: "Raccourci clavier",
-      capture_ecran: "Capture d'écran", verrouiller: "Verrouiller", eteindre: "Éteindre", redemarrer: "Redémarrer",
+      capture_ecran: "Capture d'écran", claude_question: "Question à Claude (relais PC)", verrouiller: "Verrouiller", eteindre: "Éteindre", redemarrer: "Redémarrer",
       annuler_extinction: "Annuler l'extinction", fermer_app: "Fermer une application",
       nav_ouvrir: "Navigateur : ouvrir", nav_lire: "Navigateur : lire la page", nav_cliquer: "Navigateur : cliquer",
       nav_taper: "Navigateur : taper", nav_touche: "Navigateur : touche", nav_defiler: "Navigateur : défiler",
@@ -6001,9 +6001,9 @@ else verifierAcces();
   } catch (e) { /* navigation privee */ }
 })();
 </script>
-<script src="espace.js?v=182"></script>
-<script src="coquille.js?v=182"></script>
-<script src="bureau.js?v=182"></script>
+<script src="espace.js?v=183"></script>
+<script src="coquille.js?v=183"></script>
+<script src="bureau.js?v=183"></script>
 <script>
 async function viderHistorique() {
   if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;

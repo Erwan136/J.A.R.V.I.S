@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
 
 import { ressemblance, mecontentement, modelePrincipal, clesGemini, detailsQuota, finJourParis, consigneMode, cleMemoire, categorieMemoire, doitMemoriserAuto, extraitMemoireLocale, memoireDirecte, correspondMemoire, memoireTroisieme, memoireSansConflit, relationMemoire, relationQuestionMemoire, estDouteTache, secoursGratuit, messagesSecours, secoursPossible, lireFluxSecours, appelGemini, envoyerAuSecours, discuterFlux, modeExpert, consigneExpert, besoinRechercheWeb, veutRechercheWeb, statutDemandeWeb, etatAgentCode, fusionEstPubliee, extraireIdentifiantsGoogle, gmailOuvrir, gmailBrouillon } from "../worker.js";
 import worker from "../worker.js";
 import { CATALOGUE as catalogue } from "../catalogue.js";
+import { demandeClaude, promptRelaisClaude, messageClaudeIndisponible } from "../worker.js";
 import { normaliserHeure } from "../espace_serveur.js";
 
 const ICI = import.meta.dirname;
@@ -1350,6 +1352,140 @@ test("v180 : gmail_brouillon cree un brouillon sans envoyer, en MIME propre", as
     const brut2 = Buffer.from(corps.message.raw, "base64url").toString("utf8");
     assert.doesNotMatch(brut2, /^Bcc:/m);
     assert.doesNotMatch(brut2, /^X-Injecte:/m);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("v183 : Claude est appele sur demande explicite, pas sur une mention ordinaire", () => {
+  assert.equal(demandeClaude("demande à Claude de m'expliquer la photosynthèse"), "m'expliquer la photosynthèse");
+  assert.equal(demandeClaude("Demande a claude : corrige mon raisonnement"), "corrige mon raisonnement");
+  assert.equal(demandeClaude("utilise Claude pour comparer ces deux options"), "comparer ces deux options");
+  assert.equal(demandeClaude("Claude, résume-moi ce texte"), "résume-moi ce texte");
+  assert.equal(demandeClaude("qu'est-ce que Claude pense de ce choix ?"), "Que penses-tu de ce choix ?");
+  assert.equal(demandeClaude("demande à Claude Code de corriger mon script"), "corriger mon script");
+  assert.equal(demandeClaude("Claude Code ne donne pas de clé API"), "");
+  assert.equal(demandeClaude("explique-moi la photosynthèse"), "");
+  assert.equal(demandeClaude("demande à Claude"), "");
+});
+
+test("v183 : le prompt du relais Claude contient le contexte, la consigne et la question, borne", () => {
+  const p = promptRelaisClaude("Explique les dérivées", "Monsieur est en terminale.", "MODE SANTÉ : urgence 15 ou 112.");
+  assert.match(p, /Tu es Claude/);
+  assert.match(p, /Monsieur est en terminale/);
+  assert.match(p, /MODE SANTÉ/);
+  assert.match(p, /Explique les dérivées/);
+  assert.ok(p.length <= 12000);
+  assert.ok(promptRelaisClaude("A".repeat(9000), "B".repeat(9000), "C".repeat(9000)).length <= 12000);
+  assert.match(promptRelaisClaude("A".repeat(9000), "B".repeat(9000), "C".repeat(9000)), /Question de Monsieur/);
+});
+
+test("v183 : les messages d'indisponibilité du relais Claude sont clairs et vouvoient", () => {
+  assert.match(messageClaudeIndisponible({ raison: "pc_absent" }), /votre PC doit être allumé/);
+  assert.match(messageClaudeIndisponible({ raison: "delai" }), /trop de temps/);
+  assert.match(messageClaudeIndisponible({ raison: "erreur", texte: "RuntimeError: Claude a mis trop de temps (70 s)" }), /trop de temps/);
+  assert.match(messageClaudeIndisponible({ raison: "annule" }), /remplacée/);
+  assert.match(messageClaudeIndisponible({ raison: "erreur", texte: "RuntimeError: action inconnue : claude_question" }), /agent PC est trop ancien/);
+  assert.match(messageClaudeIndisponible({ raison: "erreur", texte: "RuntimeError: Claude Code introuvable sur ce PC" }), /pas installé ou pas connecté/);
+  assert.match(messageClaudeIndisponible({ raison: "erreur", texte: "boum" }), /échoué.*boum/);
+  assert.doesNotMatch(messageClaudeIndisponible({ raison: "pc_absent" }), /\bton\b|Réessaie|demande-moi/);
+});
+
+/* Petit D1 SQLite en memoire pour tester la route /ask de bout en bout. */
+class D1Relais {
+  constructor() {
+    this.db = new DatabaseSync(":memory:");
+    // espacePreparer ne cree les tables qu'une fois par processus : les autres
+    // tests /ask ont deja pose le drapeau avec une fausse base, on cree ici la
+    // seule table dont le relais a besoin.
+    this.db.exec("CREATE TABLE IF NOT EXISTS espace_actions_pc (id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT, args TEXT DEFAULT '', statut TEXT DEFAULT 'attente', resultat TEXT DEFAULT '', cree TEXT, maj TEXT)");
+  }
+  prepare(sql) {
+    const db = this.db;
+    return {
+      args: [],
+      bind(...a) { this.args = a; return this; },
+      async all() { return { results: db.prepare(sql).all(...this.args) }; },
+      async first() { return db.prepare(sql).get(...this.args); },
+      async run() {
+        const r = db.prepare(sql).run(...this.args);
+        return { success: true, meta: { last_row_id: Number(r.lastInsertRowid), changes: Number(r.changes) } };
+      },
+    };
+  }
+  async batch(liste) {
+    const out = [];
+    for (const s of liste) out.push(await s.run());
+    return out;
+  }
+}
+
+test("v183 : « demande à Claude » passe par l'agent PC et revient sans Gemini", async () => {
+  const original = globalThis.fetch;
+  const appels = [];
+  globalThis.fetch = async (url) => {
+    appels.push(String(url));
+    return new Response("{}", { status: 500 });
+  };
+  const env = { DB: new D1Relais(), GEMINI_API_KEY: "gem", APP_TOKEN: "jeton-test" };
+  const ctx = { waitUntil: () => {} };
+  try {
+    // Premier passage de l'agent PC : battement de coeur (PC allume).
+    const premier = await worker.fetch(new Request("https://jarvis.test/actions-pc", { headers: { "X-Token": "jeton-test" } }), env, ctx);
+    assert.equal(premier.status, 200);
+    const agent = (async () => {
+      for (let i = 0; i < 80; i++) {
+        const r = await worker.fetch(new Request("https://jarvis.test/actions-pc", { headers: { "X-Token": "jeton-test" } }), env, ctx);
+        const d = await r.json();
+        if (!d.vide) {
+          assert.equal(d.action, "claude_question");
+          assert.match(String(d.cible || ""), /Question de Monsieur/);
+          assert.match(String(d.cible || ""), /pourquoi le ciel est bleu/i);
+          await worker.fetch(new Request("https://jarvis.test/actions-pc", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Token": "jeton-test" },
+            body: JSON.stringify({ id: d.id, ok: true, resultat: "À cause de la diffusion de Rayleigh." }),
+          }), env, ctx);
+          return;
+        }
+        await new Promise((res) => setTimeout(res, 80));
+      }
+    })();
+    const r = await worker.fetch(new Request("https://jarvis.test/ask?fmt=text", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Token": "jeton-test" },
+      body: JSON.stringify({ text: "demande à Claude pourquoi le ciel est bleu" }),
+    }), env, ctx);
+    await agent;
+    assert.equal(r.status, 200);
+    const d = await r.json();
+    assert.match(String(d.reponse || ""), /diffusion de Rayleigh/);
+    assert.match(String(d.reponse || ""), /À cause de la diffusion de Rayleigh/);
+    assert.equal(appels.length, 0, "ni Gemini ni Internet ne doivent etre appeles");
+    assert.equal(d.outils && d.outils[0] && d.outils[0].outil, "claude");
+    assert.equal(d.outils[0].args.ok, true);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("v183 : demande à Claude sans PC joignable répond clairement et vite", async () => {
+  const original = globalThis.fetch;
+  const appels = [];
+  globalThis.fetch = async (url) => { appels.push(String(url)); return new Response("{}", { status: 500 }); };
+  try {
+    const env = { DB: new D1Relais(), GEMINI_API_KEY: "gem", APP_TOKEN: "jeton-test" };
+    const debut = Date.now();
+    const r = await worker.fetch(new Request("https://jarvis.test/ask?fmt=text", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Token": "jeton-test" },
+      body: JSON.stringify({ text: "demande à Claude de résumer la relativité" }),
+    }), env, { waitUntil: () => {} });
+    assert.equal(r.status, 200);
+    const d = await r.json();
+    assert.match(String(d.reponse || ""), /PC doit être allumé/);
+    assert.ok(Date.now() - debut < 5000, "pas d'attente de 50 s quand le PC est hors ligne");
+    assert.equal(appels.length, 0);
   } finally {
     globalThis.fetch = original;
   }
