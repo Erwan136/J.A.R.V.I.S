@@ -629,6 +629,7 @@
     else missions.unshift(resume);
     rendreMissions();
   };
+  window.coquilleOuvrirChat = (id) => ouvrirChat(id || "principal");
   window.coquilleRafraichir = async () => {
     await chargerChats();
     await chargerMissions();

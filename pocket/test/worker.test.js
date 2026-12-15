@@ -1430,6 +1430,41 @@ test("v184 : en mode Questions, « tu m'entends ? » part en réponse courte, sa
   }
 });
 
+test("v185 : la route /veille/gmail est protegee et branchee sur Gmail", async () => {
+  const original = globalThis.fetch;
+  const vus = [];
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    vus.push(u);
+    if (u.includes("oauth2.googleapis.com/token")) {
+      return new Response(JSON.stringify({ access_token: "tok" }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (u.includes("gmail.googleapis.com/gmail/v1/users/me/messages?")) {
+      return new Response(JSON.stringify({ messages: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response("{}", { status: 404 });
+  };
+  try {
+    const env = {
+      DB: fauxDbComplet(), APP_TOKEN: "jeton-test",
+      GOOGLE_CLIENT_ID: "id", GOOGLE_CLIENT_SECRET: "secret", GOOGLE_REFRESH_TOKEN: "refresh",
+    };
+    const ctx = { waitUntil: () => {} };
+    const sans = await worker.fetch(new Request("https://jarvis.test/veille/gmail"), env, ctx);
+    assert.equal(sans.status, 401, "sans jeton, la veille reste fermee");
+    const avec = await worker.fetch(new Request("https://jarvis.test/veille/gmail?forcer=1", {
+      headers: { "X-Token": "jeton-test" },
+    }), env, ctx);
+    assert.equal(avec.status, 200);
+    const d = await avec.json();
+    assert.equal(d.ok, true);
+    assert.equal(d.nouveaux, 0);
+    assert.ok(vus.some((u) => u.includes("gmail.googleapis.com")), "Gmail est interroge");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test("v183 : Claude est appele sur demande explicite, pas sur une mention ordinaire", () => {
   assert.equal(demandeClaude("demande à Claude de m'expliquer la photosynthèse"), "m'expliquer la photosynthèse");
   assert.equal(demandeClaude("Demande a claude : corrige mon raisonnement"), "corrige mon raisonnement");

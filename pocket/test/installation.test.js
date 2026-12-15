@@ -215,7 +215,7 @@ test("v180 : l'agent PC v2, la confirmation et les actions etendues sont branche
   assert.match(page, /Télécharger agent_pc\.py \(v5\)/);
   assert.match(worker, /name: "gmail_ouvrir"/);
   assert.match(worker, /name: "gmail_brouillon"/);
-  assert.match(sw, /jarvis-coquille-v71/);
+  assert.match(sw, /jarvis-coquille-v72/);
   assert.doesNotMatch(page, /v=179/);
 });
 
@@ -246,7 +246,7 @@ test("v181 : JARVIS pilote le navigateur (agent PC v3, outils, interface)", () =
   assert.match(page, /data-pc="nav_onglet" data-cible="nouveau"/);
   assert.match(page, /id="pilote-nav-form"/);
   assert.match(page, /id="pilote-clique-form"/);
-  assert.match(sw, /jarvis-coquille-v71/);
+  assert.match(sw, /jarvis-coquille-v72/);
 });
 
 test("v182 : routines automatiques, rappels au cron et lecture du presse-papiers", () => {
@@ -267,7 +267,7 @@ test("v182 : routines automatiques, rappels au cron et lecture du presse-papiers
   assert.match(serveur, /"lire_presse_papier"/);
   assert.match(worker, /routinesExecuter\(\{ env \}\)/);
   assert.match(worker, /action: "rappels"/);
-  assert.match(worker, /const VERSION = "v184"/);
+  assert.match(worker, /const VERSION = "v185"/);
   assert.match(espace, /function vueRoutines\(/);
   assert.match(espace, /data-vue="routines"/);
   assert.match(espace, /data-action="routine-preset"/);
@@ -275,7 +275,7 @@ test("v182 : routines automatiques, rappels au cron et lecture du presse-papiers
   assert.match(espace, /PRESETS_ROUTINES/);
   assert.match(css, /\.esp-routine /);
   assert.match(page, /Télécharger agent_pc\.py \(v5\)/);
-  assert.match(sw, /jarvis-coquille-v71/);
+  assert.match(sw, /jarvis-coquille-v72/);
   assert.doesNotMatch(page, /v=181/);
 });
 
@@ -299,7 +299,7 @@ test("v183 : relais Claude Code local (agent PC v5, worker, outils, interface)",
   assert.match(serveur, /statut NOT IN \('annulee', 'faite', 'erreur'\)/, "un resultat tardif n'ecrase pas un echec");
   assert.match(serveur, /export async function pcNoterVu\(/);
   assert.match(serveur, /export async function pcEnLigne\(/);
-  assert.match(worker, /const VERSION = "v184"/);
+  assert.match(worker, /const VERSION = "v185"/);
   assert.match(worker, /export function demandeClaude\(/);
   assert.match(worker, /export function promptRelaisClaude\(/);
   assert.match(worker, /async function demanderClaude\(/);
@@ -310,7 +310,7 @@ test("v183 : relais Claude Code local (agent PC v5, worker, outils, interface)",
   assert.match(page, /demande à Claude/);
   assert.match(page, /claude_question: "Question à Claude/);
   assert.match(page, /Télécharger agent_pc\.py \(v5\)/);
-  assert.match(sw, /jarvis-coquille-v71/);
+  assert.match(sw, /jarvis-coquille-v72/);
   assert.doesNotMatch(page, /v=182/);
 });
 
@@ -318,7 +318,7 @@ test("v184 : voix rétablie (Fish s3-pro-free + secours navigateur) et messages 
   const page = lire("../public/index.html");
   const sw = lire("../public/sw.js");
   const worker = lire("../worker.js");
-  assert.match(worker, /const VERSION = "v184"/);
+  assert.match(worker, /const VERSION = "v185"/);
   assert.match(worker, /export function modeleFish\(env\)/);
   assert.match(worker, /return "s3-pro-free"/);
   assert.match(worker, /const modele = modeleFish\(env\);/, "le modele gratuit actuel part dans l'en-tete Fish");
@@ -336,8 +336,41 @@ test("v184 : voix rétablie (Fish s3-pro-free + secours navigateur) et messages 
   assert.match(page, /const t = brut\.replace\(\/\^\(\?:\(\?:eh\|he\|dis\)/, "memes motifs cote page que questionSimple") ;
   assert.match(page, /messageSansArchive\(texte\) \? "" : await archiveBridee/, "les messages simples n'attendent pas l'archive Gemini");
   assert.match(page, /new Promise\(\(res\) => setTimeout\(\(\) => res\(""\), 1200\)\)/, "l'archive ne bloque plus 3 s");
-  assert.match(sw, /jarvis-coquille-v71/);
+  assert.match(sw, /jarvis-coquille-v72/);
   assert.doesNotMatch(page, /v=183/);
+});
+
+test("v185 : veille proactive des mails, alertes dans la conversation et notifications", () => {
+  const page = lire("../public/index.html");
+  const sw = lire("../public/sw.js");
+  const worker = lire("../worker.js");
+  const espace = lire("../public/espace.js");
+  const coquille = lire("../public/coquille.js");
+  const veille = lire("../veille.js");
+  assert.match(worker, /const VERSION = "v185"/);
+  assert.match(worker, /import \{ veilleGmail \} from "\.\/veille\.js"/);
+  assert.match(worker, /url\.pathname === "\/veille\/gmail"/);
+  assert.match(worker, /veilleGmail\(env, \{ jetonGoogle, gmailLire, filEcrire, envoyerTelegram, rediger: redigerAlertesVeille \}\)/, "le cron surveille les mails");
+  assert.match(worker, /async function redigerAlertesVeille\(/);
+  assert.match(worker, /messages de veille arrivent dans la conversation/);
+  assert.match(veille, /export async function veilleGmail\(/);
+  assert.match(veille, /export function classerMail\(/);
+  assert.match(veille, /export function regrouperAlertes\(/);
+  assert.match(veille, /C'était vous \?/);
+  assert.match(veille, /ajoute à votre agenda/);
+  assert.match(veille, /rédige une réponse/);
+  assert.match(veille, /vérifie le lien/);
+  assert.match(worker, /verification : le compte est suspendu/);
+  assert.match(espace, /async function verifierAlertes\(/);
+  assert.match(espace, /jarvis_alertes_vues/);
+  assert.match(espace, /afficherNotification\("JARVIS"/);
+  assert.match(espace, /banniereAlerte\(/);
+  assert.match(espace, /window\.coquilleOuvrirChat/);
+  assert.match(coquille, /window\.coquilleOuvrirChat =/);
+  assert.match(sw, /notificationclick/);
+  assert.match(sw, /jarvis-coquille-v72/);
+  assert.match(page, /v185/);
+  assert.doesNotMatch(page, /v=184/);
 });
 
 test("v183 : l'agent PC interroge Claude Code par stdin et retente sans --permission-mode", (t) => {

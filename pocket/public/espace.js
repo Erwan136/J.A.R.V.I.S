@@ -1776,7 +1776,42 @@
     } catch (err) { dire("Import impossible : " + err.message); }
   }
 
-  /* ---------- rappels ---------- */
+  /* ---------- rappels et alertes ---------- */
+  function afficherNotification(titre, options) {
+    try {
+      return new Notification(titre, options);
+    } catch (err) {
+      try {
+        if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+          navigator.serviceWorker.ready.then((r) => r.showNotification(titre, options)).catch(() => {});
+        }
+      } catch (e2) { /* notifications indisponibles */ }
+      return null;
+    }
+  }
+
+  function banniereAlerte(texte) {
+    try {
+      let b = document.getElementById("jarvis-alerte-banniere");
+      if (!b) {
+        b = document.createElement("button");
+        b.id = "jarvis-alerte-banniere";
+        b.type = "button";
+        b.style.cssText = "position:fixed;right:18px;bottom:18px;z-index:99999;max-width:min(380px,calc(100vw - 36px));padding:12px 14px;border-radius:12px;background:#1c1a17;color:#f6f1e7;border:1px solid rgba(245,196,111,.45);box-shadow:0 10px 30px rgba(0,0,0,.28);font:14px/1.45 system-ui,sans-serif;text-align:left;cursor:pointer;";
+        document.body.appendChild(b);
+      }
+      b.onclick = () => {
+        try { b.remove(); } catch (e) { /* deja retiree */ }
+        try { window.focus(); } catch (e) { /* fenetre indisponible */ }
+        if (typeof window.coquilleOuvrirChat === "function") window.coquilleOuvrirChat("principal");
+      };
+      b.textContent = "JARVIS — " + texte;
+      b.hidden = false;
+      clearTimeout(banniereAlerte.minuteur);
+      banniereAlerte.minuteur = setTimeout(() => { try { b.remove(); } catch (e) { /* deja retiree */ } }, 15000);
+    } catch (e) { /* page sans DOM modifiable */ }
+  }
+
   async function verifierRappels() {
     const acces = document.getElementById("acces");
     if (acces && !acces.hidden) return;
@@ -1793,11 +1828,69 @@
       }
     } catch (err) { /* silencieux */ }
   }
+
+  // Les alertes de JARVIS (veille des mails, pouls, routines) sont poussees
+  // dans la page : notification systeme si elle est autorisee, sinon banniere
+  // cliquable qui ouvre la conversation. Le premier passage note les alertes
+  // deja presentes pour ne pas renotifier l'ancien.
+  async function verifierAlertes() {
+    const acces = document.getElementById("acces");
+    if (acces && !acces.hidden) return;
+    try {
+      const d = await api("alertes");
+      const alertes = Array.isArray(d.alertes) ? d.alertes : [];
+      const cle = "jarvis_alertes_vues";
+      let vus = [];
+      try { vus = JSON.parse(localStorage.getItem(cle) || "[]"); } catch (err) { vus = []; }
+      if (!Array.isArray(vus)) vus = [];
+      const connus = new Set(vus.map(String));
+      let initialise = false;
+      try { initialise = localStorage.getItem("jarvis_alertes_init") === "1"; } catch (err) { initialise = false; }
+      const nouveaux = [];
+      for (const a of alertes) {
+        if (!a || a.id == null) continue;
+        const id = String(a.id);
+        if (connus.has(id)) continue;
+        if (initialise) nouveaux.push(a);
+        else connus.add(id);
+      }
+      if (!initialise) {
+        try { localStorage.setItem(cle, JSON.stringify(Array.from(connus).slice(-200))); } catch (err) { /* stockage indisponible */ }
+        try { localStorage.setItem("jarvis_alertes_init", "1"); } catch (err) { /* stockage indisponible */ }
+        return;
+      }
+      if (!nouveaux.length) return;
+      const peutNotifier = typeof Notification !== "undefined" && Notification.permission === "granted";
+      const visible = typeof document !== "undefined" && document.visibilityState === "visible";
+      // Page cachee sans permission : on ne marque pas vu, sinon l'alerte
+      // disparaitrait sans jamais avoir ete montree. On reessaiera au retour.
+      if (!peutNotifier && !visible) return;
+      for (const a of nouveaux) {
+        const texte = String(a.texte || "").trim();
+        if (!texte) continue;
+        connus.add(String(a.id));
+        if (peutNotifier) {
+          const n = afficherNotification("JARVIS", { body: texte, tag: "jarvis-alerte-" + a.id });
+          if (n) n.onclick = () => {
+            try { window.focus(); } catch (err) { /* fenetre indisponible */ }
+            if (typeof window.coquilleOuvrirChat === "function") window.coquilleOuvrirChat("principal");
+          };
+          else if (visible) banniereAlerte(texte);
+        } else if (visible) {
+          banniereAlerte(texte);
+        }
+      }
+      try { localStorage.setItem(cle, JSON.stringify(Array.from(connus).slice(-200))); } catch (err) { /* stockage indisponible */ }
+      try { if (typeof window.coquilleRafraichir === "function") window.coquilleRafraichir(); } catch (err) { /* silencieux */ }
+    } catch (err) { /* silencieux */ }
+  }
+
   let minuteurRappels = null;
   function demarrerRappels() {
     if (minuteurRappels) return;
-    minuteurRappels = setInterval(verifierRappels, 60000);
+    minuteurRappels = setInterval(() => { verifierRappels(); verifierAlertes(); }, 60000);
     setTimeout(verifierRappels, 1500);
+    setTimeout(verifierAlertes, 2500);
   }
 
   /* ---------- écouteurs ---------- */
