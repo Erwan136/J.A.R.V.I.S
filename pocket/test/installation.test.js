@@ -199,7 +199,7 @@ test("v180 : l'agent PC v2, la confirmation et les actions etendues sont branche
   const serveur = lire("../espace_serveur.js");
   const worker = lire("../worker.js");
   assert.equal(agent, racine, "le script servi est identique a la source");
-  assert.match(agent, /AGENT_PC_VERSION = "2"/);
+  assert.match(agent, /AGENT_PC_VERSION = "3"/);
   assert.match(agent, /def verifier_maj\(/);
   assert.match(agent, /PAUSE_REPOS = 2\.5/, "l'agent interroge JARVIS toutes les 2,5 s");
   for (const action of ["media_lecture", "media_suivant", "volume_plus", "taper_texte", "copier_texte", "raccourci", "fermer_app", "redemarrer"]) {
@@ -210,11 +210,48 @@ test("v180 : l'agent PC v2, la confirmation et les actions etendues sont branche
   assert.match(page, /data-pc="media_lecture"/);
   assert.match(page, /ok\.textContent = "Confirmer"/);
   assert.match(page, /piloteActionPc\("confirmer"/);
-  assert.match(page, /Télécharger agent_pc\.py \(v2\)/);
+  assert.match(page, /Télécharger agent_pc\.py \(v3\)/);
   assert.match(worker, /name: "gmail_ouvrir"/);
   assert.match(worker, /name: "gmail_brouillon"/);
-  assert.match(sw, /jarvis-coquille-v67/);
+  assert.match(sw, /jarvis-coquille-v68/);
   assert.doesNotMatch(page, /v=179/);
+});
+
+test("v181 : JARVIS pilote le navigateur (agent PC v3, outils, interface)", () => {
+  const page = lire("../public/index.html");
+  const sw = lire("../public/sw.js");
+  const serveur = lire("../espace_serveur.js");
+  const worker = lire("../worker.js");
+  const agent = lire("../../agent_pc.py");
+  for (const action of ["nav_ouvrir", "nav_lire", "nav_cliquer", "nav_taper", "nav_touche", "nav_defiler", "nav_onglet", "nav_retour", "nav_rafraichir", "nav_capture"]) {
+    assert.ok(agent.includes('"' + action + '"'), "agent : " + action);
+    assert.ok(serveur.includes('"' + action + '"'), "serveur : " + action);
+  }
+  assert.match(serveur, /enum: \[[^\]]*"nav_ouvrir"[^\]]*"nav_capture"\]/, "les actions navigateur sont proposees au modele");
+  assert.match(serveur, /export async function pcAttendre\(/, "la lecture de page attend le resultat du PC");
+  assert.match(agent, /--remote-debugging-port=/, "Chrome est lance avec le port de debogage");
+  assert.match(agent, /--user-data-dir=/, "profil separe pour le navigateur JARVIS");
+  assert.match(agent, /class CDP/, "client DevTools Protocol sans dependance");
+  assert.match(agent, /TOUCHES_NAV/, "touches du navigateur en liste blanche");
+  assert.match(agent, /Page\.setLifecycleEventsEnabled/, "attente du vrai chargement du nouveau document");
+  assert.match(agent, /Page\.lifecycleEvent/, "attente du vrai chargement du nouveau document");
+  assert.doesNotMatch(agent, /--remote-allow-origins/, "pas de porte ouverte aux origines distantes");
+  assert.match(worker, /nav_lire/, "le modele sait lire la page");
+  assert.match(worker, /nav_ouvrir/, "le modele sait ouvrir une page");
+  assert.match(page, /<h3>Navigateur<\/h3>/);
+  assert.match(page, /data-pc="nav_lire"/);
+  assert.match(page, /data-pc="nav_ouvrir"/);
+  assert.match(page, /data-pc="nav_onglet" data-cible="nouveau"/);
+  assert.match(page, /id="pilote-nav-form"/);
+  assert.match(page, /id="pilote-clique-form"/);
+  assert.match(sw, /jarvis-coquille-v68/);
+});
+
+test("v181 : le pilote navigateur de l'agent PC fonctionne avec un Chrome simule", (t) => {
+  const r = spawnSync("python3", ["-I", fileURLToPath(new URL("./navigateur_pc.py", ici))], { encoding: "utf8", timeout: 60000 });
+  if (r.error && r.error.code === "ENOENT") { t.skip("python3 absent"); return; }
+  assert.equal(r.status, 0, String(r.stderr || "") + String(r.stdout || ""));
+  assert.match(r.stdout, /NAV_OK/);
 });
 
 test("v180 : l'agent refuse d'ouvrir un fichier avec ouvrir_dossier", (t) => {

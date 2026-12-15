@@ -371,3 +371,109 @@ test("v180 : ouvrir ses mails, sa musique, ses dossiers ou taper un texte part e
   assert.equal(commandeDirecte("baisse les yeux"), null);
   assert.equal(commandeDirecte("ouvre un machin flou").args.url, "");
 });
+
+test("v181 : les actions du navigateur pilote sont validees et classees sans danger", async () => {
+  const c = await propre();
+  const ouvre = await espaceAction(c, { action: "pc", op: "creer", action_pc: "nav_ouvrir", cible: "https://www.youtube.com" });
+  assert.equal(ouvre.confirmation, false);
+  const p1 = await pcPrendre(c);
+  assert.equal(p1.action, "nav_ouvrir");
+  assert.equal(p1.cible, "https://www.youtube.com/");
+  await pcResultat(c, { id: p1.id, ok: true, resultat: "page ouverte" });
+
+  await assert.rejects(() => espaceAction(c, { action: "pc", op: "creer", action_pc: "nav_ouvrir", cible: "javascript:alert(1)" }), /URL/);
+  await assert.rejects(() => espaceAction(c, { action: "pc", op: "creer", action_pc: "nav_ouvrir", cible: "fichier:///C:/secret.txt" }), /URL/);
+  const vide = await espaceAction(c, { action: "pc", op: "creer", action_pc: "nav_ouvrir", cible: "" });
+  assert.equal(vide.confirmation, false);
+  assert.equal((await pcPrendre(c)).cible, "");
+
+  const clic = await espaceAction(c, { action: "pc", op: "creer", action_pc: "nav_cliquer", cible: "Accepter tout" });
+  assert.equal(clic.confirmation, false);
+  assert.equal((await pcPrendre(c)).cible, "Accepter tout");
+  await assert.rejects(() => espaceAction(c, { action: "pc", op: "creer", action_pc: "nav_cliquer", cible: "   " }), /texte/);
+
+  const tape = await espaceAction(c, { action: "pc", op: "creer", action_pc: "nav_taper", cible: "Bonjour\nMonde" });
+  assert.equal(tape.confirmation, false);
+  assert.equal((await pcPrendre(c)).cible, "Bonjour\nMonde", "le texte tape dans le navigateur garde ses retours a la ligne");
+
+  const touche = await espaceAction(c, { action: "pc", op: "creer", action_pc: "nav_touche", cible: "Entrée" });
+  assert.equal(touche.confirmation, false);
+  assert.equal((await pcPrendre(c)).cible, "entree");
+  await assert.rejects(() => espaceAction(c, { action: "pc", op: "creer", action_pc: "nav_touche", cible: "executer" }), /touche/);
+
+  const defile = await espaceAction(c, { action: "pc", op: "creer", action_pc: "nav_defiler", cible: "vers le bas" });
+  assert.equal((await pcPrendre(c)).cible, "bas");
+  await assert.rejects(() => espaceAction(c, { action: "pc", op: "creer", action_pc: "nav_defiler", cible: "gauche" }), /defilement/);
+
+  const onglet = await espaceAction(c, { action: "pc", op: "creer", action_pc: "nav_onglet", cible: "Suivant" });
+  assert.equal((await pcPrendre(c)).cible, "suivant");
+  await assert.rejects(() => espaceAction(c, { action: "pc", op: "creer", action_pc: "nav_onglet", cible: "supprimer" }), /onglet/);
+
+  for (const action of ["nav_lire", "nav_retour", "nav_rafraichir", "nav_capture"]) {
+    const r = await espaceAction(c, { action: "pc", op: "creer", action_pc: action });
+    assert.equal(r.confirmation, false, action);
+    const p = await pcPrendre(c);
+    assert.equal(p.action, action);
+    await pcResultat(c, { id: p.id, ok: true, resultat: "ok" });
+  }
+
+  await espaceAction(c, { action: "pc", op: "creer", action_pc: "nav_lire" });
+  const long = await pcPrendre(c);
+  await pcResultat(c, { id: long.id, ok: true, resultat: "A".repeat(5000) });
+  const vue = await espaceAction(c, { action: "pc" });
+  const ligneVue = vue.actions.find((a) => a.id === long.id);
+  assert.ok(ligneVue, "l'action longue figure dans la liste");
+  assert.equal(ligneVue.resultat.length, 300, "la liste du pilote reste legere");
+  const complet = await PARTAGE.env.DB.prepare("SELECT resultat FROM espace_actions_pc WHERE id = ?").bind(long.id).first();
+  assert.equal(complet.resultat.length, 5000, "le resultat complet reste en base pour le modele");
+});
+
+test("v181 : lire la page ou lister les onglets attend le resultat du PC avant de repondre", async () => {
+  const c = await propre();
+  const attente = espaceExecuter(c, "action_pc", { action: "nav_lire" });
+  await new Promise((r) => setTimeout(r, 120));
+  const prise = await pcPrendre(c);
+  assert.equal(prise.action, "nav_lire");
+  await pcResultat(c, { id: prise.id, ok: true, resultat: "Titre : Page test\nURL : https://exemple.fr/\nTexte :\nBonjour" });
+  const rep = await attente;
+  assert.match(rep, /faite sur ton PC/);
+  assert.match(rep, /Titre : Page test/);
+  assert.match(rep, /Bonjour/);
+
+  const liste = espaceExecuter(c, "action_pc", { action: "nav_onglet", cible: "liste" });
+  await new Promise((r) => setTimeout(r, 120));
+  const prise2 = await pcPrendre(c);
+  assert.equal(prise2.action, "nav_onglet");
+  await pcResultat(c, { id: prise2.id, ok: true, resultat: "Onglets ouverts :\n1. Page test" });
+  assert.match(await liste, /Onglets ouverts/);
+
+  const echec = espaceExecuter(c, "action_pc", { action: "nav_lire" });
+  await new Promise((r) => setTimeout(r, 120));
+  const prise3 = await pcPrendre(c);
+  await pcResultat(c, { id: prise3.id, ok: false, resultat: "CDPErreur: connexion refusee" });
+  assert.match(await echec, /échoué sur le PC.*connexion refusee/);
+});
+
+test("v181 : les ordres du navigateur partent en direct", () => {
+  assert.deepEqual(commandeDirecte("ouvre le navigateur"), { outil: "action_pc", args: { action: "nav_ouvrir", cible: "" } });
+  assert.deepEqual(commandeDirecte("ouvre mon navigateur"), { outil: "action_pc", args: { action: "nav_ouvrir", cible: "" } });
+  assert.equal(commandeDirecte("clique sur le premier résultat"), null, "un clic positionnel laisse le modele lire la page");
+  assert.equal(commandeDirecte("clique sur le deuxième lien"), null, "un clic positionnel laisse le modele lire la page");
+  assert.deepEqual(commandeDirecte("ouvre YouTube dans le navigateur"), { outil: "action_pc", args: { action: "nav_ouvrir", cible: "https://www.youtube.com" } });
+  assert.deepEqual(commandeDirecte("ouvre https://exemple.fr/a dans le navigateur"), { outil: "action_pc", args: { action: "nav_ouvrir", cible: "https://exemple.fr/a" } });
+  assert.deepEqual(commandeDirecte("cherche du jazz sur YouTube dans le navigateur"), { outil: "action_pc", args: { action: "nav_ouvrir", cible: "https://www.youtube.com/results?search_query=du%20jazz" } });
+  assert.deepEqual(commandeDirecte("clique sur Accepter tout"), { outil: "action_pc", args: { action: "nav_cliquer", cible: "Accepter tout" } });
+  assert.deepEqual(commandeDirecte("clique sur le bouton Suivant."), { outil: "action_pc", args: { action: "nav_cliquer", cible: "le bouton Suivant" } });
+  assert.deepEqual(commandeDirecte("retourne en arrière"), { outil: "action_pc", args: { action: "nav_retour" } });
+  assert.deepEqual(commandeDirecte("rafraîchis la page"), { outil: "action_pc", args: { action: "nav_rafraichir" } });
+  assert.deepEqual(commandeDirecte("défile vers le bas"), { outil: "action_pc", args: { action: "nav_defiler", cible: "bas" } });
+  assert.deepEqual(commandeDirecte("remonte en haut"), { outil: "action_pc", args: { action: "nav_defiler", cible: "page_haut" } });
+  assert.deepEqual(commandeDirecte("va tout en bas de la page"), { outil: "action_pc", args: { action: "nav_defiler", cible: "page_bas" } });
+  assert.deepEqual(commandeDirecte("onglet suivant"), { outil: "action_pc", args: { action: "nav_onglet", cible: "suivant" } });
+  assert.deepEqual(commandeDirecte("liste mes onglets"), { outil: "action_pc", args: { action: "nav_onglet", cible: "liste" } });
+  // les ordres classiques gardent leur sens
+  assert.deepEqual(commandeDirecte("ferme l'onglet"), { outil: "action_pc", args: { action: "raccourci", cible: "fermer_onglet" } });
+  assert.equal(commandeDirecte("ouvre un machin flou").args.url, "");
+  assert.deepEqual(commandeDirecte("baisse le son"), { outil: "action_pc", args: { action: "volume_moins" } });
+  assert.equal(commandeDirecte("ouvre un truc dans le navigateur"), null, "une cible inconnue va au modele, pas de faux ordre");
+});

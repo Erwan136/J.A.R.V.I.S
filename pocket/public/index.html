@@ -545,9 +545,9 @@
     .md { font-size: 14.5px; }
   }
 </style>
-<link rel="stylesheet" href="espace.css?v=180" />
-<link rel="stylesheet" href="coquille.css?v=180" />
-<link rel="stylesheet" href="bureau.css?v=180" />
+<link rel="stylesheet" href="espace.css?v=181" />
+<link rel="stylesheet" href="coquille.css?v=181" />
+<link rel="stylesheet" href="bureau.css?v=181" />
 </head>
 <body>
 <button id="disposition-flottant" type="button" title="mise en page de l'accueil">☷</button>
@@ -564,13 +564,13 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v180 &middot; automatique</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v181 &middot; automatique</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="matiere-bouton" type="button" title="dossiers et mes chats Gemini">Dossiers</button>
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
     <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="demander une modification de JARVIS" style="display:none">✎<i id="nb-props" hidden></i></button>
-    <a class="hud-bouton" href="/atelier_page?v=180" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
+    <a class="hud-bouton" href="/atelier_page?v=181" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
     <button class="hud-bouton" id="questionnaire-bouton" type="button" title="questionnaire de configuration">📋</button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <a class="hud-bouton" href="/agents_page" title="agents IA" style="text-decoration:none">🤖</a>
@@ -772,6 +772,28 @@
         </div>
       </div>
       <div class="pilote-section">
+        <h3>Navigateur</h3>
+        <div class="pilote-puces">
+          <button type="button" data-pc="nav_ouvrir">Ouvrir le navigateur</button>
+          <button type="button" data-pc="nav_lire">Lire la page</button>
+          <button type="button" data-pc="nav_retour">Retour</button>
+          <button type="button" data-pc="nav_rafraichir">Rafraîchir</button>
+          <button type="button" data-pc="nav_defiler" data-cible="haut">Monter</button>
+          <button type="button" data-pc="nav_defiler" data-cible="bas">Descendre</button>
+          <button type="button" data-pc="nav_onglet" data-cible="nouveau">Nouvel onglet</button>
+          <button type="button" data-pc="nav_capture">Capture de la page</button>
+        </div>
+        <form class="pilote-ligne" id="pilote-nav-form">
+          <input id="pilote-nav" type="text" autocomplete="off" placeholder="adresse à ouvrir dans le navigateur : https://…" />
+          <button type="submit">Ouvrir</button>
+        </form>
+        <form class="pilote-ligne" id="pilote-clique-form">
+          <input id="pilote-clique" type="text" autocomplete="off" placeholder="texte du lien ou du bouton à cliquer…" />
+          <button type="submit">Cliquer</button>
+        </form>
+        <p class="pilote-aide">JARVIS pilote son propre Chrome (fenêtre « JARVIS », profil séparé). Connecte-toi une fois aux sites qu'il doit utiliser.</p>
+      </div>
+      <div class="pilote-section">
         <h3>Sur ton PC</h3>
         <div class="pilote-puces">
           <button type="button" data-pc-dossier="telechargements">Téléchargements</button>
@@ -831,7 +853,7 @@
   <div class="panneau">
     <div class="panneau-tete">
       <b>Modifications du code</b>
-      <a href="/atelier_page?v=180" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
+      <a href="/atelier_page?v=181" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
       <button id="fermer-propositions" type="button" title="fermer">✕</button>
     </div>
     <form class="demande-agent" id="demande-agent">
@@ -952,8 +974,8 @@
         <summary style="cursor:pointer; color:var(--gold); font-size:12.5px;">💻 Agent PC en veille</summary>
         <div style="display:flex; flex-direction:column; gap:7px; margin-top:9px;">
           <p class="etat" style="margin:0; line-height:1.5;">Télécharge le fichier, place-le dans <code>C:\Users\Antoine\jarvis</code>, puis lance l'installation. L'agent démarre avec Windows, exécute les actions autorisées et surveille <code>JARVIS\Inbox</code>.</p>
-          <p class="etat" style="margin:0; line-height:1.5;"><b>Nouvelle version 2 :</b> musique, son, texte tapé ou copié, raccourcis clavier, Outlook, Teams, WhatsApp, VLC, Steam, dossiers connus, fermeture d'application et redémarrage. Remplace <code>agent_pc.py</code> par ce fichier puis relance <code>python agent_pc.py --boucle</code> (ou reconnecte-toi à Windows).</p>
-          <a href="/agent-pc.py" download class="esp-bouton principal" style="align-self:flex-start; text-decoration:none;">Télécharger agent_pc.py (v2)</a>
+          <p class="etat" style="margin:0; line-height:1.5;"><b>Nouvelle version 3 :</b> JARVIS pilote son navigateur (ouvrir une page, cliquer, taper, lire la page, onglets, capture), en plus de la musique, du son, du texte, des raccourcis et des applications. Remplace <code>agent_pc.py</code> par ce fichier puis relance <code>python agent_pc.py --boucle</code> (ou reconnecte-toi à Windows).</p>
+          <a href="/agent-pc.py" download class="esp-bouton principal" style="align-self:flex-start; text-decoration:none;">Télécharger agent_pc.py (v3)</a>
           <pre id="agent-commande-pc" style="white-space:pre-wrap; font-size:10px; line-height:1.5; color:var(--txt); background:rgba(255,179,71,.05); border:1px solid rgba(255,179,71,.18); border-radius:6px; padding:8px; margin:0;"></pre>
           <button type="button" class="esp-bouton" data-copie="agent-commande-pc">Copier les commandes</button>
         </div>
@@ -2756,6 +2778,10 @@ async function pilotePc(silencieux) {
       taper_texte: "Taper du texte", copier_texte: "Copier dans le presse-papiers", raccourci: "Raccourci clavier",
       capture_ecran: "Capture d'écran", verrouiller: "Verrouiller", eteindre: "Éteindre", redemarrer: "Redémarrer",
       annuler_extinction: "Annuler l'extinction", fermer_app: "Fermer une application",
+      nav_ouvrir: "Navigateur : ouvrir", nav_lire: "Navigateur : lire la page", nav_cliquer: "Navigateur : cliquer",
+      nav_taper: "Navigateur : taper", nav_touche: "Navigateur : touche", nav_defiler: "Navigateur : défiler",
+      nav_onglet: "Navigateur : onglet", nav_retour: "Navigateur : retour", nav_rafraichir: "Navigateur : rafraîchir",
+      nav_capture: "Navigateur : capture de la page",
     };
     const actions = (d.actions || []).slice(0, 8);
     el.textContent = "";
@@ -2766,7 +2792,8 @@ async function pilotePc(silencieux) {
       const etat = a.statut === "faite" ? "✓" : a.statut === "erreur" ? "!" : a.statut === "en_cours" ? "…" : a.statut === "annulee" ? "×" : "○";
       const vue = etat + " " + (noms[a.action] || a.action)
         + (a.args ? " · " + String(a.args).replace(/\s+/g, " ").slice(0, 80) : "")
-        + (a.statut === "erreur" && a.resultat ? " — " + String(a.resultat).replace(/\s+/g, " ").slice(0, 90) : "");
+        + ((a.statut === "erreur" || (a.statut === "faite" && a.action === "nav_lire")) && a.resultat
+          ? " — " + String(a.resultat).replace(/\s+/g, " ").slice(0, 90) : "");
       const texteLigne = document.createElement("span");
       texteLigne.className = "pilote-pc-texte";
       texteLigne.textContent = vue;
@@ -2879,8 +2906,26 @@ if (voilePilote) {
   }));
   voilePilote.querySelectorAll("[data-pc]").forEach((b) => b.addEventListener("click", () => {
     const action = b.dataset.pc;
-    if (action) piloteEnvoyerPc(action);
+    if (action) piloteEnvoyerPc(action, b.dataset.cible || "");
   }));
+  const navForm = document.getElementById("pilote-nav-form");
+  if (navForm) navForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const champ = document.getElementById("pilote-nav");
+    const q = champ ? champ.value.trim() : "";
+    if (!q) return;
+    fermerPilote();
+    parler("Ouvre " + q + " dans le navigateur");
+  });
+  const cliqueForm = document.getElementById("pilote-clique-form");
+  if (cliqueForm) cliqueForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const champ = document.getElementById("pilote-clique");
+    const q = champ ? champ.value.trim() : "";
+    if (!q) return;
+    piloteEnvoyerPc("nav_cliquer", q);
+    if (champ) champ.value = "";
+  });
   const commande = document.getElementById("pilote-commande");
   if (commande) commande.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -5956,9 +6001,9 @@ else verifierAcces();
   } catch (e) { /* navigation privee */ }
 })();
 </script>
-<script src="espace.js?v=180"></script>
-<script src="coquille.js?v=180"></script>
-<script src="bureau.js?v=180"></script>
+<script src="espace.js?v=181"></script>
+<script src="coquille.js?v=181"></script>
+<script src="bureau.js?v=181"></script>
 <script>
 async function viderHistorique() {
   if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;

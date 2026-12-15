@@ -7,7 +7,8 @@
     python agent_pc.py --installer     (demarrage automatique a l'ouverture de session)
 
 Trois roles :
-  1. il execute les actions PC que JARVIS a preparees (liste blanche fermee) ;
+  1. il execute les actions PC que JARVIS a preparees (liste blanche fermee),
+     y compris le pilotage d'un navigateur Chrome/Edge dedie (profil JARVIS) ;
   2. il surveille un dossier et envoie les fichiers a JARVIS
      (texte -> note, photo -> taches, vocal -> transcription -> note) ;
   3. il peut etre lance automatiquement avec --installer, sans droits admin.
@@ -22,11 +23,13 @@ L'agent se met a jour tout seul quand une version plus recente est servie par JA
 """
 import base64
 import ctypes
+import hashlib
 import json
 import mimetypes
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -37,7 +40,7 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-AGENT_PC_VERSION = "2"
+AGENT_PC_VERSION = "3"
 
 ICI = Path(__file__).resolve().parent
 SITE = os.environ.get("JARVIS_SITE", "https://jarvis-de-poche.erwanprevost9.workers.dev").rstrip("/")
@@ -145,6 +148,27 @@ VK_CONTROL = 0x11
 VK_V = 0x56
 # Pas de fenetre console qui clignote (et vole le focus juste avant un Ctrl+V).
 SANS_FENETRE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+# Navigateur pilote par JARVIS : Chrome ou Edge, profil separe dans le dossier
+# de l'utilisateur (Chrome refuse le debogage sur le profil par defaut).
+PORT_CDP = int(os.environ.get("JARVIS_CDP_PORT", "9333") or 9333)
+
+# Touches autorisees dans le navigateur pilote : nom court -> (touche, code, VK, texte).
+TOUCHES_NAV = {
+    "entree": ("Enter", "Enter", 13, "\r"),
+    "echap": ("Escape", "Escape", 27, ""),
+    "tabulation": ("Tab", "Tab", 9, ""),
+    "retour": ("Backspace", "Backspace", 8, ""),
+    "supprimer": ("Delete", "Delete", 46, ""),
+    "bas": ("ArrowDown", "ArrowDown", 40, ""),
+    "haut": ("ArrowUp", "ArrowUp", 38, ""),
+    "gauche": ("ArrowLeft", "ArrowLeft", 37, ""),
+    "droite": ("ArrowRight", "ArrowRight", 39, ""),
+    "page_bas": ("PageDown", "PageDown", 34, ""),
+    "page_haut": ("PageUp", "PageUp", 33, ""),
+    "debut": ("Home", "Home", 36, ""),
+    "fin": ("End", "End", 35, ""),
+}
 
 
 def sans_accents(texte):
@@ -438,7 +462,707 @@ def capture_ecran():
     return str(fichier)
 
 
+class CDPErreur(RuntimeError):
+    """Erreur du navigateur pilote (Chrome DevTools Protocol)."""
+
+
+_LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def _cdp_texte(chemin, methode="GET", timeout=5):
+    req = urllib.request.Request("http://127.0.0.1:" + str(PORT_CDP) + chemin, method=methode)
+    with _LOCAL.open(req, timeout=timeout) as r:
+        return r.read().decode("utf-8", errors="replace")
+
+
+def _cdp_http(chemin, methode="GET", timeout=5):
+    brut = _cdp_texte(chemin, methode, timeout)
+    return json.loads(brut) if brut.strip() else None
+
+
+class CDP:
+    """Client WebSocket minimal pour le protocole DevTools (bibliotheque standard)."""
+
+    def __init__(self, url, timeout=20):
+        u = urllib.parse.urlparse(str(url or ""))
+        if u.scheme != "ws" or not u.hostname:
+            raise CDPErreur("adresse CDP invalide")
+        port = u.port or 80
+        self.sock = socket.create_connection((u.hostname, port), timeout=timeout)
+        self.sock.settimeout(timeout)
+        self.timeout = timeout
+        self.tampon = b""
+        self.numero = 0
+        self.evenements = []
+        cle = base64.b64encode(os.urandom(16)).decode("ascii")
+        chemin = u.path + (("?" + u.query) if u.query else "")
+        requete = ("GET " + chemin + " HTTP/1.1\r\nHost: " + u.hostname + ":" + str(port)
+                   + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: " + cle
+                   + "\r\nSec-WebSocket-Version: 13\r\n\r\n")
+        self.sock.sendall(requete.encode("ascii"))
+        entete = b""
+        while b"\r\n\r\n" not in entete:
+            morceau = self.sock.recv(4096)
+            if not morceau:
+                raise CDPErreur("connexion CDP fermee")
+            entete += morceau
+        tete, self.tampon = entete.split(b"\r\n\r\n", 1)
+        lignes = tete.decode("latin-1").split("\r\n")
+        if " 101 " not in (lignes[0] + " "):
+            raise CDPErreur("connexion CDP refusee : " + lignes[0][:80])
+        attendu = base64.b64encode(hashlib.sha1(
+            (cle + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode("ascii")).digest()).decode("ascii")
+        if attendu.lower() not in tete.decode("latin-1").lower():
+            raise CDPErreur("reponse WebSocket invalide")
+
+    def _lire(self, n):
+        while len(self.tampon) < n:
+            morceau = self.sock.recv(max(4096, n - len(self.tampon)))
+            if not morceau:
+                raise CDPErreur("connexion CDP fermee")
+            self.tampon += morceau
+        sortie, self.tampon = self.tampon[:n], self.tampon[n:]
+        return sortie
+
+    def _envoyer_trame(self, opcode, charge):
+        tete = bytes([0x80 | opcode])
+        n = len(charge)
+        if n < 126:
+            tete += bytes([0x80 | n])
+        elif n < 65536:
+            tete += bytes([0x80 | 126]) + n.to_bytes(2, "big")
+        else:
+            tete += bytes([0x80 | 127]) + n.to_bytes(8, "big")
+        masque = os.urandom(4)
+        melange = bytes(b ^ masque[i % 4] for i, b in enumerate(charge))
+        self.sock.sendall(tete + masque + melange)
+
+    def _recevoir_texte(self):
+        morceaux = []
+        while True:
+            b0, b1 = self._lire(2)
+            fin = bool(b0 & 0x80)
+            opcode = b0 & 0x0F
+            masque = bool(b1 & 0x80)
+            n = b1 & 0x7F
+            if n == 126:
+                n = int.from_bytes(self._lire(2), "big")
+            elif n == 127:
+                n = int.from_bytes(self._lire(8), "big")
+            if n > 32 * 1024 * 1024:
+                raise CDPErreur("message CDP trop grand")
+            cle = self._lire(4) if masque else b""
+            charge = self._lire(n)
+            if masque:
+                charge = bytes(b ^ cle[i % 4] for i, b in enumerate(charge))
+            if opcode == 0x8:
+                raise CDPErreur("connexion CDP fermee")
+            if opcode == 0x9:
+                self._envoyer_trame(0xA, charge)
+                continue
+            if opcode == 0xA:
+                continue
+            if opcode in (0x0, 0x1, 0x2):
+                morceaux.append(charge)
+                if fin:
+                    return b"".join(morceaux).decode("utf-8", errors="replace")
+
+    def appeler(self, methode, params=None):
+        self.numero += 1
+        numero = self.numero
+        charge = json.dumps({"id": numero, "method": methode, "params": params or {}}).encode("utf-8")
+        self._envoyer_trame(0x1, charge)
+        while True:
+            texte = self._recevoir_texte()
+            try:
+                msg = json.loads(texte)
+            except ValueError:
+                continue
+            if msg.get("id") != numero:
+                if "method" in msg:
+                    self._garder_evenement(msg)
+                continue
+            if msg.get("error"):
+                err = msg["error"]
+                raise CDPErreur(str(err.get("message") if isinstance(err, dict) else err)[:200])
+            return msg.get("result") or {}
+
+    def _garder_evenement(self, msg):
+        self.evenements.append(msg)
+        if len(self.evenements) > 200:
+            del self.evenements[:100]
+
+    def vider_evenements(self):
+        self.evenements = []
+
+    def evenement(self, noms, timeout=8.0, filtre=None):
+        """Attend un evenement CDP (chargement, cycle de vie) sans depasser timeout."""
+        noms = set(noms)
+
+        def correspond(msg):
+            if msg.get("method") not in noms:
+                return False
+            if filtre is None:
+                return True
+            try:
+                return bool(filtre(msg.get("method"), msg.get("params") or {}))
+            except Exception:  # noqa: BLE001 - un filtre ne doit jamais casser l'attente
+                return False
+
+        for ev in list(self.evenements):
+            if correspond(ev):
+                self.evenements.remove(ev)
+                return ev
+        fin = time.time() + timeout
+        while True:
+            reste = fin - time.time()
+            if reste <= 0:
+                return None
+            self.sock.settimeout(max(0.05, min(reste, self.timeout)))
+            try:
+                texte = self._recevoir_texte()
+            except (socket.timeout, TimeoutError, OSError):
+                return None
+            finally:
+                try:
+                    self.sock.settimeout(self.timeout)
+                except OSError:
+                    pass
+            try:
+                msg = json.loads(texte)
+            except ValueError:
+                continue
+            if "method" not in msg:
+                continue
+            if correspond(msg):
+                return msg
+            self._garder_evenement(msg)
+
+    def fermer(self):
+        try:
+            self._envoyer_trame(0x8, b"")
+        except Exception:  # noqa: BLE001 - fermeture best effort
+            pass
+        try:
+            self.sock.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+_CIBLE = {"id": ""}
+
+
+def trouver_navigateur():
+    """Chemin de Chrome, Edge, Brave ou Chromium sur ce PC (chaine vide si absent)."""
+    force = os.environ.get("JARVIS_NAVIGATEUR", "").strip()
+    if force and Path(force).exists():
+        return force
+    if os.name == "nt":
+        bases = [os.environ.get("PROGRAMFILES", ""), os.environ.get("PROGRAMFILES(X86)", ""),
+                 os.environ.get("LOCALAPPDATA", "")]
+        relatifs = [r"Google\Chrome\Application\chrome.exe", r"Microsoft\Edge\Application\msedge.exe",
+                    r"BraveSoftware\Brave-Browser\Application\brave.exe", r"Chromium\Application\chrome.exe"]
+        for base in bases:
+            if not base:
+                continue
+            for rel in relatifs:
+                p = Path(base) / rel
+                if p.exists():
+                    return str(p)
+        for nom in ("chrome", "msedge", "brave", "chromium"):
+            trouve = shutil.which(nom)
+            if trouve:
+                return trouve
+        return ""
+    for nom in ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "brave-browser", "msedge"):
+        trouve = shutil.which(nom)
+        if trouve:
+            return trouve
+    return ""
+
+
+def dossier_profil_navigateur():
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        return Path(base) / "JARVIS" / "navigateur"
+    return Path.home() / ".jarvis" / "navigateur"
+
+
+def _navigateur_repond():
+    try:
+        v = _cdp_http("/json/version", timeout=1.5)
+        return isinstance(v, dict) and bool(v.get("webSocketDebuggerUrl") or v.get("Browser"))
+    except Exception:  # noqa: BLE001 - aucun navigateur pilote en cours
+        return False
+
+
+def demarrer_navigateur():
+    """Demarre le navigateur pilote (profil JARVIS) s'il ne tourne pas deja."""
+    if _navigateur_repond():
+        return False
+    exe = trouver_navigateur()
+    if not exe:
+        raise RuntimeError("Chrome ou Edge introuvable sur ce PC")
+    profil = dossier_profil_navigateur()
+    profil.mkdir(parents=True, exist_ok=True)
+    args = [exe, "--remote-debugging-port=" + str(PORT_CDP), "--user-data-dir=" + str(profil),
+            "--no-first-run", "--no-default-browser-check", "about:blank"]
+    subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+    for _ in range(48):
+        time.sleep(0.25)
+        if _navigateur_repond():
+            return True
+    raise RuntimeError("le navigateur pilote n'a pas demarre (Chrome ou Edge requis)")
+
+
+def _pages():
+    try:
+        liste = _cdp_http("/json/list")
+    except Exception:  # noqa: BLE001
+        return []
+    if not isinstance(liste, list):
+        return []
+    return [t for t in liste if isinstance(t, dict) and t.get("type") == "page" and t.get("id")]
+
+
+def _nouvelle_cible():
+    try:
+        t = _cdp_http("/json/new?about:blank", methode="PUT")
+    except Exception:  # noqa: BLE001 - anciennes versions : GET
+        t = _cdp_http("/json/new?about:blank", methode="GET")
+    if isinstance(t, dict) and t.get("id"):
+        return t
+    raise CDPErreur("impossible d'ouvrir un onglet")
+
+
+def cible_courante():
+    """Onglet pilote : le dernier utilise, sinon un onglet existant, sinon nouveau."""
+    pages = _pages()
+    for t in pages:
+        if t.get("id") == _CIBLE["id"]:
+            return t
+    for t in pages:
+        if str(t.get("url") or "") not in ("about:blank", "chrome://newtab/", "edge://newtab/"):
+            _CIBLE["id"] = t["id"]
+            return t
+    if pages:
+        _CIBLE["id"] = pages[0]["id"]
+        return pages[0]
+    t = _nouvelle_cible()
+    _CIBLE["id"] = t["id"]
+    return t
+
+
+def ws_cible(t):
+    return t.get("webSocketDebuggerUrl") or ("ws://127.0.0.1:" + str(PORT_CDP) + "/devtools/page/" + str(t.get("id")))
+
+
+def activer_cible(t):
+    try:
+        _cdp_texte("/json/activate/" + str(t.get("id") or ""), timeout=3)
+    except Exception:  # noqa: BLE001 - mise au premier plan best effort
+        pass
+
+
+def _evaluer(cdp, expression, await_promise=False):
+    r = cdp.appeler("Runtime.evaluate", {"expression": expression, "returnByValue": True, "awaitPromise": bool(await_promise)})
+    if r.get("exceptionDetails"):
+        exc = r["exceptionDetails"]
+        desc = (exc.get("exception") or {}).get("description") or exc.get("text") or "erreur JavaScript"
+        raise CDPErreur(str(desc)[:200])
+    return (r.get("result") or {}).get("value")
+
+
+def _preparer_page(cdp):
+    """Active Page et les evenements de cycle de vie (DOMContentLoaded, load...)."""
+    cdp.appeler("Page.enable")
+    try:
+        cdp.appeler("Page.setLifecycleEventsEnabled", {"enabled": True})
+    except CDPErreur:
+        pass
+
+
+def _etat_page(cdp):
+    try:
+        brut = _evaluer(cdp, "JSON.stringify({etat: document.readyState, url: location.href})")
+        d = json.loads(brut or "{}")
+        return str(d.get("etat") or ""), str(d.get("url") or "")
+    except Exception:  # noqa: BLE001 - page en cours de navigation
+        return "", ""
+
+
+def attendre_page(cdp, max_s=9.0, loader_id="", ancienne_url=""):
+    """Attend le nouveau document apres une navigation (jamais l'ancien).
+
+    Page.navigate rend un loaderId : on attend l'evenement DOMContentLoaded de
+    ce document-la. Sans loaderId (retour, rafraichissement), on attend un
+    evenement de navigation dont l'URL differe de l'ancienne. Repli : on
+    surveille readyState et l'URL jusqu'a la fin du delai.
+    """
+    fin = time.time() + max_s
+    if loader_id:
+        ev = cdp.evenement(
+            ["Page.lifecycleEvent"], timeout=max_s,
+            filtre=lambda m, p: p.get("loaderId") == loader_id and p.get("name") in ("DOMContentLoaded", "load"),
+        )
+        if ev:
+            time.sleep(0.25)
+            return True
+    else:
+        ev = cdp.evenement(
+            ["Page.frameNavigated", "Page.domContentEventFired", "Page.loadEventFired"], timeout=max_s,
+            filtre=lambda m, p: m != "Page.frameNavigated"
+            or (not (p.get("frame") or {}).get("parentId")
+                and str((p.get("frame") or {}).get("url") or "") != ancienne_url),
+        )
+        if ev:
+            limite = time.time() + 2.0
+            while time.time() < limite:
+                etat, _ = _etat_page(cdp)
+                if etat in ("interactive", "complete"):
+                    break
+                time.sleep(0.15)
+            time.sleep(0.25)
+            return True
+    while time.time() < fin:
+        etat, url = _etat_page(cdp)
+        if etat in ("interactive", "complete") and (not ancienne_url or url != ancienne_url):
+            time.sleep(0.25)
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def nav_ouvrir(cible):
+    url = str(cible or "").strip()
+    if url:
+        u = urllib.parse.urlparse(url)
+        if u.scheme not in ("http", "https") or not u.netloc:
+            raise ValueError("URL http(s) attendue")
+    demarrer_navigateur()
+    t = cible_courante()
+    cdp = CDP(ws_cible(t))
+    try:
+        cdp.appeler("Page.bringToFront")
+        if url:
+            _preparer_page(cdp)
+            cdp.vider_evenements()
+            _, ancienne = _etat_page(cdp)
+            r = cdp.appeler("Page.navigate", {"url": url})
+            if r.get("errorText"):
+                raise CDPErreur("navigation impossible : " + str(r.get("errorText"))[:120])
+            attendre_page(cdp, 9.0, str(r.get("loaderId") or ""), ancienne)
+            cdp.appeler("Page.bringToFront")
+    finally:
+        cdp.fermer()
+    activer_cible(t)
+    if not url:
+        titre = str(t.get("title") or "").strip()
+        return "navigateur pret" + ((" : " + titre[:100]) if titre else "")
+    return "page ouverte : " + url[:200]
+
+
+def nav_lire(cible=""):
+    demarrer_navigateur()
+    t = cible_courante()
+    cdp = CDP(ws_cible(t))
+    try:
+        fin = time.time() + 4
+        while time.time() < fin:
+            try:
+                etat = _evaluer(cdp, "document.readyState")
+            except CDPErreur:
+                etat = ""
+            if etat != "loading":
+                break
+            time.sleep(0.25)
+        brut = _evaluer(cdp, "JSON.stringify({titre: document.title || '', url: location.href, texte: ((document.body ? document.body.innerText : '') || '').slice(0, 30000)})")
+    finally:
+        cdp.fermer()
+    try:
+        d = json.loads(brut or "{}")
+    except ValueError:
+        d = {}
+    texte = re.sub(r"[ \t]+\n", "\n", str(d.get("texte") or ""))
+    texte = re.sub(r"\n{3,}", "\n\n", texte).strip()
+    titre = str(d.get("titre") or "").strip()[:160]
+    url = str(d.get("url") or "").strip()[:300]
+    if not texte and not titre:
+        return "page vide (" + url + ")"
+    extrait = texte[:4500]
+    if len(texte) > len(extrait):
+        extrait += "\n[...]"
+    return "Titre : " + (titre or "(sans titre)") + "\nURL : " + url + "\nTexte :\n" + (extrait or "(aucun texte visible)")
+
+
+_JS_CLIQUER = """(() => {
+  const cible = %s;
+  const net = (s) => String(s || '').replace(/\\s+/g, ' ').trim();
+  const cle = (s) => net(s).toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');
+  const voulu = cle(cible);
+  if (!voulu) return JSON.stringify({erreur: 'texte du lien ou du bouton manquant'});
+  const selecteur = 'a, button, [role="button"], [role="link"], input:not([type="hidden"]), textarea, [contenteditable="true"], summary, label, option, [onclick], [tabindex]';
+  const visibles = (el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return false;
+    const st = window.getComputedStyle(el);
+    return st.visibility !== 'hidden' && st.display !== 'none' && st.opacity !== '0';
+  };
+  let choix = null;
+  const elements = [];
+  for (const el of document.querySelectorAll(selecteur)) {
+    if (!visibles(el)) continue;
+    const textes = [el.innerText, el.value, el.getAttribute('aria-label'), el.getAttribute('title'), el.getAttribute('alt'), el.getAttribute('placeholder')];
+    for (const t of textes) {
+      const brut = net(t);
+      if (brut) elements.push({el: el, t: cle(brut), brut: brut});
+    }
+  }
+  choix = elements.find((x) => x.t === voulu) || elements.find((x) => x.t.indexOf(voulu) >= 0);
+  if (!choix && document.body) {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let noeud, vus = 0;
+    while ((noeud = walker.nextNode()) && vus < 4000) {
+      const brut = net(noeud.nodeValue);
+      if (!brut) continue;
+      vus++;
+      const t = cle(brut);
+      if (t.indexOf(voulu) < 0) continue;
+      const parent = noeud.parentElement;
+      if (!parent) continue;
+      const cliquable = parent.closest('a, button, [role="button"], [role="link"], [onclick], label, summary') || parent;
+      if (!visibles(cliquable)) continue;
+      choix = {el: cliquable, t: t, brut: brut.slice(0, 80)};
+      break;
+    }
+  }
+  if (!choix) return JSON.stringify({erreur: 'element introuvable'});
+  const el = choix.el;
+      el.scrollIntoView({block: 'center', inline: 'center', behavior: 'instant'});
+  const r = el.getBoundingClientRect();
+  return JSON.stringify({x: r.left + r.width / 2, y: r.top + r.height / 2, texte: choix.brut.slice(0, 80)});
+})()"""
+
+
+def nav_cliquer(cible):
+    cible = str(cible or "").strip()
+    if not cible:
+        raise ValueError("texte du lien ou du bouton attendu")
+    demarrer_navigateur()
+    t = cible_courante()
+    cdp = CDP(ws_cible(t))
+    try:
+        _preparer_page(cdp)
+        cdp.vider_evenements()
+        arbre = cdp.appeler("Page.getFrameTree")
+        cadre_id = str((((arbre.get("frameTree") or {}).get("frame") or {}).get("id")) or "")
+        _, ancienne = _etat_page(cdp)
+        brut = _evaluer(cdp, _JS_CLIQUER % json.dumps(cible[:200]))
+        try:
+            d = json.loads(brut or "{}")
+        except ValueError:
+            d = {"erreur": "reponse illisible"}
+        if d.get("erreur"):
+            raise CDPErreur("clic impossible : " + str(d.get("erreur")) + " (« " + cible[:40] + " »)")
+        x, y = float(d.get("x")), float(d.get("y"))
+        cdp.appeler("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})
+        cdp.appeler("Input.dispatchMouseEvent", {"type": "mousePressed", "x": x, "y": y, "button": "left", "buttons": 1, "clickCount": 1})
+        cdp.appeler("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": x, "y": y, "button": "left", "buttons": 0, "clickCount": 1})
+        # Si le clic lance une navigation, on attend le nouveau document.
+        def meme_cadre(p):
+            return not cadre_id or p.get("frameId") == cadre_id
+
+        ev = cdp.evenement(
+            ["Page.frameStartedLoading", "Page.lifecycleEvent"], timeout=1.0,
+            filtre=lambda m, p: (m == "Page.frameStartedLoading" and meme_cadre(p))
+            or (m == "Page.lifecycleEvent" and p.get("name") == "init" and meme_cadre(p)),
+        )
+        if ev:
+            loader = str((ev.get("params") or {}).get("loaderId") or "")
+            if not loader:
+                init = cdp.evenement(["Page.lifecycleEvent"], timeout=2.0,
+                                     filtre=lambda m, p: p.get("name") == "init" and meme_cadre(p))
+                loader = str(((init or {}).get("params") or {}).get("loaderId") or "")
+            if loader:
+                attendre_page(cdp, 9.0, loader, ancienne)
+            else:
+                time.sleep(0.5)
+    finally:
+        cdp.fermer()
+    return "clic sur « " + str(d.get("texte") or cible)[:80] + " »"
+
+
+def nav_taper(cible):
+    texte = str(cible or "")
+    if not texte.strip():
+        raise ValueError("texte attendu")
+    demarrer_navigateur()
+    t = cible_courante()
+    cdp = CDP(ws_cible(t))
+    try:
+        champ = _evaluer(cdp, "(() => { const a = document.activeElement; if (!a) return ''; const tag = a.tagName; if (tag === 'TEXTAREA') return 'zone de texte'; if (a.isContentEditable) return 'zone editable'; if (tag === 'INPUT') { const ty = (a.getAttribute('type') || 'text').toLowerCase(); if (['text','search','email','url','tel','password','number'].indexOf(ty) >= 0) return 'champ ' + ty; } return ''; })()")
+        if not champ:
+            raise CDPErreur("aucun champ de saisie actif : clique d'abord dans le champ")
+        cdp.appeler("Input.insertText", {"text": texte[:2000]})
+    finally:
+        cdp.fermer()
+    return "texte saisi (" + str(len(texte[:2000])) + " caracteres) dans un " + str(champ)
+
+
+def nav_touche(cible):
+    slug = sans_accents(cible).replace("-", "_").replace(" ", "_")
+    if slug not in TOUCHES_NAV:
+        raise ValueError("touche non autorisee : " + str(cible))
+    key, code, vk, txt = TOUCHES_NAV[slug]
+    demarrer_navigateur()
+    t = cible_courante()
+    cdp = CDP(ws_cible(t))
+    try:
+        params = {"key": key, "code": code, "windowsVirtualKeyCode": vk, "nativeVirtualKeyCode": vk}
+        if txt:
+            cdp.appeler("Input.dispatchKeyEvent", dict(params, type="keyDown", text=txt))
+        else:
+            cdp.appeler("Input.dispatchKeyEvent", dict(params, type="rawKeyDown"))
+        cdp.appeler("Input.dispatchKeyEvent", dict(params, type="keyUp"))
+    finally:
+        cdp.fermer()
+    return "touche " + slug + " envoyee"
+
+
+def nav_defiler(cible):
+    slug = sans_accents(cible).replace(" ", "_").replace("-", "_")
+    if slug not in ("bas", "haut", "page_bas", "page_haut"):
+        raise ValueError("sens de defilement inconnu : " + str(cible))
+    scripts = {
+        "bas": "window.scrollBy(0, Math.round(window.innerHeight * 0.85)); true",
+        "haut": "window.scrollBy(0, -Math.round(window.innerHeight * 0.85)); true",
+        "page_bas": "window.scrollTo(0, document.documentElement.scrollHeight); true",
+        "page_haut": "window.scrollTo(0, 0); true",
+    }
+    demarrer_navigateur()
+    t = cible_courante()
+    cdp = CDP(ws_cible(t))
+    try:
+        _evaluer(cdp, scripts[slug])
+    finally:
+        cdp.fermer()
+    return "page defilee (" + slug.replace("_", " ") + ")"
+
+
+def nav_onglet(cible):
+    slug = sans_accents(cible).replace(" ", "_").replace("-", "_")
+    if slug not in ("nouveau", "fermer", "suivant", "precedent", "liste"):
+        raise ValueError("action d'onglet inconnue : " + str(cible))
+    demarrer_navigateur()
+    if slug == "liste":
+        pages = _pages()
+        if not pages:
+            return "aucun onglet ouvert"
+        lignes = []
+        for i, t in enumerate(pages[:20]):
+            marque = " (actif)" if t.get("id") == _CIBLE["id"] else ""
+            lignes.append(str(i + 1) + ". " + str(t.get("title") or "(sans titre)")[:80]
+                           + " — " + str(t.get("url") or "")[:120] + marque)
+        return "Onglets ouverts :\n" + "\n".join(lignes)
+    if slug == "nouveau":
+        t = _nouvelle_cible()
+        _CIBLE["id"] = t.get("id") or ""
+        activer_cible(t)
+        return "nouvel onglet ouvert"
+    pages = _pages()
+    if not pages:
+        raise CDPErreur("aucun onglet ouvert")
+    if slug == "fermer":
+        t = cible_courante()
+        _cdp_texte("/json/close/" + str(t["id"]), timeout=3)
+        _CIBLE["id"] = ""
+        reste = [x for x in _pages() if x.get("id") != t.get("id")]
+        if reste:
+            _CIBLE["id"] = reste[0]["id"]
+            activer_cible(reste[0])
+        return "onglet ferme"
+    actuel = cible_courante()
+    ids = [t["id"] for t in pages]
+    i = ids.index(actuel["id"]) if actuel["id"] in ids else 0
+    j = (i + (1 if slug == "suivant" else -1)) % len(pages)
+    nouveau = pages[j]
+    _CIBLE["id"] = nouveau["id"]
+    activer_cible(nouveau)
+    return "onglet actif : " + str(nouveau.get("title") or nouveau.get("url") or "")[:100]
+
+
+def nav_retour(cible=""):
+    demarrer_navigateur()
+    t = cible_courante()
+    cdp = CDP(ws_cible(t))
+    try:
+        _preparer_page(cdp)
+        h = cdp.appeler("Page.getNavigationHistory")
+        entrees = h.get("entries") or []
+        i = int(h.get("currentIndex") or 0)
+        if i <= 0 or not entrees:
+            return "aucune page precedente"
+        cdp.vider_evenements()
+        cdp.appeler("Page.navigateToHistoryEntry", {"entryId": entrees[i - 1]["id"]})
+        attendre_page(cdp, 8.0, "", str(entrees[i].get("url") or ""))
+    finally:
+        cdp.fermer()
+    return "page precedente ouverte"
+
+
+def nav_rafraichir(cible=""):
+    demarrer_navigateur()
+    t = cible_courante()
+    cdp = CDP(ws_cible(t))
+    try:
+        _preparer_page(cdp)
+        cdp.vider_evenements()
+        cdp.appeler("Page.reload")
+        attendre_page(cdp, 8.0, "", "")
+    finally:
+        cdp.fermer()
+    return "page rechargee"
+
+
+def nav_capture(cible=""):
+    demarrer_navigateur()
+    t = cible_courante()
+    cdp = CDP(ws_cible(t))
+    try:
+        r = cdp.appeler("Page.captureScreenshot", {"format": "png"})
+    finally:
+        cdp.fermer()
+    data = str(r.get("data") or "")
+    if not data:
+        raise CDPErreur("capture vide")
+    dossier = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Pictures" / "JARVIS"
+    dossier.mkdir(parents=True, exist_ok=True)
+    fichier = dossier / ("navigateur-" + datetime.now().strftime("%Y%m%d-%H%M%S") + ".png")
+    fichier.write_bytes(base64.b64decode(data))
+    return str(fichier)
+
+
 def executer(action, cible):
+    if action == "nav_ouvrir":
+        return nav_ouvrir(cible)
+    if action == "nav_lire":
+        return nav_lire(cible)
+    if action == "nav_cliquer":
+        return nav_cliquer(cible)
+    if action == "nav_taper":
+        return nav_taper(cible)
+    if action == "nav_touche":
+        return nav_touche(cible)
+    if action == "nav_defiler":
+        return nav_defiler(cible)
+    if action == "nav_onglet":
+        return nav_onglet(cible)
+    if action == "nav_retour":
+        return nav_retour(cible)
+    if action == "nav_rafraichir":
+        return nav_rafraichir(cible)
+    if action == "nav_capture":
+        return nav_capture(cible)
     if action == "ouvrir_url":
         return ouvrir_url(cible)
     if action == "ouvrir_dossier":
@@ -488,7 +1212,7 @@ def une_passe():
         print("[" + heure + "] " + action + (" " + str(cible)[:120] if cible else ""))
         try:
             resultat = executer(action, cible)
-            appel("POST", "/actions-pc", {"id": identifiant, "ok": True, "resultat": str(resultat)[:380]})
+            appel("POST", "/actions-pc", {"id": identifiant, "ok": True, "resultat": str(resultat)[:6000]})
             print("    ok : " + str(resultat)[:120])
         except Exception as e:  # noqa: BLE001 - on raconte l'echec, on ne masque rien
             appel("POST", "/actions-pc", {"id": identifiant, "ok": False, "resultat": type(e).__name__ + ": " + str(e)[:200]})
