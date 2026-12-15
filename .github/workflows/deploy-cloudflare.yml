@@ -93,10 +93,13 @@ jobs:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          JARVIS_MOT_DE_PASSE: ${{ secrets.JARVIS_MOT_DE_PASSE }}
+          CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
         run: |
           for nom in JARVIS_CLE GH_AGENT_TOKEN CODEBUFF_API_KEY \
             GEMINI_API_KEY GEMINI_API_KEY_2 GEMINI_API_KEY_3 GEMINI_API_KEYS \
-            GROQ_API_KEY SERPER_API_KEY GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_REFRESH_TOKEN; do
+            GROQ_API_KEY SERPER_API_KEY GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_REFRESH_TOKEN \
+            JARVIS_MOT_DE_PASSE CLAUDE_API_KEY; do
             val="${!nom:-}"
             if [ -z "$val" ]; then continue; fi
             if printf '%s' "$val" | npx --yes wrangler@4 secret put "$nom" >/dev/null 2>&1; then

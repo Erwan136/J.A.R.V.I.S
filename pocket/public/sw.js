@@ -2,8 +2,15 @@
 const CACHE = "jarvis-coquille-v65";
 const STATIQUES = ["/", "/cockpit", "/agents_page", "/atelier_page?v=178", "/espace.js?v=178", "/espace.css?v=178", "/coquille.css?v=178", "/coquille.js?v=178", "/bureau.css?v=178", "/bureau.js?v=178", "/polices/inter.woff2", "/polices/newsreader.woff2", "/icons/logo-jarvis-192.png", "/icons/logo-jarvis-512.png", "/icons/logo-jarvis-180.png", "/icons/logo-jarvis-64.png"];
 
+function gardable(r) {
+  return !!r && r.ok && !r.redirected && r.type !== "opaqueredirect";
+}
+
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(STATIQUES)).catch(() => {}).then(() => self.skipWaiting()));
+  // On ne garde que de vraies pages : jamais la page de connexion ni un refus.
+  e.waitUntil(caches.open(CACHE).then((c) => Promise.all(STATIQUES.map((u) =>
+    fetch(u, { cache: "no-store" }).then((r) => (gardable(r) ? c.put(u, r) : null)).catch(() => null),
+  ))).catch(() => {}).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
@@ -13,12 +20,15 @@ self.addEventListener("fetch", (e) => {
   if (req.method !== "GET") return;
   const u = new URL(req.url);
   if (u.origin !== location.origin) return;
+  if (/^\/(connexion|acces)/.test(u.pathname)) return;
   if (/^\/(ask|espace|google(?:\/|$)|health|stt|tts|fil|sante|agents(?:\/|$)|atelier(?:\/|$)|propositions|brief|sauvegardes|memoire|preferences)/.test(u.pathname)) return;
   if (req.mode === "navigate") {
     e.respondWith(
       fetch(req, { cache: "no-store" }).then((r) => {
-        const c = r.clone();
-        caches.open(CACHE).then((k) => k.put(req, c)).catch(() => {});
+        if (gardable(r)) {
+          const c = r.clone();
+          caches.open(CACHE).then((k) => k.put(req, c)).catch(() => {});
+        }
         return r;
       }).catch(() => caches.match(req).then((r) => r || caches.match("/"))),
     );
@@ -28,8 +38,10 @@ self.addEventListener("fetch", (e) => {
     e.respondWith(
       caches.match(req).then((hit) => {
         const reseau = fetch(req).then((r) => {
-          const c = r.clone();
-          caches.open(CACHE).then((k) => k.put(req, c)).catch(() => {});
+          if (gardable(r)) {
+            const c = r.clone();
+            caches.open(CACHE).then((k) => k.put(req, c)).catch(() => {});
+          }
           return r;
         }).catch(() => hit);
         return hit || reseau;

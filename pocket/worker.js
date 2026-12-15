@@ -493,14 +493,6 @@ const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
 
-const CHEMINS_PRIVES = [
-  "/ask", "/last", "/stt", "/tts", "/sauvegardes", "/propositions", "/atelier", "/sites",
-  "/fil", "/faits", "/souvenirs", "/diag", "/ecole", "/ecole-sync",
-  "/tg-envoi", "/tg-chats", "/gemini-lien", "/espace", "/pouls", "/actions-pc",
-  "/agent-cle", "/memoire", "/dim", "/preferences", "/widget", "/widget-boutons",
-  "/capture", "/captures", "/webhook", "/agents",
-  "/chats", "/projets", "/connecteurs",
-];
 
 function lireCookie(request, nom) {
   const brut = request.headers.get("Cookie") || "";
@@ -587,6 +579,187 @@ async function creerSession(env) {
     .bind(jeton, maintenant.toISOString(), expire).run();
   return jeton;
 }
+
+/* ---------- porte d'entree : tout le site demande le mot de passe ----------
+   Seuls restent ouverts la page de connexion, ce qu'elle affiche (icones,
+   polices, manifeste), le controle de sante (version reduite) et le webhook
+   Telegram. Le reste exige une session (cookie) ou une cle machine
+   (X-Token / ?k= / ?t=) : l'agent PC, les widgets iPhone et GitHub Actions
+   continuent donc de passer avec leurs propres cles. */
+const CHEMINS_PUBLICS = new Set([
+  "/connexion", "/acces", "/health", "/tg-webhook",
+  "/manifest.webmanifest", "/sw.js", "/favicon.ico",
+]);
+const PREFIXES_PUBLICS = ["/icons/", "/polices/"];
+
+function cheminPublic(chemin) {
+  return CHEMINS_PUBLICS.has(chemin) || PREFIXES_PUBLICS.some((p) => chemin.startsWith(p));
+}
+
+function estNavigation(request) {
+  if (request.method !== "GET" && request.method !== "HEAD") return false;
+  if (request.headers.get("Sec-Fetch-Mode") === "navigate") return true;
+  return (request.headers.get("Accept") || "").includes("text/html");
+}
+
+// Ne renvoie qu'un chemin local : jamais "//autre-site" ni une URL complete.
+function suiteSure(brut) {
+  const s = String(brut || "");
+  if (!s.startsWith("/") || s.startsWith("//") || s.startsWith("/\\")) return "/";
+  if (s.startsWith("/connexion")) return "/";
+  return s.slice(0, 500);
+}
+
+function motDePasseSecret(env) {
+  return String((env && env.JARVIS_MOT_DE_PASSE) || "").trim();
+}
+
+// Comparaison a duree constante : on compare les empreintes, pas les textes.
+async function egalSecret(a, b) {
+  const h = async (s) => hexa(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(s))));
+  const [x, y] = await Promise.all([h(a), h(b)]);
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x.charCodeAt(i) ^ y.charCodeAt(i);
+  return diff === 0;
+}
+
+// Anti force brute : au-dela de 8 essais rates en 15 minutes, l'adresse attend.
+const ESSAIS_MAX = 8;
+const ESSAIS_FENETRE_MS = 15 * 60 * 1000;
+
+function adresseClient(request) {
+  return request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For") || "inconnue";
+}
+
+async function essaisRates(env, ip) {
+  try {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS acces_essais (ip TEXT, quand INTEGER)").run();
+    const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM acces_essais WHERE ip = ? AND quand > ?")
+      .bind(ip, Date.now() - ESSAIS_FENETRE_MS).first();
+    return Number(r && r.n) || 0;
+  } catch (e) {
+    return 0;
+  }
+}
+
+async function noterEssai(env, ip, reussi) {
+  try {
+    if (reussi) {
+      await env.DB.prepare("DELETE FROM acces_essais WHERE ip = ?").bind(ip).run();
+    } else {
+      await env.DB.prepare("INSERT INTO acces_essais (ip, quand) VALUES (?, ?)").bind(ip, Date.now()).run();
+      await env.DB.prepare("DELETE FROM acces_essais WHERE quand < ?").bind(Date.now() - ESSAIS_FENETRE_MS).run();
+    }
+  } catch (e) { /* le compteur ne doit jamais bloquer la connexion */ }
+}
+
+/* ---------- cle Claude : parler a JARVIS, rien d'autre ----------
+   Secret Cloudflare CLAUDE_API_KEY, envoye en "Authorization: Bearer ...".
+   Elle n'ouvre QUE POST /ask, et dans ce cas JARVIS n'a acces qu'a ses outils
+   de lecture : pas d'action sur le PC, pas d'ecriture dans l'espace, pas de
+   modification du code, pas de Telegram. Pour la couper : supprimer le secret. */
+const OUTILS_CLAUDE = new Set([
+  "recherche_web", "wikipedia", "actualites", "vacances", "change", "meteo",
+  "vent_lancieux", "cinema_richardais", "lire_site", "espace_lister",
+  "retenir", "retenir_relation",
+]);
+
+async function cleClaudeValide(request, env) {
+  const attendue = String((env && env.CLAUDE_API_KEY) || "").trim();
+  if (attendue.length < 20) return false;
+  const m = /^Bearer\s+(.+)$/i.exec(request.headers.get("Authorization") || "");
+  if (!m) return false;
+  return await egalSecret(m[1].trim(), attendue);
+}
+
+function envClaude(env) {
+  return Object.create(env, { __claude: { value: true } });
+}
+
+async function accesAutorise(request, url, env) {
+  return (await sessionValide(request, env)) || (await jetonMachineValide(request, url, env));
+}
+
+const PAGE_CONNEXION = `<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="robots" content="noindex, nofollow" />
+<meta name="theme-color" content="#05080d" />
+<title>J.A.R.V.I.S. — connexion</title>
+<link rel="icon" href="/icons/favicon-64.png" />
+<link rel="apple-touch-icon" href="/icons/logo-jarvis-180.png" />
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #05080d; color: #dbe7f3;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { min-height: 100%; display: grid; place-items: center; padding: 24px; }
+  .boite { width: min(400px, 100%); border: 1px solid rgba(95, 230, 255, 0.25); border-radius: 14px;
+    background: #070d16; padding: 28px 24px; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6); }
+  img { width: 56px; height: 56px; display: block; margin: 0 auto 14px; border-radius: 12px; }
+  h1 { font-size: 13px; letter-spacing: 0.3em; color: #5fe6ff; margin: 0 0 8px; font-weight: 500; text-align: center; }
+  p { font-size: 13px; line-height: 1.6; color: #8a9bb0; margin: 0 0 18px; text-align: center; }
+  input { width: 100%; background: #03080e; border: 1px solid #1d2b3a; border-radius: 8px; color: #dbe7f3;
+    font-size: 16px; padding: 13px 14px; outline: none; }
+  input:focus { border-color: #5fe6ff; }
+  button { width: 100%; margin-top: 12px; height: 46px; border: 0; border-radius: 8px; background: #5fe6ff;
+    color: #031018; font-size: 13px; letter-spacing: 0.18em; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: 0.6; cursor: wait; }
+  .erreur { color: #ff6b6b; font-size: 12px; margin-top: 12px; min-height: 16px; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <form class="boite" id="f" autocomplete="on">
+    <img src="/icons/logo-jarvis-180.png" alt="" />
+    <h1 id="titre">ACCÈS RESTREINT</h1>
+    <p id="texte">Entre ton mot de passe pour ouvrir JARVIS.</p>
+    <input type="text" name="username" value="jarvis" autocomplete="username" hidden />
+    <input id="mdp" type="password" name="password" autocomplete="current-password" placeholder="mot de passe" required autofocus />
+    <button id="ok" type="submit">ENTRER</button>
+    <div class="erreur" id="err"></div>
+  </form>
+</main>
+<script>
+(function () {
+  var suite = new URLSearchParams(location.search).get("suite") || "/";
+  if (suite.charAt(0) !== "/" || suite.charAt(1) === "/" || suite.charAt(1) === "\\\\") suite = "/";
+  var f = document.getElementById("f"), mdp = document.getElementById("mdp");
+  var ok = document.getElementById("ok"), err = document.getElementById("err");
+  fetch("/acces", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (d) {
+    if (d.connecte) { location.replace(suite); return; }
+    if (!d.configure) {
+      document.getElementById("titre").textContent = "PREMIÈRE OUVERTURE";
+      document.getElementById("texte").textContent = "Choisis un mot de passe pour protéger JARVIS. Note-le : il n'est pas récupérable.";
+      mdp.setAttribute("autocomplete", "new-password");
+      ok.textContent = "DÉFINIR LE MOT DE PASSE";
+    }
+  }).catch(function () {});
+  f.addEventListener("submit", function (e) {
+    e.preventDefault();
+    ok.disabled = true;
+    err.textContent = "vérification…";
+    fetch("/acces", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ motdepasse: mdp.value })
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) { return { r: r, d: d }; });
+    }).then(function (x) {
+      if (x.r.ok) { location.replace(suite); return; }
+      err.textContent = x.d.erreur || ("refus " + x.r.status);
+      ok.disabled = false;
+      mdp.select();
+    }).catch(function () {
+      err.textContent = "réseau indisponible, réessaie";
+      ok.disabled = false;
+    });
+  });
+})();
+</script>
+</body>
+</html>`;
 
 
 const CORS = {
@@ -4607,6 +4780,9 @@ async function lireDocument(env, b64, mime) {
 
 async function executerOutil(nom, args, env, attente) {
   const a0 = args || {};
+  if (env && env.__claude && !OUTILS_CLAUDE.has(nom)) {
+    return "Outil " + nom + " refuse : la cle Claude ne permet que la lecture. Reponds sans agir.";
+  }
   if (nom === "retenir_relation") {
     try {
       const r = await relationsRetenir(env, a0.sujet, a0.lien, a0.objet, "conversation");
@@ -5798,7 +5974,10 @@ export default {
       if (!env.DB) return json({ erreur: "pas de base" }, 500);
       try {
         await accesPreparer(env);
-        const configure = await accesConfigure(env);
+        // Le secret Cloudflare JARVIS_MOT_DE_PASSE, s'il existe, remplace le
+        // mot de passe choisi dans l'application.
+        const secret = motDePasseSecret(env);
+        const configure = !!secret || await accesConfigure(env);
         if (request.method === "GET") {
           return json({ configure, connecte: configure ? await sessionValide(request, env) : false });
         }
@@ -5834,10 +6013,18 @@ export default {
           });
         }
         const motdepasse = String(b.motdepasse || "").trim();
-        if (motdepasse.length < 4) {
-          return json({ erreur: "mot de passe trop court (4 caracteres minimum)" }, 400);
+        const ip = adresseClient(request);
+        if ((await essaisRates(env, ip)) >= ESSAIS_MAX) {
+          return json({ erreur: "trop d'essais, réessaie dans 15 minutes" }, 429);
         }
-        if (!configure) {
+        if (secret) {
+          if (!(await egalSecret(motdepasse, secret))) {
+            await noterEssai(env, ip, false);
+            return json({ erreur: "mot de passe incorrect" }, 403);
+          }
+        } else if (motdepasse.length < 4) {
+          return json({ erreur: "mot de passe trop court (4 caracteres minimum)" }, 400);
+        } else if (!configure) {
           const sel = hexa(crypto.getRandomValues(new Uint8Array(12)));
           const empreinte = await empreinteMotDePasse(motdepasse, sel);
           await env.DB.prepare(
@@ -5847,10 +6034,12 @@ export default {
         } else {
           const r = await env.DB.prepare("SELECT sel, empreinte FROM acces WHERE id = 1").first();
           const essai = await empreinteMotDePasse(motdepasse, (r && r.sel) || "");
-          if (!r || essai !== r.empreinte) {
+          if (!r || !(await egalSecret(essai, r.empreinte || ""))) {
+            await noterEssai(env, ip, false);
             return json({ erreur: "mot de passe incorrect" }, 403);
           }
         }
+        await noterEssai(env, ip, true);
         const jeton = await creerSession(env);
         return new Response(JSON.stringify({ ok: true, configure: true }), {
           status: 200,
@@ -5865,10 +6054,27 @@ export default {
       }
     }
 
-    if (CHEMINS_PRIVES.some((c) => url.pathname === c || url.pathname.startsWith(c + "/"))) {
-      if (!(await sessionValide(request, env)) && !(await jetonMachineValide(request, url, env))) {
-        return json({ erreur: "mot de passe requis", acces: true }, 401);
+    if (url.pathname === "/connexion" && (request.method === "GET" || request.method === "HEAD")) {
+      return new Response(PAGE_CONNEXION, {
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Frame-Options": "DENY",
+          "Referrer-Policy": "same-origin",
+        },
+      });
+    }
+
+    // Porte d'entree : sans session ni cle machine, une page renvoie vers la
+    // connexion et une API repond 401.
+    const parClaude = url.pathname === "/ask" && request.method === "POST" && await cleClaudeValide(request, env);
+    if (!parClaude && !cheminPublic(url.pathname) && !(await accesAutorise(request, url, env))) {
+      if (estNavigation(request)) {
+        const suite = suiteSure(url.pathname + url.search);
+        const cible = url.origin + "/connexion" + (suite === "/" ? "" : "?suite=" + encodeURIComponent(suite));
+        return new Response(null, { status: 302, headers: { Location: cible, "Cache-Control": "no-store" } });
       }
+      return json({ erreur: "mot de passe requis", acces: true }, 401);
     }
 
     const repClaude = await claudeApi(request, env, url);
@@ -6495,6 +6701,10 @@ export default {
     }
 
     if (url.pathname === "/health") {
+      // Sans connexion : juste de quoi verifier un deploiement, rien de prive.
+      if (!(await accesAutorise(request, url, env))) {
+        return json({ ok: true, version: VERSION, automatique: true, serper: !!env.SERPER_API_KEY });
+      }
       await quotaCharger(env);
       let ecoleInfo = null;
       try {
@@ -7224,8 +7434,9 @@ export default {
       let texte = "";
       let canal = "telephone";
       const debutRequete = Date.now();
+      if (parClaude) env = envClaude(env);
       try {
-        if (env.APP_TOKEN) {
+        if (env.APP_TOKEN && !parClaude) {
           const donne = url.searchParams.get("t") || request.headers.get("X-Token") || "";
           if (donne !== env.APP_TOKEN) return json({ erreur: "jeton invalide" }, 401);
         }
@@ -7257,7 +7468,7 @@ export default {
 
         if (!matiere || MATIERES_REV.indexOf(matiere) < 0) matiere = "";
         canal = revisions ? ("revisions" + (matiere ? ":" + matiere : ""))
-          : (chatId && chatId !== "principal" ? "chat:" + chatId : "telephone");
+          : (chatId && chatId !== "principal" ? "chat:" + chatId : (parClaude ? "claude" : "telephone"));
         const documents = projetId > 0 ? await projetDocumentsTexte(env, projetId) : "";
         await quotaCharger(env);
         const secoursPret = !!secoursGratuit(env);
@@ -7266,7 +7477,7 @@ export default {
 
         // Ordres nets (« ouvre ecoledirecte.com », « eteins le pc ») : on agit
         // directement, sans laisser le modele repondre qu'il ne peut pas.
-        const ordre = commandeDirecte(texte);
+        const ordre = parClaude ? null : commandeDirecte(texte);
         if (ordre && !image && !revisions) {
           try {
             const ouvrir = ordre.outil === "ouvrir" ? String(ordre.args.url || "") : "";
