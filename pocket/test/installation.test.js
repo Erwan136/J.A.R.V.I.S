@@ -51,7 +51,13 @@ test("la coquille claire (barre latérale, projets, connecteurs) est branchée",
   assert.ok(fs.existsSync(new URL("../public/connecter_google.py", ici)), "le script est servi par l'application");
   assert.ok(fs.existsSync(new URL("../public/jarvis-google.zip", ici)), "le dossier Google est telechargeable");
   assert.ok(fs.existsSync(new URL("../public/connecter_google.cmd", ici)), "le lanceur Windows existe");
-  assert.deepEqual(fs.readFileSync(new URL("../public/connecter_google.py", ici)), fs.readFileSync(new URL("../../connecter_google.py", ici)), "le script servi est identique a la source");
+  // La source racine n'est pas suivie par git : sur une copie propre (CI), on
+  // vérifie seulement que le script servi est bien celui de l'application.
+  const sourceGoogle = new URL("../../connecter_google.py", ici);
+  if (fs.existsSync(sourceGoogle)) {
+    assert.deepEqual(fs.readFileSync(new URL("../public/connecter_google.py", ici)), fs.readFileSync(sourceGoogle), "le script servi est identique a la source");
+  }
+  assert.match(lire("../public/connecter_google.py"), /google_token\.json/, "le script Google servi est complet");
   assert.doesNotMatch(bureau, /C:\/Users\/Antoine/, "aucun chemin d'une autre machine dans le guide");
   assert.match(page, /id="lat-agents"/, "le + des missions ouvre la page des agents");
   assert.match(page, /<button class="lat-lien" id="lat-atelier"/, "Atelier ouvre une vue interne");
@@ -143,6 +149,25 @@ test("v178 : comptes rendus lisibles et suivi sans écrasement", () => {
   // Le voile des modales ne floute plus l'arrière-plan (artéfact de duplication).
   assert.doesNotMatch(coquilleCss, /\.voile \{[^}]*backdrop-filter: blur/);
   assert.match(coquilleCss, /\.voile \{[^}]*backdrop-filter: none/, "le voile neutralise le flou hérité de la page");
+});
+
+test("v179 : un seul suivi de mission à la fois et pas de redessin inutile", () => {
+  const bureau = lire("../public/bureau.js");
+
+  // Un clic sur « Reprendre le suivi » pendant une requête en vol ne crée plus
+  // une deuxième chaîne de requêtes : chaque chaîne porte un jeton de génération.
+  assert.match(bureau, /let agentGen = 0;/);
+  assert.match(bureau, /let rapportGen = 0;/);
+  assert.match(bureau, /const gen = agentGen;/);
+  assert.match(bureau, /const gen = rapportGen;/);
+  assert.match(bureau, /if \(gen === agentGen\) agentTimer = setTimeout\(tour, delai\);/);
+  assert.match(bureau, /if \(gen === rapportGen\) rapportTimer = setTimeout\(tour, delai\);/);
+  assert.doesNotMatch(bureau, /if \(agentTimer\) agentTimer = setTimeout/, "l'ancienne chaîne ne replanifie plus");
+  assert.doesNotMatch(bureau, /if \(rapportTimer\) rapportTimer = setTimeout/, "l'ancien compte rendu ne replanifie plus");
+
+  // Le compte rendu en direct ne se redessine que quand la mission change.
+  assert.match(bureau, /function cleMission\(/);
+  assert.match(bureau, /cleMission\(d\.mission\) !== rapportCle/);
 });
 
 test("la page et le service worker servent la même version", () => {

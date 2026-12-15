@@ -526,9 +526,11 @@
   ];
   let agentTimer = null;
   let agentEssais = 0;
+  let agentGen = 0;
   let agentVu = "";
 
   function stopAgent() {
+    agentGen += 1;
     if (agentTimer) { clearTimeout(agentTimer); clearInterval(agentTimer); agentTimer = null; }
   }
 
@@ -625,11 +627,15 @@
      peut durer 50 s) réessaie avec un délai qui grandit et le dit à l’écran. */
   function suivreAgent(id) {
     stopAgent();
+    // Jeton de génération : si un autre suivi démarre pendant qu'une requête
+    // est en vol, l'ancienne chaîne s'arrête au lieu de replanifier en double.
+    const gen = agentGen;
     agentEssais = 0;
     const tour = async () => {
       let delai = 1500;
       try {
         const d = await api("/agents/run", { method: "POST", body: { id } });
+        if (gen !== agentGen) return;
         agentEssais = 0;
         if (!d.mission) { stopAgent(); return; }
         rendreAgent(d.mission);
@@ -640,6 +646,7 @@
           return;
         }
       } catch (e) {
+        if (gen !== agentGen) return;
         agentEssais += 1;
         suiviEnAttente(e.message, agentEssais);
         delai = Math.min(8000, 1500 * Math.pow(2, Math.min(agentEssais, 3)));
@@ -649,7 +656,7 @@
           return;
         }
       }
-      if (agentTimer) agentTimer = setTimeout(tour, delai);
+      if (gen === agentGen) agentTimer = setTimeout(tour, delai);
     };
     agentTimer = setTimeout(tour, 1500);
   }
@@ -890,10 +897,22 @@
   let rapportTimer = null;
   let rapportEssais = 0;
   let rapportId = "";
+  let rapportGen = 0;
+  let rapportCle = "";
 
   function stopRapport() {
+    rapportGen += 1;
     if (rapportTimer) { clearTimeout(rapportTimer); rapportTimer = null; }
     rapportEssais = 0;
+  }
+
+  // Signature de ce qui est affiché : un pas sans changement ne redessine
+  // rien (le texte sélectionné et les détails ouverts restent en place).
+  function cleMission(m) {
+    return JSON.stringify([
+      m.statut || "", m.progression || 0, m.erreur || "",
+      (m.plan || []).map((t) => t.resultat || ""), m.reponse || "",
+    ]);
   }
 
   function texteRapport(m) {
@@ -914,21 +933,24 @@
      répond pas, il réessaie de plus en plus espacé au lieu de se figer. */
   function suivreRapport(id) {
     stopRapport();
+    const gen = rapportGen;
     const tour = async () => {
       let delai = 2000;
       try {
         const d = await api("/agents/run", { method: "POST", body: { id } });
+        if (gen !== rapportGen) return;
         rapportEssais = 0;
         if (!d.mission) { stopRapport(); return; }
         if (window.coquilleMissionMaj) window.coquilleMissionMaj(d.mission);
         const zone = $("vue-rapport");
-        if (rapportId === String(id) && zone && !zone.hidden) rendreRapport(d.mission);
+        if (rapportId === String(id) && zone && !zone.hidden && cleMission(d.mission) !== rapportCle) rendreRapport(d.mission);
         if (d.mission.statut === "fini" || d.mission.erreur) {
           stopRapport();
           if (window.coquilleMissions) window.coquilleMissions();
           return;
         }
       } catch (e) {
+        if (gen !== rapportGen) return;
         rapportEssais += 1;
         const attente = $("rapport-attente");
         if (attente) attente.textContent = "En attente du serveur (essai " + rapportEssais + ") : " + e.message;
@@ -939,7 +961,7 @@
           return;
         }
       }
-      if (rapportTimer) rapportTimer = setTimeout(tour, delai);
+      if (gen === rapportGen) rapportTimer = setTimeout(tour, delai);
     };
     rapportTimer = setTimeout(tour, 1800);
   }
@@ -955,6 +977,7 @@
   function rendreRapport(m) {
     const zone = $("vue-rapport");
     if (!zone || !m) return;
+    rapportCle = cleMission(m);
     const fini = m.statut === "fini";
     const actif = !fini && !m.erreur;
     const plan = m.plan || [];
