@@ -488,7 +488,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v176";
+const VERSION = "v178";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -3770,6 +3770,7 @@ async function filTable(env) {
   await env.DB.prepare(
     "CREATE TABLE IF NOT EXISTS fil (id INTEGER PRIMARY KEY AUTOINCREMENT, canal TEXT, role TEXT, texte TEXT, cree TEXT)",
   ).run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_fil_canal ON fil(canal, id)").run();
   filPret = true;
 }
 
@@ -3804,6 +3805,23 @@ async function filLire(env, limite, canal) {
   }
 }
 
+// Fil partage (conversation principale, autres appareils, Telegram) : jamais
+// les conversations isolees « chat:<id> » ni les revisions. Sert de contexte
+// uniquement a la conversation principale et jamais aux chats isoles.
+async function filLirePartage(env, limite) {
+  if (!env.DB) return [];
+  try {
+    await filTable(env);
+    const l = Math.min(Math.max(Number(limite) || 24, 1), 200);
+    const r = await env.DB.prepare(
+      "SELECT canal, role, texte, cree FROM fil WHERE canal NOT LIKE 'chat:%' AND canal NOT LIKE 'revisions%' ORDER BY id DESC LIMIT ?",
+    ).bind(l).all();
+    return (r.results || []).reverse();
+  } catch (e) {
+    return [];
+  }
+}
+
 // Derniers echanges de revision, toutes matieres confondues : ils servent
 // aussi de memoire dans les modes Questions et Conversation.
 async function filLireRevisions(env, limite) {
@@ -3824,12 +3842,17 @@ async function filEcrire(env, canal, role, texte) {
   if (!env.DB) return 0;
   const t = String(texte == null ? "" : texte).trim();
   if (!t) return 0;
+  const c = String(canal || "autre").slice(0, 40);
   try {
     await filTable(env);
     await env.DB.prepare("INSERT INTO fil (canal, role, texte, cree) VALUES (?, ?, ?, ?)")
-      .bind(String(canal || "autre").slice(0, 40), role === "assistant" ? "assistant" : "user",
-        t.slice(0, 1500), new Date().toISOString()).run();
-    await env.DB.prepare("DELETE FROM fil WHERE id NOT IN (SELECT id FROM fil ORDER BY id DESC LIMIT 400)").run();
+      .bind(c, role === "assistant" ? "assistant" : "user",
+        t.slice(0, 6000), new Date().toISOString()).run();
+    // On borne par conversation : un menage global effacait les messages des
+    // autres chats au bout de 400 lignes, sans prevenir.
+    await env.DB.prepare(
+      "DELETE FROM fil WHERE canal = ? AND id NOT IN (SELECT id FROM fil WHERE canal = ? ORDER BY id DESC LIMIT 400)",
+    ).bind(c, c).run();
     return 1;
   } catch (e) {
     return 0;
@@ -4929,12 +4952,12 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
   const isole = ici.indexOf("chat:") === 0;
   const [memes, fil, revRecents] = await Promise.all([
     filLire(env, 24, ici),
-    estRev(ici) || isole ? Promise.resolve([]) : filLire(env, 120),
+    estRev(ici) || isole ? Promise.resolve([]) : filLirePartage(env, 120),
     estRev(ici) || isole ? Promise.resolve([]) : filLireRevisions(env, 10),
   ]);
   const autres = estRev(ici) || isole ? [] : filPertinent(fil.filter((m) => {
     const c = m.canal || "telephone";
-    return c !== ici && !estRev(c);
+    return c !== ici && !estRev(c) && c.indexOf("chat:") !== 0;
   }), texte, 20);
   // Hors revisions, apercu des revisions recentes : ce qui a ete travaille
   // dans l'onglet Revisions doit rester connu dans les autres modes.
@@ -5278,12 +5301,12 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
   const isole = ici.indexOf("chat:") === 0;
   const [memes, fil, revRecents] = await Promise.all([
     filLire(env, 24, ici),
-    estRev(ici) || isole ? Promise.resolve([]) : filLire(env, 120),
+    estRev(ici) || isole ? Promise.resolve([]) : filLirePartage(env, 120),
     estRev(ici) || isole ? Promise.resolve([]) : filLireRevisions(env, 10),
   ]);
   const autres = estRev(ici) || isole ? [] : filPertinent(fil.filter((m) => {
     const c = m.canal || "telephone";
-    return c !== ici && !estRev(c);
+    return c !== ici && !estRev(c) && c.indexOf("chat:") !== 0;
   }), texte, 20);
   // Hors revisions, apercu des revisions recentes : ce qui a ete travaille
   // dans l'onglet Revisions doit rester connu dans les autres modes.
@@ -7060,7 +7083,9 @@ export default {
       // Le fil vivant est la source de verite depuis la v134 ; histo ne
       // servait plus qu'aux anciennes conversations. On relit donc fil pour
       // retrouver la conversation apres un rechargement, sans les revisions.
-      const fil = await filLire(env, 120);
+      // Seule la conversation principale : les chats isoles (chat:<id>) ne
+      // doivent pas fuiter dans le fil partage.
+      const fil = await filLire(env, 120, "telephone");
       const messages = fil
         .filter((m) => !/^revisions/.test(String(m.canal || "")))
         .slice(-combien);

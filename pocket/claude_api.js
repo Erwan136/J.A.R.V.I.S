@@ -369,9 +369,10 @@ export async function claudeApi(request, env, url) {
     if (p === "/projets/docs" && methode === "DELETE") {
       const id = Number(url.searchParams.get("id")) || 0;
       await preparer(env);
-      const doc = await env.DB.prepare("SELECT id FROM projet_docs WHERE id = ?").bind(id).first();
+      const doc = await env.DB.prepare("SELECT id, projet_id FROM projet_docs WHERE id = ?").bind(id).first();
       if (!doc) return reponse({ erreur: "document inconnu" }, 404);
       await env.DB.prepare("DELETE FROM projet_docs WHERE id = ?").bind(id).run();
+      await env.DB.prepare("UPDATE projets_chat SET maj = ? WHERE id = ?").bind(maintenant(), doc.projet_id).run();
       return reponse({ ok: true, id });
     }
 

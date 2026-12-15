@@ -171,6 +171,18 @@ test("les documents sont bornes et valides", async () => {
   assert.ok(contexte.length <= 18000, "le contexte reste borne");
 });
 
+test("retirer un document met a jour la date du projet", async () => {
+  const env = { DB: new D1() };
+  const projet = (await appel(env, "/projets", "POST", { titre: "Projet doc" })).corps.projet;
+  const doc = (await appel(env, "/projets/docs", "POST", { projet_id: projet.id, nom: "a.txt", texte: "bonjour" })).corps.doc;
+  env.DB.db.prepare("UPDATE projets_chat SET maj = '2000-01-01T00:00:00.000Z' WHERE id = ?").run(projet.id);
+  const r = await appel(env, "/projets/docs?id=" + doc.id, "DELETE");
+  assert.equal(r.statut, 200);
+  const maj = env.DB.db.prepare("SELECT maj FROM projets_chat WHERE id = ?").get(projet.id).maj;
+  assert.ok(maj > "2000-01-01T00:00:00.000Z", "la date du projet bouge apres le retrait");
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS n FROM projet_docs WHERE id = ?").get(doc.id).n, 0);
+});
+
 test("supprimer un projet detache ses conversations sans les effacer", async () => {
   const env = { DB: new D1() };
   const projet = (await appel(env, "/projets", "POST", { titre: "Projet test" })).corps.projet;

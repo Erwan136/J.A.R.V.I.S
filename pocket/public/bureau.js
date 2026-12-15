@@ -29,6 +29,10 @@
     }
     return fetch(chemin, opt).then(async (r) => {
       const d = await r.json().catch(() => ({}));
+      if (r.status === 401) {
+        // Session expirée : l'écran d'accès doit reprendre la main.
+        try { location.reload(); } catch (e) { /* page en cours de fermeture */ }
+      }
       if (!r.ok || d.erreur) throw new Error(d.erreur || ("erreur " + r.status));
       return d;
     });
@@ -59,6 +63,16 @@
 
   function blancs(texte) {
     return esc(texte).replace(/\n/g, "<br>");
+  }
+
+  /* Rendu markdown (global `md` de la page principale, qui échappe le HTML
+     avant de convertir). Repli sur le texte brut si la page ne l'expose pas. */
+  function mdTexte(texte) {
+    const t = String(texte == null ? "" : texte);
+    if (typeof window.md === "function") {
+      try { return window.md(t); } catch (e) { /* repli */ }
+    }
+    return "<p>" + blancs(t) + "</p>";
   }
 
   /* ---------- feuille modale ---------- */
@@ -512,6 +526,7 @@
   ];
   let agentTimer = null;
   let agentEssais = 0;
+  let agentVu = "";
 
   function stopAgent() {
     if (agentTimer) { clearTimeout(agentTimer); clearInterval(agentTimer); agentTimer = null; }
@@ -520,6 +535,7 @@
   function dessinerAgents() {
     const zone = $("vue-agents");
     if (!zone) return;
+    agentVu = "";
     zone.innerHTML = page("Agents", "Une mission, plusieurs rôles, une réponse vérifiée.",
       '<section class="carte"><form class="champ-carte" id="agent-form">'
       + '<textarea id="agent-but" maxlength="600" placeholder="Ex. Prépare un plan de révision de 3 jours pour un contrôle de maths en 3e."></textarea>'
@@ -559,6 +575,7 @@
         return '<button class="hist-ligne" type="button" data-mission="' + esc(m.id) + '"><span>' + esc(m.but || "mission") + "</span><em>"
           + (fini ? "terminée" : m.erreur ? "arrêtée" : progressionMission(m) + " %") + "</em></button>";
       }).join("") : '<div class="vide-page">Aucune mission pour l’instant.</div>';
+      zone.querySelectorAll(".hist-ligne").forEach((l) => l.classList.toggle("actif", l.dataset.mission === agentVu));
       // Une mission interrompue par un rechargement reprend toute seule.
       if (!agentTimer) {
         const active = liste.find((m) => m.statut !== "fini" && !m.erreur);
@@ -592,8 +609,15 @@
   async function ouvrirAgent(id) {
     try {
       const d = await api("/agents?id=" + encodeURIComponent(id));
-      rendreAgent(d.mission);
-      if (d.mission && d.mission.statut !== "fini" && !d.mission.erreur) suivreAgent(d.mission.id);
+      if (!d.mission) return;
+      if (d.mission.statut !== "fini" && !d.mission.erreur) {
+        rendreAgent(d.mission);
+        suivreAgent(d.mission.id);
+      } else {
+        // Consulter une mission terminée ne doit pas être écrasé par le suivi d'une autre.
+        stopAgent();
+        rendreAgent(d.mission);
+      }
     } catch (e) { toast(e.message); }
   }
 
@@ -696,9 +720,20 @@
       + (enCours ? '<div class="barre-progres"><i style="width:' + Math.max(4, progres) + '%"></i></div>' : "")
       + (m.erreur ? '<p class="feuille-sortie ko">' + esc(m.erreur) + "</p>" : "")
       + (enCours ? '<button class="bouton" type="button" id="agent-reprendre">Reprendre le suivi</button>' : "")
-      + (fini && m.reponse ? '<pre class="pre-reponse">' + blancs(m.reponse) + "</pre>" : "");
+      + (fini && m.reponse ? '<div class="md reponse-agent">' + mdTexte(m.reponse) + "</div>" : "");
     const reprendre = $("agent-reprendre");
     if (reprendre) reprendre.onclick = () => { suivreAgent(m.id); toast("Suivi relancé"); };
+    if (window.coquilleMissionMaj) window.coquilleMissionMaj(m);
+    // La ligne de l'historique suit l'avancement et marque la mission affichée.
+    agentVu = String(m.id);
+    document.querySelectorAll("#agent-historique .hist-ligne").forEach((l) => {
+      const moi = l.dataset.mission === String(m.id);
+      l.classList.toggle("actif", moi);
+      if (moi) {
+        const em = l.querySelector("em");
+        if (em) em.textContent = fini ? "terminée" : m.erreur ? "arrêtée" : progres + " %";
+      }
+    });
   }
 
   /* ---------- atelier ---------- */
@@ -775,8 +810,9 @@
     const progres = Math.max(0, Math.min(100, Number(p.progres) || 0));
     const noms = ["agent", "tests", "fusion", "publication"];
     const position = progres < 25 ? 0 : progres < 60 ? 1 : progres < 95 ? 2 : 3;
-    const age = p.maj ? Math.round((Date.now() - new Date(p.maj).getTime()) / 1000) : 0;
-    const gele = actif && p.maj && age > 180;
+    const dateMaj = p.maj ? new Date(p.maj) : null;
+    const age = dateMaj && !isNaN(dateMaj) ? Math.max(0, Math.round((Date.now() - dateMaj.getTime()) / 1000)) : 0;
+    const gele = actif && age > 180;
     // Un run GitHub dure plusieurs minutes et ne s’annule pas : une seule
     // relance toutes les 10 minutes, sinon les runs s’empilent.
     let dernierLancement = 0;
@@ -846,14 +882,24 @@
           }).join("");
         }
         if (!atelierCourant || STATUTS_FINIS.indexOf(atelierCourant.statut) >= 0) stopAtelier();
-      } catch (e) { stopAtelier(); }
+      } catch (e) { /* coupure passagère : la boucle continue, l'écran garde son état */ }
     }, 4000);
   }
 
   /* ---------- compte rendu d’une mission ---------- */
+  let rapportTimer = null;
+  let rapportEssais = 0;
+  let rapportId = "";
+
+  function stopRapport() {
+    if (rapportTimer) { clearTimeout(rapportTimer); rapportTimer = null; }
+    rapportEssais = 0;
+  }
+
   function texteRapport(m) {
     const lignes = [m.but || "Mission", ""];
-    if (m.cree) lignes.push(new Date(m.cree).toLocaleString("fr-FR"), "");
+    const d = m.cree ? new Date(m.cree) : null;
+    if (d && !isNaN(d)) lignes.push(d.toLocaleString("fr-FR"), "");
     lignes.push("Réponse :", m.reponse || "—", "", "Étapes :");
     (m.plan || []).forEach((t, i) => {
       lignes.push((i + 1) + ". " + (t.titre || "étape") + " — " + (t.role || ""));
@@ -863,10 +909,54 @@
     return lignes.join("\n");
   }
 
+  /* Le compte rendu d'une mission en cours vit : il fait avancer la mission
+     (comme la page Agents) et se redessine à chaque étape. Si le serveur ne
+     répond pas, il réessaie de plus en plus espacé au lieu de se figer. */
+  function suivreRapport(id) {
+    stopRapport();
+    const tour = async () => {
+      let delai = 2000;
+      try {
+        const d = await api("/agents/run", { method: "POST", body: { id } });
+        rapportEssais = 0;
+        if (!d.mission) { stopRapport(); return; }
+        if (window.coquilleMissionMaj) window.coquilleMissionMaj(d.mission);
+        const zone = $("vue-rapport");
+        if (rapportId === String(id) && zone && !zone.hidden) rendreRapport(d.mission);
+        if (d.mission.statut === "fini" || d.mission.erreur) {
+          stopRapport();
+          if (window.coquilleMissions) window.coquilleMissions();
+          return;
+        }
+      } catch (e) {
+        rapportEssais += 1;
+        const attente = $("rapport-attente");
+        if (attente) attente.textContent = "En attente du serveur (essai " + rapportEssais + ") : " + e.message;
+        delai = Math.min(8000, 2000 * Math.pow(2, Math.min(rapportEssais, 2)));
+        if (rapportEssais >= 15) {
+          stopRapport();
+          if (window.coquilleMissions) window.coquilleMissions();
+          return;
+        }
+      }
+      if (rapportTimer) rapportTimer = setTimeout(tour, delai);
+    };
+    rapportTimer = setTimeout(tour, 1800);
+  }
+
   function dessinerRapport(m) {
+    if (!m) return;
+    stopRapport();
+    rapportId = String(m.id || "");
+    rendreRapport(m);
+    if (m.statut !== "fini" && !m.erreur) suivreRapport(m.id);
+  }
+
+  function rendreRapport(m) {
     const zone = $("vue-rapport");
     if (!zone || !m) return;
     const fini = m.statut === "fini";
+    const actif = !fini && !m.erreur;
     const plan = m.plan || [];
     const faites = plan.filter((t) => t.resultat).length;
     const dateCree = m.cree ? new Date(m.cree) : null;
@@ -878,16 +968,18 @@
       const res = String(t.resultat || "");
       const corps = res
         ? (res.length > 600
-          ? '<details><summary>Voir le résultat</summary><p>' + blancs(res) + "</p></details>"
-          : '<p>' + blancs(res) + "</p>")
+          ? '<details><summary>Voir le résultat</summary><div class="md">' + mdTexte(res) + "</div></details>"
+          : '<div class="md">' + mdTexte(res) + "</div>")
         : '<p class="rapport-attente">Pas encore de résultat.</p>';
       return '<li class="rapport-etape"><div class="rapport-etape-tete"><span class="rapport-num">' + (i + 1) + "</span><b>" + esc(t.titre || "étape") + "</b><em>" + esc(t.role || "") + "</em></div>" + corps + "</li>";
     }).join("") + "</ol>" : '<div class="vide-page">Aucune étape enregistrée.</div>';
     const reponse = m.reponse
-      ? '<div class="rapport-reponse">' + blancs(m.reponse) + "</div>"
+      ? '<div class="rapport-reponse md">' + mdTexte(m.reponse) + "</div>"
       : m.erreur
         ? '<p class="feuille-sortie ko">' + esc(m.erreur) + "</p>"
-        : '<div class="vide-page">La réponse finale arrive à la fin de la mission.</div>';
+        : fini
+          ? '<div class="vide-page">La mission est terminée sans réponse enregistrée.</div>'
+          : '<div class="vide-page">La réponse finale arrive à la fin de la mission.</div>';
 
     zone.innerHTML = page("Compte rendu", "Ce que l’agent a fait, étape par étape, et sa réponse.",
       '<div class="rapport-meta">' + badge + (quand ? "<span>" + esc(quand) + "</span>" : "")
@@ -895,10 +987,13 @@
       + '<h2 style="font-size:15px;margin:0 0 8px">Mission</h2><p class="rapport-but">' + esc(m.but || "") + "</p>"
       + '<section class="page-section" style="margin-top:0"><h2>Réponse finale</h2><section class="carte" style="padding:16px">' + reponse + "</section></section>"
       + '<section class="page-section"><h2>Étapes</h2><section class="carte" style="padding:16px">' + etapes + "</section></section>"
+      + (actif ? '<p class="agent-attente" id="rapport-attente">Le compte rendu se met à jour tout seul.</p>' : "")
       + '<div class="rapport-actions"><button class="bouton noir" type="button" id="rapport-copier">Copier le compte rendu</button>'
-      + (!fini && !m.erreur ? '<button class="bouton" type="button" id="rapport-reprendre">Reprendre la mission</button>' : "")
+      + (!fini ? '<button class="bouton" type="button" id="rapport-reprendre">' + (actif ? "Reprendre le suivi" : "Reprendre la mission") + "</button>" : "")
       + '<button class="bouton" type="button" id="rapport-nouveau">Nouvelle mission</button>'
-      + '<button class="bouton" type="button" id="rapport-retour">Retour</button></div>');
+      + '<button class="bouton" type="button" id="rapport-retour">Retour</button>'
+      + (!actif ? '<button class="bouton danger" type="button" id="rapport-supprimer">Supprimer</button>' : "")
+      + "</div>");
     window.jarvis.titre(m.but || "Compte rendu");
     const copier = $("rapport-copier");
     if (copier) copier.onclick = async () => {
@@ -909,20 +1004,47 @@
     };
     const reprendre = $("rapport-reprendre");
     if (reprendre) reprendre.onclick = () => {
-      if (window.coquilleVue) window.coquilleVue("agents");
-      setTimeout(() => ouvrirAgent(m.id), 80);
+      suivreRapport(m.id);
+      toast(actif ? "Suivi relancé" : "Mission relancée");
     };
     const nouveau = $("rapport-nouveau");
     if (nouveau) nouveau.onclick = () => { if (window.coquilleVue) window.coquilleVue("agents"); };
     const retour = $("rapport-retour");
-    if (retour) retour.onclick = () => { if (window.coquilleVue) window.coquilleVue("chat"); };
+    if (retour) retour.onclick = () => {
+      if (window.coquilleRetour) window.coquilleRetour();
+      else if (window.coquilleVue) window.coquilleVue("chat");
+    };
+    const supprimer = $("rapport-supprimer");
+    if (supprimer) supprimer.onclick = async () => {
+      if (!window.confirm("Supprimer cette mission et son compte rendu ?")) return;
+      supprimer.disabled = true;
+      try {
+        await api("/agents?id=" + encodeURIComponent(m.id), { method: "DELETE" });
+        stopRapport();
+        rapportId = "";
+        toast("Mission supprimée");
+        if (window.coquilleMissions) await window.coquilleMissions();
+        if (window.coquilleVue) window.coquilleVue("chat");
+      } catch (e) {
+        toast("Suppression impossible : " + e.message);
+        supprimer.disabled = false;
+      }
+    };
   }
+
+  /* Échap ferme la feuille ouverte (état, Google, site…). */
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    const v = document.querySelector(".feuille-voile");
+    if (v) { v.remove(); e.preventDefault(); }
+  });
 
   /* ---------- entrée ---------- */
   window.bureauRapport = dessinerRapport;
   window.bureauVue = function (nom) {
     if (nom !== "agents") stopAgent();
     if (nom !== "atelier") stopAtelier();
+    if (nom !== "rapport") stopRapport();
     if (nom === "reglages") dessinerReglages();
     else if (nom === "espace") dessinerEspace();
     else if (nom === "agents") dessinerAgents();

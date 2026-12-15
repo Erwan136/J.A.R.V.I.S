@@ -28,6 +28,7 @@
   let rapportOuvert = "";
   let rapportTitre = "";
   let vue = "chat";
+  let vueAvantRapport = "chat";
 
   function api(chemin, options) {
     const opt = Object.assign({ cache: "no-store" }, options || {});
@@ -37,6 +38,11 @@
     }
     return fetch(chemin, opt).then(async (r) => {
       const d = await r.json().catch(() => ({}));
+      if (r.status === 401) {
+        // Session expirée : on repasse par l'écran d'accès au lieu de laisser
+        // chaque bouton échouer en silence.
+        try { location.reload(); } catch (e) { /* page en cours de fermeture */ }
+      }
       if (!r.ok) throw new Error(d.erreur || ("erreur " + r.status));
       return d;
     });
@@ -64,6 +70,8 @@
 
   function montrerVue(nom) {
     if (nom !== "espace" && location.hash === "#espace") history.replaceState(null, "", location.pathname + location.search);
+    // On retient d'où l'on vient pour que « Retour » ramène au bon endroit.
+    if (nom === "rapport" && vue !== "rapport") vueAvantRapport = vue;
     vue = nom;
     Object.keys(CONTENEURS).forEach((cle) => {
       const el = $(CONTENEURS[cle]);
@@ -100,9 +108,11 @@
   }
 
   /* ---------- latéral ---------- */
-  function fermerLateral() {
+  // La fermeture automatique sur téléphone ne doit pas masquer le menu sur
+  // ordinateur la fois suivante : seul le bouton de fermeture s'en souvient.
+  function fermerLateral(persister) {
     document.body.classList.add("lat-fermee");
-    try { localStorage.setItem(CLE_LATERAL, "ferme"); } catch (e) {}
+    if (persister) { try { localStorage.setItem(CLE_LATERAL, "ferme"); } catch (e) {} }
   }
   function ouvrirLateral() {
     document.body.classList.remove("lat-fermee");
@@ -237,23 +247,33 @@
   async function ouvrirChat(id, titre) {
     id = String(id || "principal");
     let messages = [];
+    let secours = false;
     try {
       const d = await api("/chats/messages?id=" + encodeURIComponent(id));
       messages = d.messages || [];
       if (d.chat && d.chat.titre) titre = d.chat.titre;
     } catch (e) {
       toast("Conversation indisponible");
-      if (id === "principal" && window.jarvis.historique) { try { await window.jarvis.historique(); } catch (err) {} }
+      // Une conversation supprimée ailleurs ne garde pas le chat ouvert dans le
+      // vide : on revient sur la conversation principale.
+      if (id !== "principal") return ouvrirChat("principal");
+      secours = true;
     }
     chatOuvert = id;
     window.jarvis.definirChat(id);
     const c = chats.find((x) => x.id === id);
     window.jarvis.definirProjet(c && c.projet_id ? c.projet_id : 0);
-    window.jarvis.charger(messages.map((m) => ({
-      qui: m.role === "user" ? "moi" : "lui",
-      texte: m.texte,
-      iso: m.cree,
-    })));
+    if (secours) {
+      // Le repli charge déjà l'historique : le charger avec une liste vide
+      // juste après l'effaçait aussitôt.
+      if (window.jarvis.historique) { try { await window.jarvis.historique(); } catch (err) {} }
+    } else {
+      window.jarvis.charger(messages.map((m) => ({
+        qui: m.role === "user" ? "moi" : "lui",
+        texte: m.texte,
+        iso: m.cree,
+      })));
+    }
     if (vue !== "chat") montrerVue("chat");
     window.jarvis.titre(titre || (c && c.titre) || "Nouvelle conversation");
     chatOuvert = id;
@@ -578,9 +598,9 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     const lier = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
-    lier("lat-fermer", fermerLateral);
+    lier("lat-fermer", () => fermerLateral(window.innerWidth > 760));
     lier("lat-ouvrir", ouvrirLateral);
-    lier("lat-voile", fermerLateral);
+    lier("lat-voile", () => fermerLateral(false));
     lier("lat-nouveau", () => nouveauChat(0));
     lier("haut-nouveau", () => nouveauChat(0));
     lier("lat-projet-plus", creerProjet);
@@ -598,6 +618,17 @@
   window.coquilleDemarrer = demarrer;
   window.coquilleVue = montrerVue;
   window.coquilleMissions = chargerMissions;
+  window.coquilleRetour = () => montrerVue(vueAvantRapport || "chat");
+  // Met à jour une mission dans le menu sans recharger toute la liste : le
+  // pourcentage et l'étape avancent en direct pendant le suivi.
+  window.coquilleMissionMaj = function (m) {
+    if (!m || !m.id) return;
+    const i = missions.findIndex((x) => String(x.id) === String(m.id));
+    const resume = { id: m.id, but: m.but, statut: m.statut, progression: m.progression, erreur: m.erreur || "", cree: m.cree, maj: m.maj };
+    if (i >= 0) missions[i] = Object.assign({}, missions[i], resume);
+    else missions.unshift(resume);
+    rendreMissions();
+  };
   window.coquilleRafraichir = async () => {
     await chargerChats();
     await chargerMissions();

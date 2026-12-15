@@ -85,6 +85,66 @@ test("la coquille claire (barre latérale, projets, connecteurs) est branchée",
   assert.match(lire("../worker.js"), /url\.pathname === "\/espace" \|\| url\.pathname === "\/espace\/"/, "/espace renvoie vers l'application");
 });
 
+test("v177 : correctifs de fiabilité verrouillés", () => {
+  const page = lire("../public/index.html");
+  const coquille = lire("../public/coquille.js");
+  const bureau = lire("../public/bureau.js");
+  const css = lire("../public/bureau.css");
+  const worker = lire("../worker.js");
+
+  // La carte blanche du bureau ne déborde plus dans le chat.
+  assert.doesNotMatch(css, /(^|\n)\.carte\s*\{/, "la règle .carte du bureau reste limitée aux pages du bureau");
+  assert.match(css, /:where\(#vue-reglages, #vue-espace, #vue-agents, #vue-atelier, #vue-rapport\) \.carte \{/);
+
+  // Les étapes longues d'une mission ne sont pas coupées par le délai de 30 s.
+  assert.match(page, /\\\/agents\\\/run\|\\\/agents\\\/tick/, "les appels aux agents échappent au délai court");
+
+  // Le flux ne reconstruit plus tout le fil à chaque morceau reçu.
+  assert.match(page, /function majBulle\(/);
+  assert.match(page, /bloc\.dataset\.index/);
+
+  // Le compte rendu d'une mission en cours se met à jour tout seul.
+  assert.match(bureau, /function suivreRapport\(/);
+  assert.match(bureau, /id="rapport-supprimer"/, "une mission terminée peut être supprimée");
+  assert.match(bureau, /coquilleMissionMaj/, "le suivi met à jour le menu");
+  assert.match(coquille, /window\.coquilleMissionMaj/);
+  assert.match(coquille, /window\.coquilleRetour/, "Retour ramène à la vue d'où l'on vient");
+  assert.match(coquille, /if \(secours\)/, "le repli de conversation n'efface plus l'historique chargé");
+
+  // Le contexte partagé de la conversation principale ne lit jamais les chats isolés.
+  assert.match(worker, /async function filLirePartage\(/);
+  assert.match(worker, /canal NOT LIKE 'chat:%' AND canal NOT LIKE 'revisions%'/, "le fil partagé exclut les chats isolés en SQL");
+  assert.match(worker, /isole \? Promise\.resolve\(\[\]\) : filLirePartage\(env, 120\)/);
+
+  // Le ménage du fil reste par conversation et garde 6 000 caractères.
+  assert.match(worker, /DELETE FROM fil WHERE canal = \? AND id NOT IN/);
+  assert.doesNotMatch(worker, /DELETE FROM fil WHERE id NOT IN \(SELECT id FROM fil ORDER BY id DESC LIMIT 400\)/, "plus de ménage global qui effaçait les autres conversations");
+  assert.match(worker, /t\.slice\(0, 6000\)/);
+  assert.match(worker, /filLire\(env, 120, "telephone"\)/, "/last ne renvoie plus les chats isolés");
+});
+
+test("v178 : comptes rendus lisibles et suivi sans écrasement", () => {
+  const bureau = lire("../public/bureau.js");
+  const css = lire("../public/bureau.css");
+  const coquilleCss = lire("../public/coquille.css");
+
+  // Les réponses des missions sont rendues en markdown (listes, gras, titres).
+  assert.match(bureau, /function mdTexte\(/);
+  assert.match(bureau, /rapport-reponse md/, "la réponse finale du compte rendu est rendue en markdown");
+  assert.match(bureau, /reponse-agent/, "la réponse d'une mission finie est lisible");
+  assert.match(css, /\.rapport-etape \.md \{/);
+  assert.match(css, /\.reponse-agent \{/);
+
+  // Consulter une mission terminée arrête le suivi qui écrasait l'affichage.
+  assert.match(bureau, /stopAgent\(\);\s*\n\s*rendreAgent\(d\.mission\);/, "une mission consultée n'est plus écrasée par le suivi d'une autre");
+  assert.match(bureau, /classList\.toggle\("actif", moi\)/, "la mission affichée est marquée dans l'historique");
+  assert.match(css, /\.hist-ligne\.actif \{/);
+
+  // Le voile des modales ne floute plus l'arrière-plan (artéfact de duplication).
+  assert.doesNotMatch(coquilleCss, /\.voile \{[^}]*backdrop-filter: blur/);
+  assert.match(coquilleCss, /\.voile \{[^}]*backdrop-filter: none/, "le voile neutralise le flou hérité de la page");
+});
+
 test("la page et le service worker servent la même version", () => {
   const page = lire("../public/index.html");
   const sw = lire("../public/sw.js");
