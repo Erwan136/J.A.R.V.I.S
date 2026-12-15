@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { espaceAction, espaceExecuter, agentCapture, commandeDirecte, intentionLocale, reponseLocale, poulsEspace, pcPrendre, pcResultat } from "../espace_serveur.js";
+import { espaceAction, espaceExecuter, agentCapture, commandeDirecte, intentionLocale, reponseLocale, poulsEspace, pcPrendre, pcResultat, routinesExecuter } from "../espace_serveur.js";
 
 /* Petit D1 de bureau : SQLite en memoire, meme surface que Cloudflare D1. */
 class Stmt {
@@ -26,7 +26,7 @@ class D1 {
 
 const PARTAGE = { env: { DB: new D1() }, jetonGoogle: async () => null, jetonGoogle2: async () => null };
 const TABLES = ["espace_taches", "espace_projets", "espace_dossiers", "espace_notes",
-  "espace_fichiers", "espace_objectifs", "espace_jalons", "espace_journal", "espace_alertes", "espace_actions_pc"];
+  "espace_fichiers", "espace_objectifs", "espace_jalons", "espace_journal", "espace_alertes", "espace_actions_pc", "espace_routines"];
 
 /* espacePreparer ne cree les tables qu'une fois par isolation : on partage donc
    une seule base et on la vide entre les tests. */
@@ -476,4 +476,113 @@ test("v181 : les ordres du navigateur partent en direct", () => {
   assert.equal(commandeDirecte("ouvre un machin flou").args.url, "");
   assert.deepEqual(commandeDirecte("baisse le son"), { outil: "action_pc", args: { action: "volume_moins" } });
   assert.equal(commandeDirecte("ouvre un truc dans le navigateur"), null, "une cible inconnue va au modele, pas de faux ordre");
+});
+
+test("v182 : les routines sont validees, programmees et lancees a heure dite", async () => {
+  const c = await propre();
+  // Creee depuis Mon espace (chemin utilisateur) : une action sensible est permise.
+  await espaceAction(c, {
+    action: "routine", op: "creer", nom: "Matin", heure: "7h30", jours: "lun, mer, ven",
+    actions: [{ action: "nav_ouvrir", cible: "https://mail.google.com" }, { action: "verrouiller", cible: "" }],
+  });
+  const liste = await espaceAction(c, { action: "routine" });
+  assert.equal(liste.routines.length, 1);
+  assert.equal(liste.routines[0].heure, "07:30");
+  assert.equal(liste.routines[0].jours, "135");
+  assert.deepEqual(liste.routines[0].actions, [
+    { action: "nav_ouvrir", cible: "https://mail.google.com/" },
+    { action: "verrouiller", cible: "" },
+  ]);
+  const id = liste.routines[0].id;
+
+  // Mauvais jour (mardi et jeudi) : rien ne part.
+  assert.equal((await routinesExecuter(c, new Date("2026-12-15T06:30:00Z"))).lancees.length, 0);
+  assert.equal((await routinesExecuter(c, new Date("2026-12-17T06:30:00Z"))).lancees.length, 0);
+
+  // Mercredi 07:30 Paris (2026-12-16) : la routine part une seule fois.
+  const mercredi = new Date("2026-12-16T06:30:00Z");
+  const run = await routinesExecuter(c, mercredi);
+  assert.equal(run.lancees.length, 1);
+  assert.equal(run.lancees[0].actions, 2);
+  const prise = await pcPrendre(c);
+  assert.equal(prise.action, "nav_ouvrir");
+  assert.equal(prise.cible, "https://mail.google.com/");
+  await pcResultat(c, { id: prise.id, ok: true, resultat: "ok" });
+  const prise2 = await pcPrendre(c);
+  assert.equal(prise2.action, "verrouiller", "une routine explicite lance aussi une action sensible");
+  assert.equal((await pcPrendre(c)).vide, true);
+  assert.equal((await routinesExecuter(c, new Date("2026-12-16T06:30:40Z"))).lancees.length, 0, "pas de double lancement dans la meme minute");
+  const apres = await espaceAction(c, { action: "routine" });
+  assert.match(String(apres.routines[0].derniere_exec), /^2026-12-16 07:30/);
+  const alertes = await espaceAction(c, { action: "alertes" });
+  assert.ok(alertes.alertes.some((a) => /routine « Matin »/.test(a.texte)));
+
+  // Pause : plus rien ne part au bon moment. Relance manuelle : 2 actions.
+  await espaceExecuter(c, "espace_routine", { op: "actif", id, actif: false });
+  assert.equal((await routinesExecuter(c, new Date("2026-12-18T06:30:00Z"))).lancees.length, 0);
+  const manuel = await espaceAction(c, { action: "routine", op: "executer", id });
+  assert.equal(manuel.lancees, 2);
+  assert.equal((await espaceAction(c, { action: "routine" })).routines[0].actif, 0);
+
+  // L'outil du modele cree des routines ordinaires mais refuse les actions sensibles.
+  const outil = await espaceExecuter(c, "espace_routine", {
+    op: "creer", nom: "Outils", heure: "08:00", jours: "lun-ven", actions: ["ouvrir_app|spotify", "ouvrir_app|spotify"],
+  });
+  assert.match(outil, /Routine « Outils » creee/);
+  const avecOutil = (await espaceAction(c, { action: "routine" })).routines.find((x) => x.nom === "Outils");
+  assert.equal(avecOutil.jours, "12345", "la plage lun-ven vaut du lundi au vendredi");
+  assert.equal(avecOutil.actions.length, 2, "les actions peuvent se repeter");
+  const refuse = await espaceExecuter(c, "espace_routine", { op: "creer", nom: "Danger", heure: "08:00", actions: ["verrouiller"] });
+  assert.match(refuse, /erreur espace.*sensible/);
+  assert.equal((await espaceAction(c, { action: "routine" })).routines.length, 2, "aucune routine sensible creee par l'outil");
+  await espaceExecuter(c, "espace_routine", { op: "modifier", id: avecOutil.id, jours: "" });
+  assert.equal((await espaceAction(c, { action: "routine" })).routines.find((x) => x.id === avecOutil.id).jours, "", "jours vide remet tous les jours");
+  await espaceExecuter(c, "espace_routine", { op: "supprimer", id: avecOutil.id });
+  await assert.rejects(() => espaceAction(c, { action: "routine", op: "actif", id }), /actif/);
+  await espaceAction(c, { action: "routine", op: "creer", nom: "Plage", heure: "08:00", jours: "lundi au vendredi", actions: ["ouvrir_app|spotify"] });
+  assert.equal((await espaceAction(c, { action: "routine" })).routines.find((x) => x.nom === "Plage").jours, "12345");
+  const plageId = (await espaceAction(c, { action: "routine" })).routines.find((x) => x.nom === "Plage").id;
+  await espaceAction(c, { action: "routine", op: "suppr", id: plageId });
+
+  // Validation : heure, jours, liste vide, action inconnue, URL dangereuse.
+  await assert.rejects(() => espaceAction(c, { action: "routine", op: "creer", nom: "X", heure: "99h", actions: ["verrouiller"] }), /heure/);
+  await assert.rejects(() => espaceAction(c, { action: "routine", op: "creer", nom: "X", heure: "08:00", actions: [] }), /action/);
+  await assert.rejects(() => espaceAction(c, { action: "routine", op: "creer", nom: "X", heure: "08:00", jours: "lol", actions: ["verrouiller"] }), /jours/);
+  await assert.rejects(() => espaceAction(c, { action: "routine", op: "creer", nom: "X", heure: "08:00", actions: ["nav_ouvrir|javascript:alert(1)"] }), /URL/);
+  await assert.rejects(() => espaceAction(c, { action: "routine", op: "creer", nom: "X", heure: "08:00", actions: ["action_inconnue"] }), /inconnue/);
+
+  // Modification puis suppression.
+  await espaceExecuter(c, "espace_routine", { op: "modifier", id, nom: "Reveil", heure: "06:15", jours: "semaine" });
+  const m = await espaceAction(c, { action: "routine" });
+  assert.equal(m.routines[0].nom, "Reveil");
+  assert.equal(m.routines[0].heure, "06:15");
+  assert.equal(m.routines[0].jours, "12345");
+  await espaceExecuter(c, "espace_routine", { op: "supprimer", id });
+  assert.equal((await espaceAction(c, { action: "routine" })).routines.length, 0);
+});
+
+test("v182 : une routine est rattrapee si le cron arrive en retard (30 min max)", async () => {
+  const c = await propre();
+  await espaceAction(c, { action: "routine", op: "creer", nom: "Retard", heure: "07:30", jours: "tous", actions: [{ action: "ouvrir_app", cible: "spotify" }] });
+  // 07:45 Paris (06:45Z) : 15 min de retard, la routine part quand meme.
+  const r = await routinesExecuter(c, new Date("2026-12-15T06:45:00Z"));
+  assert.equal(r.lancees.length, 1);
+  assert.equal((await pcPrendre(c)).action, "ouvrir_app");
+  // Meme jour, 07:55 Paris : deja lancee, pas de doublon.
+  assert.equal((await routinesExecuter(c, new Date("2026-12-15T06:55:00Z"))).lancees.length, 0);
+  // Le lendemain 08:01 Paris (07:01Z) : 31 min de retard, elle ne part plus.
+  assert.equal((await routinesExecuter(c, new Date("2026-12-16T07:01:00Z"))).lancees.length, 0);
+});
+
+test("v182 : lire_presse_papier attend le texte copie et le renvoie au modele", async () => {
+  const c = await propre();
+  const attente = espaceExecuter(c, "action_pc", { action: "lire_presse_papier" });
+  await new Promise((r) => setTimeout(r, 120));
+  const prise = await pcPrendre(c);
+  assert.equal(prise.action, "lire_presse_papier");
+  assert.equal((await pcPrendre(c)).vide, true);
+  await pcResultat(c, { id: prise.id, ok: true, resultat: "Bonjour le monde" });
+  const rep = await attente;
+  assert.match(rep, /faite sur ton PC/);
+  assert.match(rep, /Bonjour le monde/);
 });

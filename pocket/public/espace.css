@@ -580,3 +580,19 @@
 .esp-mission-statut.ko { background: #fef3f2; color: #b42318; }
 .esp-mission-statut.encours { background: #fffaeb; color: #b54708; }
 .esp-mission .esp-bouton { height: 32px; padding: 0 11px; font-size: 11px; text-decoration: none; }
+
+/* --- routines automatiques --- */
+.esp-routines-intro { margin: 0 0 10px; font-size: 13px; line-height: 1.55; color: var(--esp-faible); }
+.esp-routines-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.esp-routine { padding: 13px 14px; border: 1px solid #e4e7ec; border-radius: 10px; background: #ffffff; display: flex; flex-direction: column; gap: 8px; }
+.esp-routine-tete { display: flex; align-items: center; gap: 10px; }
+.esp-routine-tete b { flex: 1 1 auto; font-size: 13.5px; font-weight: 600; color: var(--esp-texte); overflow-wrap: anywhere; }
+.esp-routine small { font-size: 11.5px; color: var(--esp-faible); }
+.esp-routine-liste { display: flex; flex-wrap: wrap; gap: 5px; }
+.esp-routine-liste span { font-size: 11px; padding: 3px 8px; border-radius: 20px; background: #f2f4f7; color: #475467; overflow-wrap: anywhere; }
+.esp-routine-pied { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.esp-routine-pied .esp-bouton { height: 32px; padding: 0 11px; font-size: 11px; }
+.esp-cases { display: flex; flex-wrap: wrap; gap: 6px; }
+#espace .esp-case { flex: 0 0 auto; max-width: 100%; display: inline-flex; align-items: center; gap: 6px; padding: 6px 9px; border: 1px solid #d0d5dd; border-radius: 8px; font-size: 12px; font-weight: 500; line-height: 1.3; color: var(--esp-texte); cursor: pointer; background: #ffffff; }
+#espace .esp-case input[type="checkbox"] { width: 15px; height: 15px; min-width: 15px; min-height: 0; margin: 0; padding: 0; flex: 0 0 auto; accent-color: var(--esp-bleu); }
+.esp-routine-note { margin: 0; font-size: 11.5px; color: var(--esp-faible); line-height: 1.5; }

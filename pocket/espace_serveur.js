@@ -10,6 +10,7 @@ const TABLES = {
   espace_dossiers: ["id", "nom", "parent_id", "projet_id", "drive_id", "cree", "maj"],
   espace_notes: ["id", "dossier_id", "titre", "contenu", "cree", "maj"],
   espace_fichiers: ["id", "dossier_id", "nom", "mime", "taille", "drive_id", "lien", "cree"],
+  espace_routines: ["id", "nom", "heure", "jours", "actions", "actif", "derniere_exec", "cree", "maj"],
 };
 
 let pret = false;
@@ -56,7 +57,9 @@ export const CONSIGNE_ESPACE = " Tu disposes aussi de son ESPACE personnel (tach
   + " pour l'envoyer vraiment, seulement si Monsieur le demande explicitement, utilise envoyer_mail."
   + " Pour une tache, remplis toujours heure au format HH:MM quand Monsieur donne une heure, et repete le jour et l'heure dans ta reponse."
   + " Dis toujours ou trouver la tache : Taches > Aujourd'hui, Taches > A venir, ou Taches > Sans date."
-  + " Si Monsieur dit qu'il ne voit pas une tache, appelle espace_lister avec quoi=taches et quand=demain (ou quand=tout), puis indique-lui le chemin exact.";
+  + " Si Monsieur dit qu'il ne voit pas une tache, appelle espace_lister avec quoi=taches et quand=demain (ou quand=tout), puis indique-lui le chemin exact."
+  + " Pour automatiser ce qui revient (« chaque matin a 7h30... », « prepare tout chaque lundi... »), utilise l'outil espace_routine : il cree une routine qui execute seule des actions sur le PC a heure dite (Europe/Paris), meme quand Monsieur ne demande rien. Cree-la directement, repete l'heure et les jours dans ta reponse et indique Mon espace > Routines. Les actions sensibles (verrouiller, eteindre, redemarrer, fermer_app) sont refusees par l'outil : si Monsieur en veut une dans une routine, dis-lui de la creer dans Mon espace > Routines (bouton Nouvelle routine). Si le PC est eteint, les actions partent a son prochain demarrage."
+  + " Pour lire ce que Monsieur vient de copier (« resume ce que j'ai copie »), appelle action_pc avec action lire_presse_papier : le texte copie revient dans la reponse de l'outil ; reponds seulement d'apres ce texte.";
 
 export async function reamenagerEspace(env) {
   const sql = env.DB;
@@ -70,6 +73,7 @@ export async function reamenagerEspace(env) {
   await sql.prepare("DELETE FROM espace_jalons").run();
   await sql.prepare("DELETE FROM espace_journal").run();
   await sql.prepare("DELETE FROM espace_alertes").run();
+  try { await sql.prepare("DELETE FROM espace_routines").run(); } catch (e) { /* table pas encore creee */ }
   return { ok: true, message: "Espace intégralement réaménagé de zéro." };
 }
 
@@ -132,14 +136,35 @@ export const ESPACE_OUTILS = [
   },
   {
     name: "action_pc",
-    description: "Agit sur l'ordinateur Windows de Monsieur : ouvrir un site, un dossier, une application, piloter la musique et le son, taper ou copier du texte, envoyer un raccourci clavier, capture d'ecran, verrouiller, eteindre, redemarrer, fermer une application. Pilote aussi le navigateur de JARVIS : ouvrir une page, lire la page active, cliquer sur un lien ou un bouton, taper dans un champ, appuyer sur une touche, defiler, gerer les onglets, retour, rafraichir, capture de la page. L'agent PC local execute l'action en quelques secondes ; nav_lire et la liste des onglets renvoient le resultat dans la reponse de l'outil. Une action sensible attend la confirmation de Monsieur dans Pilote > Sur ton PC.",
+    description: "Agit sur l'ordinateur Windows de Monsieur : ouvrir un site, un dossier, une application, piloter la musique et le son, taper ou copier du texte, lire le presse-papiers (lire_presse_papier), envoyer un raccourci clavier, capture d'ecran, verrouiller, eteindre, redemarrer, fermer une application. Pilote aussi le navigateur de JARVIS : ouvrir une page, lire la page active, cliquer sur un lien ou un bouton, taper dans un champ, appuyer sur une touche, defiler, gerer les onglets, retour, rafraichir, capture de la page. L'agent PC local execute l'action en quelques secondes ; nav_lire, la liste des onglets et lire_presse_papier renvoient le resultat dans la reponse de l'outil. Une action sensible attend la confirmation de Monsieur dans Pilote > Sur ton PC.",
     parameters: {
       type: "OBJECT",
       properties: {
-        action: { type: "STRING", enum: ["ouvrir_url", "ouvrir_dossier", "ouvrir_app", "media_lecture", "media_suivant", "media_precedent", "media_stop", "media_muet", "volume_plus", "volume_moins", "taper_texte", "copier_texte", "raccourci", "capture_ecran", "verrouiller", "eteindre", "redemarrer", "annuler_extinction", "fermer_app", "nav_ouvrir", "nav_lire", "nav_cliquer", "nav_taper", "nav_touche", "nav_defiler", "nav_onglet", "nav_retour", "nav_rafraichir", "nav_capture"] },
+        action: { type: "STRING", enum: ["ouvrir_url", "ouvrir_dossier", "ouvrir_app", "media_lecture", "media_suivant", "media_precedent", "media_stop", "media_muet", "volume_plus", "volume_moins", "taper_texte", "copier_texte", "lire_presse_papier", "raccourci", "capture_ecran", "verrouiller", "eteindre", "redemarrer", "annuler_extinction", "fermer_app", "nav_ouvrir", "nav_lire", "nav_cliquer", "nav_taper", "nav_touche", "nav_defiler", "nav_onglet", "nav_retour", "nav_rafraichir", "nav_capture"] },
         cible: { type: "STRING", description: "URL pour ouvrir_url et nav_ouvrir (vide pour ouvrir le navigateur) ; dossier connu (telechargements, documents, images, bureau, musique, videos, corbeille) ou chemin pour ouvrir_dossier ; nom court pour ouvrir_app (chrome, edge, firefox, brave, opera, word, excel, powerpoint, outlook, onenote, teams, whatsapp, telegram, discord, spotify, steam, notepad, paint, calculatrice, explorateur, parametres, vscode, photos, vlc, zoom, terminal) ; texte exact pour taper_texte, copier_texte et nav_taper ; texte du lien, du bouton ou du champ pour nav_cliquer ; touche pour nav_touche (entree, echap, tabulation, retour, supprimer, bas, haut, gauche, droite, page_bas, page_haut, debut, fin) ; sens pour nav_defiler (bas, haut, page_bas, page_haut) ; action pour nav_onglet (nouveau, fermer, suivant, precedent, liste) ; nom court pour raccourci (copier, coller, tout_selectionner, enregistrer, annuler, retablir, fermer_onglet, nouvel_onglet, changer_fenetre, bureau, capture_windows) ; nom court pour fermer_app ; vide sinon" },
       },
       required: ["action"],
+    },
+  },
+  {
+    name: "espace_routine",
+    description: "Programme une ROUTINE automatique sur le PC de Monsieur : une liste d'actions executee a une heure donnee (Europe/Paris) les jours choisis, sans qu'il ait besoin de demander. A utiliser des qu'il dit « chaque matin... », « tous les lundis... », « prepare-moi X automatiquement ». Operations : creer, lister, modifier, supprimer, actif (mettre en pause ou reactiver), executer (lancer tout de suite). Les actions sensibles (verrouiller, eteindre, redemarrer, fermer_app) sont refusees par cet outil : dis a Monsieur de creer ce genre de routine dans Mon espace > Routines. Si le PC est eteint, les actions partent a son prochain demarrage.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        op: { type: "STRING", enum: ["creer", "lister", "modifier", "supprimer", "actif", "executer"] },
+        id: { type: "NUMBER", description: "Identifiant de la routine (modifier, supprimer, actif, executer)" },
+        nom: { type: "STRING", description: "Nom court de la routine, ex. Matin" },
+        heure: { type: "STRING", description: "Heure HH:MM, ex. 07:30" },
+        jours: { type: "STRING", description: "Jours : lun, mar, mer, jeu, ven, sam, dim (separes par des virgules) ; semaine ; week-end ; vide = tous les jours" },
+        actions: {
+          type: "ARRAY",
+          items: { type: "STRING" },
+          description: "Actions dans l'ordre, une par element au format action|cible, ex. nav_ouvrir|https://mail.google.com, ouvrir_app|spotify, verrouiller (sans cible). 10 maximum.",
+        },
+        actif: { type: "BOOLEAN", description: "Pour op actif : true pour activer, false pour mettre en pause" },
+      },
+      required: ["op"],
     },
   },
   {
@@ -259,6 +284,8 @@ export async function espacePreparer(ctx) {
     ctx.env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_esp_alertes_jour ON espace_alertes(jour, cle)"),
     ctx.env.DB.prepare("CREATE TABLE IF NOT EXISTS espace_actions_pc (id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT, args TEXT DEFAULT '', statut TEXT DEFAULT 'attente', resultat TEXT DEFAULT '', cree TEXT, maj TEXT)"),
     ctx.env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_esp_pc_statut ON espace_actions_pc(statut)"),
+    ctx.env.DB.prepare("CREATE TABLE IF NOT EXISTS espace_routines (id INTEGER PRIMARY KEY AUTOINCREMENT, nom TEXT NOT NULL, heure TEXT DEFAULT '', jours TEXT DEFAULT '', actions TEXT DEFAULT '[]', actif INTEGER DEFAULT 1, derniere_exec TEXT DEFAULT '', cree TEXT, maj TEXT)"),
+    ctx.env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_esp_routines_heure ON espace_routines(actif, heure)"),
   ]);
   // Les anciennes bases n'ont pas la colonne heure : on l'ajoute sans perdre
   // les taches deja enregistrees.
@@ -863,7 +890,7 @@ async function exporter(ctx) {
 async function importer(ctx, o) {
   const data = o.data;
   if (!data || typeof data !== "object") throw new Error("sauvegarde illisible");
-  const ordre = ["espace_projets", "espace_dossiers", "espace_taches", "espace_notes", "espace_fichiers"];
+  const ordre = ["espace_projets", "espace_dossiers", "espace_taches", "espace_notes", "espace_fichiers", "espace_routines"];
   const compte = {};
   for (const t of ordre) {
     await dbExec(ctx, "DELETE FROM " + t);
@@ -876,7 +903,7 @@ async function importer(ctx, o) {
       const vals = cols.map((c) => {
         const v = row[c];
         if (v === undefined || v === null) return null;
-        if (c === "fait" || c === "priorite" || c === "reporte" || c === "rappel_envoye" || c === "taille" || c.endsWith("_id") || c === "id") {
+        if (c === "fait" || c === "priorite" || c === "reporte" || c === "rappel_envoye" || c === "taille" || c === "actif" || c.endsWith("_id") || c === "id") {
           const n = Number(v);
           return isFinite(n) ? n : null;
         }
@@ -1070,6 +1097,7 @@ export async function espaceExecuter(ctx, nom, args) {
     if (nom === "espace_lister") return await outilLister(ctx, a);
     if (nom === "espace_dossier") return await outilDossier(ctx, a);
     if (nom === "espace_objectif") return await outilObjectif(ctx, a);
+    if (nom === "espace_routine") return await outilRoutine(ctx, a);
     if (nom === "action_pc") {
       const r = await pcCreer(ctx, { action: a.action, cible: a.cible });
       if (r.attendre) {
@@ -1554,7 +1582,7 @@ export function reponseLocale(intention, date) {
     "JARVIS, Monsieur : mémoire, école, agenda, documents et pilotage du PC, depuis ce téléphone.",
   ]);
   if (intention === "capacites") return varier([
-    "Je réponds aux ordres simples sans modèle : ouvrir un site, un mail, l'agenda ou un dossier, lancer la musique, régler le son, taper ou copier du texte, piloter mon navigateur (ouvrir une page, cliquer, taper, lire la page), verrouiller, éteindre ou redémarrer le PC. Pour réfléchir, chercher, me souvenir de vos échanges et utiliser l'école, l'agenda ou vos documents, j'ai besoin de Gemini.",
+    "Je réponds aux ordres simples sans modèle : ouvrir un site, un mail, l'agenda ou un dossier, lancer la musique, régler le son, taper ou copier du texte, lire ce que vous avez copié, piloter mon navigateur (ouvrir une page, cliquer, taper, lire la page), verrouiller, éteindre ou redémarrer le PC. Je peux aussi programmer des routines qui agissent seules à heure fixe, depuis Mon espace. Pour réfléchir, chercher, me souvenir de vos échanges et utiliser l'école, l'agenda ou vos documents, j'ai besoin de Gemini.",
   ]);
   if (intention === "salutation") {
     if (h < 6) return varier(["Bonsoir, Monsieur. Je veille.", "Il est tard, Monsieur, mais je suis là.", "Bonsoir, Monsieur. Je vous écoute."]);
@@ -1579,6 +1607,7 @@ const PC_ACTIONS = {
   volume_moins: { danger: false },
   taper_texte: { danger: false },
   copier_texte: { danger: false },
+  lire_presse_papier: { danger: false },
   raccourci: { danger: false },
   capture_ecran: { danger: false },
   verrouiller: { danger: true },
@@ -1661,6 +1690,9 @@ function pcValider(action, cible) {
   }
   if (a === "nav_lire" || a === "nav_retour" || a === "nav_rafraichir" || a === "nav_capture") {
     return { action: a, cible: "", danger: false, attendre: a === "nav_lire" };
+  }
+  if (a === "lire_presse_papier") {
+    return { action: a, cible: "", danger: false, attendre: true };
   }
   if (a === "ouvrir_app") {
     const slug = compacter(c);
@@ -1766,6 +1798,258 @@ export async function pcAttendre(ctx, id, ms) {
     if (Date.now() >= fin) return null;
     await new Promise((r) => setTimeout(r, 300));
   }
+}
+
+/* ---------- routines automatiques ----------
+   Une routine = des actions PC executees a heure dite (Europe/Paris) les jours
+   choisis, meme si Monsieur ne demande rien. Le cron du worker les lance chaque
+   minute ; l'agent PC les execute a son passage suivant. */
+const JOURS_SEMAINE = {
+  lun: 1, lundi: 1, mar: 2, mardi: 2, mer: 3, mercredi: 3, jeu: 4, jeudi: 4,
+  ven: 5, vendredi: 5, sam: 6, samedi: 6, dim: 7, dimanche: 7,
+};
+
+function normaliserJours(v) {
+  const brut = Array.isArray(v) ? v.join(",") : String(v == null ? "" : v);
+  const s = sansAccents(brut).trim();
+  if (!s) return "";
+  if (/\b(tous|toujours|quotidien|quotidienne|chaque)\b/.test(s)) return "";
+  if (/\bweek\s?end\b/.test(s)) return "67";
+  if (/\b(semaine|ouvres|ouvre|scolaires?)\b/.test(s)) return "12345";
+  const nums = new Set();
+  // Plages : « lun-ven », « lundi au vendredi », « 1-5 ».
+  const jeton = "(lun(?:di)?|mar(?:di)?|mer(?:credi)?|jeu(?:di)?|ven(?:dredi)?|sam(?:edi)?|dim(?:anche)?|[1-7])";
+  const rePlage = new RegExp("\\b" + jeton + "\\s*(?:-|–|—|au|a)\\s*" + jeton + "\\b", "g");
+  const brutMin = String(brut).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const reste = sansAccents(brutMin.replace(rePlage, (m, a, b) => {
+    const da = /^[1-7]$/.test(a) ? Number(a) : JOURS_SEMAINE[a];
+    const db = /^[1-7]$/.test(b) ? Number(b) : JOURS_SEMAINE[b];
+    if (!da || !db) return m;
+    if (da <= db) {
+      for (let i = da; i <= db; i++) nums.add(i);
+    } else {
+      for (let i = da; i <= 7; i++) nums.add(i);
+      for (let i = 1; i <= db; i++) nums.add(i);
+    }
+    return " ";
+  })).trim();
+  for (const m of reste.split(" ")) {
+    if (/^[1-7]$/.test(m)) { nums.add(Number(m)); continue; }
+    if (/^[1-7]{2,7}$/.test(m)) { for (const c of m) nums.add(Number(c)); continue; }
+    if (JOURS_SEMAINE[m]) nums.add(JOURS_SEMAINE[m]);
+  }
+  if (!nums.size) throw new Error("jours non reconnus : " + texte(brut, 60));
+  if (nums.size === 7) return "";
+  return [...nums].sort((a, b) => a - b).join("");
+}
+
+function joursRoutineTexte(jours) {
+  const s = String(jours || "");
+  if (!s) return "tous les jours";
+  if (s === "12345") return "du lundi au vendredi";
+  if (s === "67") return "le week-end";
+  const noms = { 1: "lundi", 2: "mardi", 3: "mercredi", 4: "jeudi", 5: "vendredi", 6: "samedi", 7: "dimanche" };
+  return s.split("").map((c) => noms[c] || "").filter(Boolean).join(", ");
+}
+
+function normaliserActionsRoutine(actions, opts) {
+  let liste = actions;
+  if (typeof liste === "string") {
+    const txt = liste.trim();
+    if (txt.charAt(0) === "[") {
+      try { liste = JSON.parse(txt); } catch (e) { liste = txt.split(/[\n;]/); }
+    } else {
+      liste = txt.split(/[\n;]+/);
+    }
+  }
+  if (!Array.isArray(liste) || !liste.length) throw new Error("au moins une action est attendue");
+  if (liste.length > 10) throw new Error("10 actions maximum par routine");
+  const out = [];
+  for (const brut of liste) {
+    let action = "";
+    let cible = "";
+    if (brut && typeof brut === "object") {
+      action = brut.action;
+      cible = brut.cible == null ? "" : brut.cible;
+    } else {
+      const s = String(brut == null ? "" : brut);
+      const i = s.indexOf("|");
+      action = i >= 0 ? s.slice(0, i) : s;
+      cible = i >= 0 ? s.slice(i + 1) : "";
+    }
+    const v = pcValider(action, cible);
+    if (opts && opts.sansSensible && v.danger) {
+      throw new Error("action sensible (" + v.action + ") refusee dans une routine creee par l'assistant : demande a Monsieur de la creer dans Mon espace > Routines");
+    }
+    out.push({ action: v.action, cible: v.cible });
+  }
+  return out;
+}
+
+function heureParisCourte(d) {
+  const dt = d ? new Date(d) : new Date();
+  try {
+    const p = new Intl.DateTimeFormat("fr-FR", {
+      timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    }).formatToParts(dt);
+    const h = Number(((p.find((x) => x.type === "hour") || {}).value) || 0);
+    const m = Number(((p.find((x) => x.type === "minute") || {}).value) || 0);
+    return String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0");
+  } catch (e) {
+    return dt.toISOString().slice(11, 16);
+  }
+}
+
+async function routinesLancer(ctx, r) {
+  let actions = [];
+  try { actions = JSON.parse(r.actions || "[]"); } catch (e) { actions = []; }
+  const now = maintenant();
+  let n = 0;
+  for (const a of (Array.isArray(actions) ? actions : []).slice(0, 10)) {
+    try {
+      const v = pcValider(a && a.action, a && a.cible);
+      await dbExec(ctx,
+        "INSERT INTO espace_actions_pc (action, args, statut, resultat, cree, maj) VALUES (?,?,?,?,?,?)",
+        [v.action, v.cible, "attente", "", now, now]);
+      n++;
+    } catch (e) { /* une action abimee n'empeche pas les autres */ }
+  }
+  if (n) {
+    try {
+      await ajouterAlerte(ctx, jourParis(), "routine-" + r.id,
+        "routine « " + texte(r.nom, 50) + " » : " + n + " action" + (n > 1 ? "s" : "") + " lancée" + (n > 1 ? "s" : "") + " sur le PC.");
+    } catch (e) { /* alerte facultative */ }
+  }
+  return n;
+}
+
+async function routineAction(ctx, o, opts) {
+  const op = texte(o.op, 20) || "lister";
+  const id = Number(o.id) || 0;
+  const now = maintenant();
+  if (op === "lister") {
+    const routines = await dbTous(ctx, "SELECT * FROM espace_routines ORDER BY actif DESC, heure ASC, id ASC LIMIT 100");
+    for (const r of routines) {
+      r.actif = Number(r.actif) ? 1 : 0;
+      try { r.actions = JSON.parse(r.actions || "[]"); } catch (e) { r.actions = []; }
+    }
+    return { ok: true, routines };
+  }
+  if (op === "creer") {
+    const nom = texte(o.nom, 60);
+    if (!nom) throw new Error("nom de la routine attendu");
+    const heure = normaliserHeure(o.heure);
+    if (!heure) throw new Error("heure attendue au format HH:MM");
+    const jours = normaliserJours(o.jours);
+    const actions = normaliserActionsRoutine(o.actions, opts);
+    const r = await dbExec(ctx,
+      "INSERT INTO espace_routines (nom, heure, jours, actions, actif, derniere_exec, cree, maj) VALUES (?,?,?,?,1,'',?,?)",
+      [nom, heure, jours, JSON.stringify(actions), now, now]);
+    return { ok: true, id: r.meta.last_row_id, nom, heure, jours, actions };
+  }
+  if (!id) throw new Error("routine inconnue");
+  const r = await dbUn(ctx, "SELECT * FROM espace_routines WHERE id = ?", [id]);
+  if (!r) throw new Error("routine introuvable");
+  if (op === "modifier") {
+    const champs = [];
+    const vals = [];
+    if ("nom" in o) {
+      const nom = texte(o.nom, 60);
+      if (!nom) throw new Error("nom de la routine attendu");
+      champs.push("nom = ?"); vals.push(nom);
+    }
+    if ("heure" in o) {
+      const heure = normaliserHeure(o.heure);
+      if (!heure) throw new Error("heure attendue au format HH:MM");
+      champs.push("heure = ?"); vals.push(heure);
+    }
+    if ("jours" in o) { champs.push("jours = ?"); vals.push(normaliserJours(o.jours)); }
+    if ("actions" in o) { champs.push("actions = ?"); vals.push(JSON.stringify(normaliserActionsRoutine(o.actions, opts))); }
+    if (!champs.length) throw new Error("rien a modifier");
+    vals.push(now, id);
+    await dbExec(ctx, "UPDATE espace_routines SET " + champs.join(", ") + ", maj = ? WHERE id = ?", vals);
+    return { ok: true, id };
+  }
+  if (op === "actif") {
+    if (o.actif === undefined || o.actif === null || o.actif === "") throw new Error("actif attendu (true ou false)");
+    const actif = o.actif === false || o.actif === 0 || o.actif === "0" || o.actif === "false" ? 0 : 1;
+    await dbExec(ctx, "UPDATE espace_routines SET actif = ?, maj = ? WHERE id = ?", [actif, now, id]);
+    return { ok: true, id, actif };
+  }
+  if (op === "suppr" || op === "supprimer") {
+    await dbExec(ctx, "DELETE FROM espace_routines WHERE id = ?", [id]);
+    return { ok: true, id };
+  }
+  if (op === "executer") {
+    const lancees = await routinesLancer(ctx, r);
+    return { ok: true, id, lancees };
+  }
+  throw new Error("operation routine inconnue : " + op);
+}
+
+// Tolerance si le tick du cron arrive en retard (Cloudflare peut decaler de
+// quelques minutes) : une routine dont l'heure est passee de 30 min max part
+// quand meme, une seule fois par jour.
+const ROUTINE_RETARD_MAX_MIN = 30;
+
+// Appelee chaque minute par le cron du worker : lance les routines dont
+// l'heure de Paris est arrivee et dont le jour correspond, une seule fois.
+export async function routinesExecuter(ctx, date) {
+  await espacePreparer(ctx);
+  const now = date ? new Date(date) : new Date();
+  const today = jourParis(now);
+  const heure = heureParisCourte(now);
+  const curMin = Number(heure.slice(0, 2)) * 60 + Number(heure.slice(3, 5));
+  const wd = new Date(today + "T12:00:00Z").getUTCDay() || 7;
+  const liste = await dbTous(ctx, "SELECT * FROM espace_routines WHERE actif = 1");
+  const lancees = [];
+  for (const r of liste) {
+    const h = normaliserHeure(r.heure);
+    if (!h) continue;
+    const schedMin = Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5));
+    const retard = curMin - schedMin;
+    if (retard < 0 || retard > ROUTINE_RETARD_MAX_MIN) continue;
+    const jours = String(r.jours || "");
+    if (jours && jours.indexOf(String(wd)) < 0) continue;
+    const marque = today + " " + h;
+    if (String(r.derniere_exec || "") === marque) continue;
+    const maj = await dbExec(ctx,
+      "UPDATE espace_routines SET derniere_exec = ?, maj = ? WHERE id = ? AND actif = 1 AND (derniere_exec IS NULL OR derniere_exec <> ?)",
+      [marque, maintenant(), r.id, marque]);
+    if (!maj.meta || !Number(maj.meta.changes)) continue;
+    const n = await routinesLancer(ctx, r);
+    lancees.push({ id: r.id, nom: r.nom, actions: n });
+  }
+  return { ok: true, lancees };
+}
+
+async function outilRoutine(ctx, a) {
+  const op = texte(a.op, 20) || "lister";
+  if (op === "lister") {
+    const res = await routineAction(ctx, { op: "lister" });
+    const l = res.routines || [];
+    if (!l.length) return "Aucune routine programmee pour l'instant.";
+    return "Routines programmees :\n" + l.map((r) => "- #" + r.id + " « " + r.nom + " » " + (r.actif ? "active" : "en pause")
+      + " : " + joursRoutineTexte(r.jours) + " a " + r.heure + " — "
+      + (r.actions || []).map((x) => x.action + (x.cible ? " " + texte(x.cible, 60) : "")).join(", ")).join("\n");
+  }
+  const demande = { op };
+  for (const k of ["id", "nom", "heure"]) {
+    if (a[k] !== undefined && a[k] !== null && a[k] !== "") demande[k] = a[k];
+  }
+  // jours vide veut dire « tous les jours » pour une modification explicite.
+  if (a.jours !== undefined && a.jours !== null) demande.jours = a.jours;
+  if (a.actions !== undefined && a.actions !== null) demande.actions = a.actions;
+  if (a.actif !== undefined && a.actif !== null) demande.actif = a.actif;
+  const res = await routineAction(ctx, demande, { sansSensible: true });
+  if (op === "creer") {
+    return "Routine « " + res.nom + " » creee (#" + res.id + ") : " + joursRoutineTexte(res.jours) + " a " + res.heure
+      + ", " + res.actions.length + " action(s) sur le PC. Elle est visible dans Mon espace > Routines. Si le PC est eteint a cette heure-la, les actions partiront a son prochain demarrage.";
+  }
+  if (op === "actif") return "Routine #" + res.id + (res.actif ? " activee." : " mise en pause.");
+  if (op === "executer") return "Routine #" + res.id + " lancee : " + res.lancees + " action(s) envoyee(s) au PC.";
+  if (op === "supprimer" || op === "suppr") return "Routine supprimee.";
+  return "Routine #" + res.id + " modifiee.";
 }
 
 /* ---------- journal des actions ---------- */
@@ -1945,6 +2229,7 @@ async function executerAction(ctx, o) {
   if (action === "alertes") return await alertesAction(ctx, o);
   if (action === "missions") return await espaceMissionsLire(ctx);
   if (action === "pc") return await pcAction(ctx, o);
+  if (action === "routine") return await routineAction(ctx, o);
   throw new Error("action espace inconnue : " + action);
 }
 
@@ -1955,7 +2240,7 @@ export async function espaceAction(ctx, o) {
       || action === "alertes" || action === "export" || action === "import"
       || action === "agenda" || action === "rappels" || action === "google_taches"
       || action === "fichier" || action === "sauvegarde" || action === "annuler"
-      || action === "reamenager" || action === "missions" || action === "pc") {
+      || action === "reamenager" || action === "missions" || action === "pc" || action === "routine") {
     return await executerAction(ctx, o);
   }
   const avant = await instantane(ctx, action, o);

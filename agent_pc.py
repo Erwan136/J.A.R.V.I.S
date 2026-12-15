@@ -40,7 +40,7 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-AGENT_PC_VERSION = "3"
+AGENT_PC_VERSION = "4"
 
 ICI = Path(__file__).resolve().parent
 SITE = os.environ.get("JARVIS_SITE", "https://jarvis-de-poche.erwanprevost9.workers.dev").rstrip("/")
@@ -1179,6 +1179,11 @@ def executer(action, cible):
         if not str(cible or ""):
             raise ValueError("texte vide")
         return ecrire_presse_papier(cible)
+    if action == "lire_presse_papier":
+        contenu = lire_presse_papier()
+        if not str(contenu or "").strip():
+            raise ValueError("presse-papiers vide")
+        return str(contenu)[:6000]
     if action == "raccourci":
         slug = sans_accents(cible).replace("-", "_").replace(" ", "_")
         if slug not in RACCOURCIS:

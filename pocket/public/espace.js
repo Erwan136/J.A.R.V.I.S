@@ -13,7 +13,7 @@
     ouvert: false, charge: false, chargement: false,
     vue: "aujourdhui", vuePrecedente: "aujourdhui", derniereVue: "",
     data: { today: "", projets: [], taches: [], dossiers: [], notes: [], fichiers: [] },
-    objectifs: [], jalons: [], alertes: [], journal: [], pc: [],
+    objectifs: [], jalons: [], alertes: [], journal: [], pc: [], routines: [],
     missions: [], missionsAgents: [], missionsCharge: false,
     semaine: lundiDe(new Date()), ecole: null, agenda: [], agendaCle: "", agendaCharge: false, agendaErreurs: [], agendaComptes: {},
     filtre: "jour", projet: null, dossier: null, requete: "", haut: true,
@@ -242,12 +242,13 @@
     S.chargement = true;
     if (!silencieux) rendre();
     try {
-      const [d, ob, al, jo, pc] = await Promise.all([
+      const [d, ob, al, jo, pc, ro] = await Promise.all([
         api("etat"),
         api("objectifs").catch(() => ({ objectifs: [], jalons: [] })),
         api("alertes").catch(() => ({ alertes: [] })),
         api("journal").catch(() => ({ journal: [] })),
         api("pc").catch(() => ({ actions: [] })),
+        api("routine").catch(() => ({ routines: [] })),
       ]);
       S.data = Object.assign({ today: "", projets: [], taches: [], dossiers: [], notes: [], fichiers: [] }, d);
       S.objectifs = ob.objectifs || [];
@@ -255,6 +256,7 @@
       S.alertes = al.alertes || [];
       S.journal = jo.journal || [];
       S.pc = pc.actions || [];
+      S.routines = ro.routines || [];
       S.charge = true;
     } catch (err) {
       dire("Espace indisponible : " + err.message, 5000);
@@ -377,6 +379,7 @@
     cpt("esp-cpt-projets", projetsActifs.length);
     cpt("esp-cpt-dossiers", dossiers().filter((d) => d.parent_id == null).length);
     cpt("esp-cpt-objectifs", S.objectifs.filter((o) => o.statut !== "termine").length);
+    cpt("esp-cpt-routines", (S.routines || []).filter((r) => Number(r.actif)).length);
 
     const titre = titreVue();
     const sous = sousTitreVue();
@@ -401,6 +404,7 @@
     else if (S.vue === "projets") vue.innerHTML = S.projet ? vueProjetDetail() : vueProjets();
     else if (S.vue === "dossiers") vue.innerHTML = vueDossiers();
     else if (S.vue === "objectifs") vue.innerHTML = vueObjectifs();
+    else if (S.vue === "routines") vue.innerHTML = vueRoutines();
     else if (S.vue === "missions") vue.innerHTML = vueMissions();
     else if (S.vue === "reglages") vue.innerHTML = vueReglages();
     else if (S.vue === "recherche") vue.innerHTML = vueRecherche();
@@ -415,6 +419,7 @@
     if (S.vue === "projets") return S.projet && projetDe(S.projet) ? projetDe(S.projet).titre : "Projets";
     if (S.vue === "dossiers") return S.dossier && dossierDe(S.dossier) ? dossierDe(S.dossier).nom : "Dossiers";
     if (S.vue === "objectifs") return "Objectifs";
+    if (S.vue === "routines") return "Routines";
     if (S.vue === "missions") return "Missions";
     if (S.vue === "reglages") return "Réglages";
     if (S.vue === "recherche") return "Recherche";
@@ -431,6 +436,7 @@
     if (S.vue === "projets") return projets().filter((p) => p.statut !== "termine").length + " projet(s) en cours";
     if (S.vue === "dossiers") return "notes, fichiers et sous-dossiers";
     if (S.vue === "objectifs") return S.objectifs.filter((o) => o.statut !== "termine").length + " objectif(s) en cours — les tâches sont des moyens";
+    if (S.vue === "routines") return "automatisées à heure fixe — JARVIS prépare tout seul";
     if (S.vue === "missions") return "tes demandes de code et les missions des agents, mises à jour toutes seules";
     if (S.vue === "reglages") return "sauvegarde, rappels et connexions";
     if (S.vue === "recherche") return S.requete ? "pour « " + S.requete + " »" : "tape au moins deux lettres";
@@ -974,6 +980,126 @@
       + '<div class="esp-missions-tete"><h2>Missions des agents</h2></div>'
       + (cartesAgents || vide("Aucune mission d'agent", "Lance une mission dans Agents IA : elle apparaîtra ici."))
       + '</div>';
+  }
+
+  /* ---------- routines automatiques ---------- */
+  const ACTIONS_ROUTINE = [
+    ["nav_ouvrir|https://mail.google.com", "Ouvrir Gmail dans le navigateur"],
+    ["nav_ouvrir|https://calendar.google.com", "Ouvrir l'agenda dans le navigateur"],
+    ["nav_ouvrir|https://drive.google.com", "Ouvrir Drive dans le navigateur"],
+    ["nav_ouvrir|https://www.youtube.com", "Ouvrir YouTube dans le navigateur"],
+    ["ouvrir_dossier|telechargements", "Ouvrir mes téléchargements"],
+    ["ouvrir_dossier|bureau", "Ouvrir mon bureau"],
+    ["ouvrir_app|spotify", "Lancer Spotify"],
+    ["media_lecture|", "Lire la musique"],
+    ["capture_ecran|", "Faire une capture d'écran"],
+    ["verrouiller|", "Verrouiller le PC"],
+  ];
+  const PRESETS_ROUTINES = [
+    { id: "matin", nom: "Matin", heure: "07:30", jours: "12345", texte: "Matin · 7h30 · Gmail + agenda", actions: [{ action: "nav_ouvrir", cible: "https://mail.google.com" }, { action: "nav_ouvrir", cible: "https://calendar.google.com" }] },
+    { id: "soir", nom: "Soir", heure: "22:30", jours: "", texte: "Soir · 22h30 · verrouiller le PC", actions: [{ action: "verrouiller", cible: "" }] },
+    { id: "weekend", nom: "Week-end", heure: "10:00", jours: "67", texte: "Week-end · 10h · Drive + musique", actions: [{ action: "nav_ouvrir", cible: "https://drive.google.com" }, { action: "media_lecture", cible: "" }] },
+  ];
+
+  function joursRoutineFr(jours) {
+    const s = String(jours || "");
+    if (!s) return "tous les jours";
+    if (s === "12345") return "du lundi au vendredi";
+    if (s === "67") return "le week-end";
+    const noms = { 1: "lun.", 2: "mar.", 3: "mer.", 4: "jeu.", 5: "ven.", 6: "sam.", 7: "dim." };
+    return s.split("").map((c) => noms[c] || "").filter(Boolean).join(" ");
+  }
+
+  function libelleActionRoutine(action, cible) {
+    const c = String(cible || "");
+    if (action === "nav_ouvrir") return "Ouvrir " + (c || "le navigateur");
+    if (action === "ouvrir_url") return "Ouvrir le site " + c;
+    if (action === "ouvrir_app") return "Lancer " + c;
+    if (action === "ouvrir_dossier") return "Ouvrir le dossier " + c;
+    if (action === "media_lecture") return "Lire / mettre en pause la musique";
+    if (action === "capture_ecran") return "Capture d'écran";
+    if (action === "verrouiller") return "Verrouiller le PC";
+    if (action === "eteindre") return "Éteindre le PC";
+    if (action === "redemarrer") return "Redémarrer le PC";
+    if (action === "fermer_app") return "Fermer " + c;
+    if (action === "taper_texte") return "Taper du texte";
+    if (action === "copier_texte") return "Copier un texte dans le presse-papiers";
+    return action + (c ? " " + c : "");
+  }
+
+  function routineLigne(r) {
+    const actions = Array.isArray(r.actions) ? r.actions : [];
+    const actif = !!Number(r.actif);
+    return '<div class="esp-routine">'
+      + '<div class="esp-routine-tete"><b>' + e(r.nom) + '</b><span class="esp-mission-statut' + (actif ? " ok" : "") + '">' + (actif ? "active" : "en pause") + '</span></div>'
+      + '<small>' + e(joursRoutineFr(r.jours)) + " à " + e(r.heure)
+      + (r.derniere_exec ? " · dernière exécution le " + e(String(r.derniere_exec).slice(0, 10)) : " · jamais lancée") + '</small>'
+      + '<div class="esp-routine-liste">' + (actions.length ? actions.map((x) => "<span>" + e(libelleActionRoutine(x.action, x.cible)) + "</span>").join("") : "<span>aucune action</span>") + '</div>'
+      + '<div class="esp-routine-pied">'
+      + '<button class="esp-bouton" type="button" data-action="routine-lancer" data-id="' + attr(r.id) + '">Lancer maintenant</button>'
+      + '<button class="esp-bouton" type="button" data-action="routine-actif" data-id="' + attr(r.id) + '">' + (actif ? "Mettre en pause" : "Activer") + '</button>'
+      + '<button class="esp-mini-icone" type="button" data-action="routine-suppr" data-id="' + attr(r.id) + '" title="supprimer">✕</button>'
+      + '</div></div>';
+  }
+
+  function vueRoutines() {
+    const liste = S.routines || [];
+    const actives = liste.filter((r) => Number(r.actif)).length;
+    return '<div class="esp-filtres"><span class="esp-sous-total">' + actives + " routine(s) active(s)</span></div>"
+      + '<div class="esp-colonne">'
+      + '<section class="esp-carte"><div class="esp-carte-tete"><h2>Routines</h2><span class="esp-sous-total">JARVIS agit seul</span></div>'
+      + '<p class="esp-routines-intro">Une routine lance des actions sur ton PC à heure fixe, même si tu ne demandes rien : ouvrir Gmail et l\'agenda, lancer la musique, verrouiller le PC. Dis aussi à JARVIS dans le chat : « chaque lundi à 17h, ouvre ÉcoleDirecte dans le navigateur ».</p>'
+      + '<div class="esp-routines-presets">' + PRESETS_ROUTINES.map((p) => '<button class="esp-bouton" type="button" data-action="routine-preset" data-preset="' + p.id + '">＋ ' + e(p.texte) + '</button>').join("") + '</div></section>'
+      + (liste.length ? liste.map(routineLigne).join("") : vide("Aucune routine", "Crée-en une en un clic ci-dessus, ou décris-la à JARVIS : « tous les soirs à 22h30, verrouille le PC »."))
+      + '<div class="esp-carte"><button class="esp-bouton principal" type="button" data-action="routine-nouvelle">＋ Nouvelle routine</button></div>'
+      + '</div>';
+  }
+
+  function ouvrirRoutine() {
+    const jours = [["1", "lun."], ["2", "mar."], ["3", "mer."], ["4", "jeu."], ["5", "ven."], ["6", "sam."], ["7", "dim."]];
+    ouvrirModale('<form id="esp-form-routine">'
+      + '<div class="esp-modale-tete"><h2>Nouvelle routine</h2><button type="button" class="esp-mini-icone" data-fermer>✕</button></div>'
+      + '<div class="esp-champ"><label>Nom</label><input id="er-nom" maxlength="60" placeholder="Ex. Matin" required /></div>'
+      + '<div class="esp-champ"><label>Heure (Paris)</label><input type="time" id="er-heure" value="07:30" required /></div>'
+      + '<div class="esp-champ"><label>Jours</label><div class="esp-cases">'
+      + jours.map(([v, n]) => '<label class="esp-case"><input type="checkbox" class="er-jour" value="' + v + '" checked />' + n + '</label>').join("")
+      + '</div></div>'
+      + '<div class="esp-champ"><label>Actions sur le PC, dans l\'ordre</label><div class="esp-cases">'
+      + ACTIONS_ROUTINE.map(([v, n]) => '<label class="esp-case"><input type="checkbox" class="er-action" value="' + attr(v) + '" />' + e(n) + '</label>').join("")
+      + '</div></div>'
+      + '<div class="esp-champ"><label>Ou une adresse à ouvrir dans le navigateur (optionnel)</label><input id="er-url" maxlength="300" placeholder="ex. ecoledirecte.com" autocomplete="off" /></div>'
+      + '<p class="esp-routine-note">Les actions partent toutes seules à l\'heure dite quand ton PC est allumé (sinon à son prochain démarrage). Une action sensible comme verrouiller part sans confirmation.</p>'
+      + '<div class="esp-modale-pied"><button class="esp-bouton principal" type="submit">Créer</button><button class="esp-bouton" type="button" data-fermer>Annuler</button></div></form>');
+    const f = $("esp-form-routine");
+    if (!f) return;
+    f.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const nom = ($("er-nom").value || "").trim();
+      const heure = ($("er-heure").value || "").trim();
+      if (!nom) { dire("Il manque le nom."); return; }
+      if (!heure) { dire("Il manque l'heure."); return; }
+      const choisis = Array.from(f.querySelectorAll(".er-jour:checked")).map((x) => x.value);
+      if (!choisis.length) { dire("Choisis au moins un jour."); return; }
+      const actions = Array.from(f.querySelectorAll(".er-action:checked")).map((x) => {
+        const v = String(x.value || "");
+        const i = v.indexOf("|");
+        return i >= 0 ? { action: v.slice(0, i), cible: v.slice(i + 1) } : { action: v, cible: "" };
+      });
+      const url = ($("er-url").value || "").trim();
+      if (url) {
+        const complete = /^https?:\/\//i.test(url) ? url : "https://" + url;
+        try { new URL(complete); actions.push({ action: "nav_ouvrir", cible: complete }); }
+        catch (err) { dire("Adresse invalide."); return; }
+      }
+      if (!actions.length) { dire("Choisis au moins une action."); return; }
+      try {
+        await api("routine", { op: "creer", nom, heure, jours: choisis.join(""), actions });
+        fermerModale();
+        dire("Routine « " + nom + " » créée.");
+        S.haut = true;
+        await charger(true);
+      } catch (err) { dire("Création impossible : " + err.message); }
+    });
   }
 
   function vueReglages() {
@@ -1712,7 +1838,39 @@
       if (!b) return;
       const a = b.dataset.action;
       const id = Number(b.dataset.id) || 0;
-      if (a === "missions-rafraichir") {
+      if (a === "routine-nouvelle") {
+        ouvrirRoutine();
+      } else if (a === "routine-preset") {
+        const p = PRESETS_ROUTINES.find((x) => x.id === b.dataset.preset);
+        if (!p) return;
+        try {
+          await api("routine", { op: "creer", nom: p.nom, heure: p.heure, jours: p.jours, actions: p.actions });
+          dire("Routine « " + p.nom + " » créée.");
+          S.haut = true;
+          await charger(true);
+        } catch (err) { dire("Création impossible : " + err.message); }
+      } else if (a === "routine-actif") {
+        const r = (S.routines || []).find((x) => Number(x.id) === id);
+        if (!r) return;
+        try {
+          await api("routine", { op: "actif", id, actif: !Number(r.actif) });
+          dire(Number(r.actif) ? "Routine mise en pause." : "Routine activée.");
+          await charger(true);
+        } catch (err) { dire("Impossible : " + err.message); }
+      } else if (a === "routine-lancer") {
+        try {
+          const d = await api("routine", { op: "executer", id });
+          dire("Routine lancée : " + (d.lancees || 0) + " action(s) vers ton PC.");
+          await charger(true);
+        } catch (err) { dire("Lancement impossible : " + err.message); }
+      } else if (a === "routine-suppr") {
+        if (!window.confirm("Supprimer cette routine ?")) return;
+        try {
+          await api("routine", { op: "suppr", id });
+          dire("Routine supprimée.");
+          await charger(true);
+        } catch (err) { dire("Suppression impossible : " + err.message); }
+      } else if (a === "missions-rafraichir") {
         await chargerMissions();
       } else if (a === "ajout-tache-jour") {
         const inp = $("esp-nouvelle-tache");
@@ -2019,6 +2177,7 @@
     + '<button type="button" data-vue="projets"><span class="esp-ico">◇</span>Projets<span class="esp-compte" id="esp-cpt-projets"></span></button>'
     + '<button type="button" data-vue="dossiers"><span class="esp-ico">▤</span>Dossiers<span class="esp-compte" id="esp-cpt-dossiers"></span></button>'
     + '<button type="button" data-vue="objectifs"><span class="esp-ico">◎</span>Objectifs<span class="esp-compte" id="esp-cpt-objectifs"></span></button>'
+    + '<button type="button" data-vue="routines"><span class="esp-ico">⏱</span>Routines<span class="esp-compte" id="esp-cpt-routines"></span></button>'
     + '<button type="button" data-vue="missions"><span class="esp-ico">◈</span>Missions<span class="esp-compte" id="esp-cpt-missions"></span></button>'
     + '<button type="button" data-vue="reglages"><span class="esp-ico">⚙</span>Réglages</button>'
     + "</nav>"
@@ -2042,7 +2201,7 @@
   window.ouvrirEspace = ouvrir;
   window.ouvrirEspaceVue = function (section, action, photo, filtre) {
     ouvrir();
-    if (["aujourdhui", "calendrier", "taches", "projets", "dossiers", "objectifs", "missions", "reglages"].includes(section)) {
+    if (["aujourdhui", "calendrier", "taches", "projets", "dossiers", "objectifs", "routines", "missions", "reglages"].includes(section)) {
       S.vue = section;
       S.vuePrecedente = "aujourdhui";
       S.haut = true;

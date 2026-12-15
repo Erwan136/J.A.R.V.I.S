@@ -199,7 +199,7 @@ test("v180 : l'agent PC v2, la confirmation et les actions etendues sont branche
   const serveur = lire("../espace_serveur.js");
   const worker = lire("../worker.js");
   assert.equal(agent, racine, "le script servi est identique a la source");
-  assert.match(agent, /AGENT_PC_VERSION = "3"/);
+  assert.match(agent, /AGENT_PC_VERSION = "4"/);
   assert.match(agent, /def verifier_maj\(/);
   assert.match(agent, /PAUSE_REPOS = 2\.5/, "l'agent interroge JARVIS toutes les 2,5 s");
   for (const action of ["media_lecture", "media_suivant", "volume_plus", "taper_texte", "copier_texte", "raccourci", "fermer_app", "redemarrer"]) {
@@ -210,10 +210,10 @@ test("v180 : l'agent PC v2, la confirmation et les actions etendues sont branche
   assert.match(page, /data-pc="media_lecture"/);
   assert.match(page, /ok\.textContent = "Confirmer"/);
   assert.match(page, /piloteActionPc\("confirmer"/);
-  assert.match(page, /Télécharger agent_pc\.py \(v3\)/);
+  assert.match(page, /Télécharger agent_pc\.py \(v4\)/);
   assert.match(worker, /name: "gmail_ouvrir"/);
   assert.match(worker, /name: "gmail_brouillon"/);
-  assert.match(sw, /jarvis-coquille-v68/);
+  assert.match(sw, /jarvis-coquille-v69/);
   assert.doesNotMatch(page, /v=179/);
 });
 
@@ -244,7 +244,37 @@ test("v181 : JARVIS pilote le navigateur (agent PC v3, outils, interface)", () =
   assert.match(page, /data-pc="nav_onglet" data-cible="nouveau"/);
   assert.match(page, /id="pilote-nav-form"/);
   assert.match(page, /id="pilote-clique-form"/);
-  assert.match(sw, /jarvis-coquille-v68/);
+  assert.match(sw, /jarvis-coquille-v69/);
+});
+
+test("v182 : routines automatiques, rappels au cron et lecture du presse-papiers", () => {
+  const page = lire("../public/index.html");
+  const sw = lire("../public/sw.js");
+  const serveur = lire("../espace_serveur.js");
+  const worker = lire("../worker.js");
+  const espace = lire("../public/espace.js");
+  const css = lire("../public/espace.css");
+  const agent = lire("../public/agent-pc.py");
+  const racine = lire("../../agent_pc.py");
+  assert.equal(agent, racine, "le script servi est identique a la source");
+  assert.match(agent, /AGENT_PC_VERSION = "4"/);
+  assert.match(agent, /if action == "lire_presse_papier":/);
+  assert.match(serveur, /name: "espace_routine"/);
+  assert.match(serveur, /export async function routinesExecuter\(/);
+  assert.match(serveur, /CREATE TABLE IF NOT EXISTS espace_routines/);
+  assert.match(serveur, /"lire_presse_papier"/);
+  assert.match(worker, /routinesExecuter\(\{ env \}\)/);
+  assert.match(worker, /action: "rappels"/);
+  assert.match(worker, /const VERSION = "v182"/);
+  assert.match(espace, /function vueRoutines\(/);
+  assert.match(espace, /data-vue="routines"/);
+  assert.match(espace, /data-action="routine-preset"/);
+  assert.match(espace, /data-action="routine-nouvelle"/);
+  assert.match(espace, /PRESETS_ROUTINES/);
+  assert.match(css, /\.esp-routine /);
+  assert.match(page, /Télécharger agent_pc\.py \(v4\)/);
+  assert.match(sw, /jarvis-coquille-v69/);
+  assert.doesNotMatch(page, /v=181/);
 });
 
 test("v181 : le pilote navigateur de l'agent PC fonctionne avec un Chrome simule", (t) => {
