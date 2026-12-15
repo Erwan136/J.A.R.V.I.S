@@ -14,17 +14,22 @@ Trois roles :
 
 La cle se met dans .env a cote de ce fichier :
     JARVIS_CLE=ta-cle-deja-utilisee   (ou SYNC_KEY=..., rien a refaire)
-    JARVIS_SITE=https://jarvis-de-poche-trhitj-preview.freebuff.site
+    JARVIS_SITE=https://jarvis-de-poche.erwanprevost9.workers.dev
     JARVIS_INBOX=C:\\Users\\Antoine\\JARVIS\\Inbox   (facultatif)
 
 Seules les actions de la liste blanche sont executees. Rien d'autre ne passe.
+L'agent se met a jour tout seul quand une version plus recente est servie par JARVIS.
 """
 import base64
+import ctypes
 import json
 import mimetypes
 import os
+import re
+import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -32,10 +37,13 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
+AGENT_PC_VERSION = "2"
+
 ICI = Path(__file__).resolve().parent
-SITE = os.environ.get("JARVIS_SITE", "https://jarvis-de-poche-trhitj-preview.freebuff.site").rstrip("/")
+SITE = os.environ.get("JARVIS_SITE", "https://jarvis-de-poche.erwanprevost9.workers.dev").rstrip("/")
 CLE = os.environ.get("JARVIS_CLE", "")
-PAUSE = int(os.environ.get("JARVIS_PAUSE", "20"))
+PAUSE_ACTIF = 1.0
+PAUSE_REPOS = 2.5
 
 IMAGES = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
 TEXTES = {".txt", ".md", ".markdown", ".csv", ".log"}
@@ -44,21 +52,176 @@ AUDIOS = {".m4a", ".mp3", ".wav", ".ogg", ".oga", ".opus", ".aac", ".flac"}
 # Liste blanche fermee : le serveur n'envoie qu'un nom court, jamais une
 # commande libre. Pour ajouter une application, ajoute-la ici et cote serveur.
 APPS = {
-    "chrome": ("app", "chrome"),
-    "edge": ("app", "msedge"),
-    "firefox": ("app", "firefox"),
-    "word": ("app", "winword"),
-    "excel": ("app", "excel"),
-    "powerpoint": ("app", "powerpnt"),
+    "chrome": ("app", ["chrome"]),
+    "edge": ("app", ["msedge"]),
+    "firefox": ("app", ["firefox"]),
+    "brave": ("app", ["brave"]),
+    "opera": ("app", ["opera"]),
+    "word": ("app", ["winword"]),
+    "excel": ("app", ["excel"]),
+    "powerpoint": ("app", ["powerpnt"]),
+    "outlook": ("app", ["outlook", "olk"]),
+    "onenote": ("app", ["onenote"]),
+    "teams": ("app", ["ms-teams", "teams"]),
+    "whatsapp": ("uri", "whatsapp:"),
+    "telegram": ("uri", "tg:"),
+    "discord": ("uri", "discord:"),
+    "spotify": ("uri", "spotify:"),
+    "steam": ("uri", "steam:"),
     "notepad": ("exe", "notepad.exe"),
+    "paint": ("app", ["mspaint"]),
     "calculatrice": ("exe", "calc.exe"),
     "explorateur": ("exe", "explorer.exe"),
     "parametres": ("uri", "ms-settings:"),
-    "spotify": ("uri", "spotify:"),
-    "discord": ("uri", "discord:"),
-    "vscode": ("app", "code"),
+    "vscode": ("app", ["code"]),
     "photos": ("uri", "ms-photos:"),
+    "vlc": ("app", ["vlc"]),
+    "zoom": ("app", ["zoom"]),
+    "terminal": ("exe", "wt.exe"),
 }
+
+# Dossiers connus : noms courts envoyes par le serveur, jamais un chemin libre.
+DOSSIERS = {
+    "telechargements": "Downloads",
+    "documents": "Documents",
+    "images": "Pictures",
+    "bureau": "Desktop",
+    "musique": "Music",
+    "videos": "Videos",
+}
+
+# Applications que l'agent accepte de fermer (jamais l'explorateur ni un
+# processus systeme). La fermeture demande une confirmation cote JARVIS.
+PROCESSUS = {
+    "chrome": ["chrome.exe"],
+    "edge": ["msedge.exe"],
+    "firefox": ["firefox.exe"],
+    "brave": ["brave.exe"],
+    "opera": ["opera.exe"],
+    "word": ["winword.exe"],
+    "excel": ["excel.exe"],
+    "powerpoint": ["powerpnt.exe"],
+    "outlook": ["olk.exe", "outlook.exe"],
+    "onenote": ["onenote.exe"],
+    "teams": ["ms-teams.exe", "teams.exe"],
+    "whatsapp": ["whatsapp.exe"],
+    "telegram": ["telegram.exe"],
+    "discord": ["discord.exe"],
+    "spotify": ["spotify.exe"],
+    "steam": ["steam.exe"],
+    "notepad": ["notepad.exe"],
+    "vscode": ["code.exe"],
+    "vlc": ["vlc.exe"],
+    "zoom": ["zoom.exe"],
+}
+
+# Touches multimedia et volume (codes virtuels Windows).
+TOUCHES_MEDIA = {
+    "media_lecture": (0xB3, 1),      # lecture / pause
+    "media_suivant": (0xB0, 1),      # piste suivante
+    "media_precedent": (0xB1, 1),    # piste precedente
+    "media_stop": (0xB2, 1),         # arreter
+    "media_muet": (0xAD, 1),         # couper / remettre le son
+    "volume_plus": (0xAF, 5),        # +10 %
+    "volume_moins": (0xAE, 5),       # -10 %
+}
+
+# Raccourcis clavier autorises : jamais d'execution de commande ni de touche libre.
+RACCOURCIS = {
+    "copier": [0x11, 0x43],              # Ctrl+C
+    "coller": [0x11, 0x56],              # Ctrl+V
+    "tout_selectionner": [0x11, 0x41],   # Ctrl+A
+    "enregistrer": [0x11, 0x53],         # Ctrl+S
+    "annuler": [0x11, 0x5A],             # Ctrl+Z
+    "retablir": [0x11, 0x59],            # Ctrl+Y
+    "fermer_onglet": [0x11, 0x57],       # Ctrl+W
+    "nouvel_onglet": [0x11, 0x54],       # Ctrl+T
+    "changer_fenetre": [0x12, 0x09],     # Alt+Tab
+    "bureau": [0x5B, 0x44],              # Win+D (afficher le bureau)
+    "capture_windows": [0x5B, 0x10, 0x53],  # Win+Maj+S (capture d'ecran)
+}
+
+VK_CONTROL = 0x11
+VK_V = 0x56
+# Pas de fenetre console qui clignote (et vole le focus juste avant un Ctrl+V).
+SANS_FENETRE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def sans_accents(texte):
+    import unicodedata
+    t = unicodedata.normalize("NFD", str(texte or "").lower())
+    return "".join(c for c in t if unicodedata.category(c) != "Mn").strip()
+
+
+def _powershell(script, timeout=15):
+    exe = shutil.which("powershell") or shutil.which("powershell.exe") or "powershell"
+    return subprocess.run(
+        [exe, "-NoProfile", "-STA", "-Command", script],
+        capture_output=True, timeout=timeout, creationflags=SANS_FENETRE,
+    )
+
+
+def lire_presse_papier():
+    """Texte actuellement dans le presse-papiers (chaine vide si vide ou non texte)."""
+    try:
+        r = _powershell("[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $t = Get-Clipboard -Raw; if ($null -ne $t) { [Console]::Out.Write($t) }")
+        return r.stdout.decode("utf-8", errors="ignore")
+    except Exception:  # noqa: BLE001 - presse-papiers indisponible : on continue
+        return ""
+
+
+def ecrire_presse_papier(texte):
+    """Place un texte dans le presse-papiers (encodage base64 : aucun probleme de guillemets)."""
+    b64 = base64.b64encode(str(texte).encode("utf-8")).decode("ascii")
+    script = ("$t=[System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('"
+              + b64 + "')); Set-Clipboard -Value $t")
+    r = _powershell(script)
+    if r.returncode != 0:
+        raise RuntimeError("presse-papiers refuse par Windows")
+    return "presse-papiers mis a jour"
+
+
+def taper_texte(texte):
+    """Colle un texte dans la fenetre active, puis remet l'ancien presse-papiers."""
+    texte = str(texte or "")
+    if not texte:
+        raise ValueError("texte vide")
+    ancien = lire_presse_papier()
+    ecrire_presse_papier(texte)
+    time.sleep(0.08)
+    envoyer_combinaison([VK_CONTROL, VK_V])
+    if ancien:
+        def restaurer():
+            time.sleep(1.5)
+            try:
+                ecrire_presse_papier(ancien[:200000])
+            except Exception:  # noqa: BLE001 - restauration best effort
+                pass
+        threading.Thread(target=restaurer, daemon=True).start()
+    return "texte tape dans la fenetre active"
+
+
+def envoyer_combinaison(touches):
+    """Envoie une combinaison de touches (codes virtuels) a la fenetre active."""
+    user32 = ctypes.windll.user32
+    for vk in touches:
+        user32.keybd_event(int(vk), 0, 0, 0)
+        time.sleep(0.02)
+    for vk in reversed(touches):
+        user32.keybd_event(int(vk), 0, 2, 0)
+        time.sleep(0.02)
+
+
+def touche_media(action):
+    if action not in TOUCHES_MEDIA:
+        raise ValueError("touche multimedia inconnue : " + str(action))
+    vk, fois = TOUCHES_MEDIA[action]
+    user32 = ctypes.windll.user32
+    for _ in range(fois):
+        user32.keybd_event(vk, 0, 0, 0)
+        user32.keybd_event(vk, 0, 2, 0)
+        time.sleep(0.04)
+    return "commande envoyee"
 
 
 def ouvrir_application(nom):
@@ -66,14 +229,68 @@ def ouvrir_application(nom):
     if nom not in APPS:
         raise ValueError("application non autorisee : " + nom)
     genre, cible = APPS[nom]
-    if genre == "uri":
-        os.startfile(cible)  # noqa: S606 - URI Windows fixe de la liste blanche
-        return "application lancee"
-    if genre == "exe":
-        subprocess.Popen([cible], shell=False)
-        return "application lancee"
-    subprocess.Popen(["cmd", "/c", "start", "", cible], shell=False)
-    return "application lancee"
+    cibles = cible if isinstance(cible, (list, tuple)) else [cible]
+    derniere = None
+    for c in cibles:
+        try:
+            if genre == "uri":
+                os.startfile(c)  # noqa: S606 - URI Windows fixe de la liste blanche
+                return "application lancee"
+            if genre == "exe":
+                subprocess.Popen([c], shell=False)
+                return "application lancee"
+            r = subprocess.run(["cmd", "/c", "start", "", c], shell=False,
+                               capture_output=True, timeout=15)
+            if r.returncode == 0:
+                return "application lancee"
+            derniere = (r.stderr or r.stdout or b"").decode("utf-8", errors="ignore").strip()
+        except Exception as e:  # noqa: BLE001 - on essaie le nom suivant de la liste
+            derniere = type(e).__name__ + " : " + str(e)
+    raise RuntimeError("application introuvable : " + nom + ((" (" + derniere[:80] + ")") if derniere else ""))
+
+
+def ouvrir_dossier(cible):
+    c = sans_accents(cible)
+    if c in ("corbeille", "recycle", "recyclebin"):
+        os.startfile("shell:RecycleBinFolder")  # noqa: S606 - dossier Windows fixe
+        return "dossier ouvert"
+    if c in DOSSIERS:
+        base = Path(os.environ.get("USERPROFILE", str(Path.home())))
+        chemin = base / DOSSIERS[c]
+        if not chemin.is_dir():
+            raise FileNotFoundError(str(chemin))
+        os.startfile(str(chemin))  # noqa: S606 - dossier connu de l'utilisateur
+        return "dossier ouvert"
+    chemin = Path(os.path.expandvars(str(cible))).expanduser()
+    if not chemin.exists():
+        raise FileNotFoundError(str(chemin))
+    if not chemin.is_dir():
+        raise ValueError("dossier attendu : " + str(cible))
+    os.startfile(str(chemin))  # noqa: S606 - dossier verifie (jamais un fichier)
+    return "dossier ouvert"
+
+
+def ouvrir_url(cible):
+    c = str(cible or "").strip()
+    u = urllib.parse.urlparse(c)
+    if u.scheme not in ("http", "https") or not u.netloc:
+        raise ValueError("URL http(s) attendue")
+    os.startfile(c)  # noqa: S606 - URL http(s) verifiee
+    return "site ouvert"
+
+
+def fermer_application(nom):
+    slug = sans_accents(nom).replace("-", "").replace(" ", "")
+    if slug not in PROCESSUS:
+        raise ValueError("application non autorisee : " + str(nom))
+    arretes = []
+    for exe in PROCESSUS[slug]:
+        r = subprocess.run(["taskkill", "/IM", exe], capture_output=True, text=True, timeout=20, creationflags=SANS_FENETRE)
+        if r.returncode == 0:
+            arretes.append(exe)
+    if not arretes:
+        raise RuntimeError("application ouverte introuvable : " + slug)
+    return "fermeture demandee : " + ", ".join(arretes)
 
 
 def charger_env():
@@ -216,34 +433,49 @@ def capture_ecran():
         "$g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size);"
         "$bmp.Save('" + str(fichier).replace("'", "''") + "');"
     )
-    subprocess.run(["powershell", "-NoProfile", "-Command", script], check=True, capture_output=True)
+    exe = shutil.which("powershell") or shutil.which("powershell.exe") or "powershell"
+    subprocess.run([exe, "-NoProfile", "-Command", script], check=True, capture_output=True, creationflags=SANS_FENETRE)
     return str(fichier)
 
 
 def executer(action, cible):
     if action == "ouvrir_url":
-        os.startfile(cible)  # noqa: S606 - voulu, URL verifiee cote serveur
-        return "ouvert"
+        return ouvrir_url(cible)
     if action == "ouvrir_dossier":
-        chemin = Path(os.path.expandvars(cible)).expanduser()
-        if not chemin.exists():
-            raise FileNotFoundError(str(chemin))
-        os.startfile(str(chemin))  # noqa: S606
-        return "ouvert"
+        return ouvrir_dossier(cible)
     if action == "ouvrir_app":
         return ouvrir_application(cible)
     if action == "capture_ecran":
         return capture_ecran()
+    if action in TOUCHES_MEDIA:
+        return touche_media(action)
+    if action == "taper_texte":
+        return taper_texte(cible)
+    if action == "copier_texte":
+        if not str(cible or ""):
+            raise ValueError("texte vide")
+        return ecrire_presse_papier(cible)
+    if action == "raccourci":
+        slug = sans_accents(cible).replace("-", "_").replace(" ", "_")
+        if slug not in RACCOURCIS:
+            raise ValueError("raccourci non autorise : " + str(cible))
+        envoyer_combinaison(RACCOURCIS[slug])
+        return "raccourci envoye"
+    if action == "fermer_app":
+        return fermer_application(cible)
     if action == "verrouiller":
         subprocess.run(["rundll32.exe", "user32.dll,LockWorkStation"], check=True)
         return "verrouille"
     if action == "eteindre":
         subprocess.run(["shutdown", "/s", "/t", "60"], check=True)
         return "extinction dans 60 secondes (shutdown /a pour annuler)"
+    if action == "redemarrer":
+        subprocess.run(["shutdown", "/r", "/t", "60"], check=True)
+        return "redemarrage dans 60 secondes (shutdown /a pour annuler)"
     if action == "annuler_extinction":
         subprocess.run(["shutdown", "/a"], check=True)
         return "extinction annulee"
-    raise ValueError("action non autorisee : " + action)
+    raise ValueError("action non autorisee : " + str(action))
 
 
 def une_passe():
@@ -253,7 +485,7 @@ def une_passe():
         identifiant = r.get("id")
         action, cible = r.get("action", ""), r.get("cible", "")
         heure = datetime.now().strftime("%H:%M:%S")
-        print("[" + heure + "] " + action + (" " + cible if cible else ""))
+        print("[" + heure + "] " + action + (" " + str(cible)[:120] if cible else ""))
         try:
             resultat = executer(action, cible)
             appel("POST", "/actions-pc", {"id": identifiant, "ok": True, "resultat": str(resultat)[:380]})
@@ -317,6 +549,57 @@ def installer():
     return 0
 
 
+def version_du_texte(texte):
+    m = re.search(r'^AGENT_PC_VERSION\s*=\s*["\'](\d+)["\']', str(texte or ""), re.M)
+    return int(m.group(1)) if m else 0
+
+
+def verifier_maj():
+    """Installe la derniere version servie par JARVIS si elle est plus recente.
+
+    Ne bloque jamais le demarrage : une panne reseau ou un fichier refuse
+    laisse l'agent actuel tel quel.
+    """
+    if not SITE or not CLE:
+        return False
+    try:
+        req = urllib.request.Request(
+            SITE + "/agent-pc.py",
+            headers={"X-Token": CLE, "User-Agent": "Jarvis-Agent-PC/" + AGENT_PC_VERSION},
+        )
+        with urllib.request.urlopen(req, timeout=8) as r:
+            if r.status != 200:
+                return False
+            texte = r.read().decode("utf-8", errors="replace")
+        distante = version_du_texte(texte)
+        if distante <= int(AGENT_PC_VERSION):
+            return False
+        compile(texte, "agent_pc.py", "exec")
+        if "def executer(" not in texte or "def verifier_maj(" not in texte:
+            return False
+        cible = Path(__file__).resolve()
+        try:
+            (cible.parent / (cible.name + ".precedent")).write_text(
+                cible.read_text(encoding="utf-8", errors="ignore"), encoding="utf-8")
+        except OSError:
+            pass
+        tmp = cible.with_name(cible.name + ".maj.tmp")
+        tmp.write_text(texte, encoding="utf-8")
+        tmp.replace(cible)
+        print("Agent PC mis a jour : version " + str(distante) + ".")
+        return True
+    except Exception as e:  # noqa: BLE001 - mise a jour best effort
+        print("Mise a jour ignoree : " + type(e).__name__ + " : " + str(e)[:120])
+        return False
+
+
+def relancer():
+    try:
+        subprocess.Popen([sys.executable, str(Path(__file__).resolve())] + sys.argv[1:], close_fds=True)
+    except Exception:  # noqa: BLE001 - l'ancien processus continue si le relais echoue
+        pass
+
+
 def principal():
     if os.name != "nt":
         print("Cet agent ne fonctionne que sur Windows.")
@@ -328,28 +611,51 @@ def principal():
         print("Cle manquante : mets JARVIS_CLE=... dans .env a cote de agent_pc.py")
         return 1
     boucle = "--boucle" in sys.argv
+    try:
+        pause_fixe = float(os.environ.get("JARVIS_PAUSE", "0") or 0) or None
+    except ValueError:
+        pause_fixe = None
     inbox = dossier_inbox()
-    print("Agent PC de JARVIS -> " + SITE)
+    print("Agent PC de JARVIS v" + AGENT_PC_VERSION + " -> " + SITE)
     print("Dossier surveille -> " + str(inbox))
     print("Ctrl+C pour arreter." if boucle else "Une seule verification.")
+    if verifier_maj():
+        if boucle:
+            relancer()
+        return 0
+    dernier_travail = 0.0
+    derniere_maj = time.time()
     try:
         while True:
             try:
                 fait = une_passe()
+                maintenant = time.time()
+                if fait:
+                    dernier_travail = maintenant
+                if maintenant - derniere_maj > 6 * 3600:
+                    derniere_maj = maintenant
+                    if verifier_maj():
+                        relancer()
+                        return 0
                 if not boucle:
                     return 0
-                if not fait:
-                    time.sleep(PAUSE)
+                if pause_fixe:
+                    delai = pause_fixe
+                elif maintenant - dernier_travail < 30:
+                    delai = PAUSE_ACTIF
+                else:
+                    delai = PAUSE_REPOS
+                time.sleep(delai)
             except urllib.error.HTTPError as e:
                 print("Le serveur a refuse (" + str(e.code) + "). Verifie JARVIS_CLE.")
                 if not boucle:
                     return 1
-                time.sleep(PAUSE)
+                time.sleep(5)
             except Exception as e:  # noqa: BLE001
                 print("Reseau indisponible : " + str(e)[:160])
                 if not boucle:
                     return 1
-                time.sleep(PAUSE)
+                time.sleep(5)
     except KeyboardInterrupt:
         print("\nArrete.")
         return 0

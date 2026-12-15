@@ -59,8 +59,9 @@ const SYSTEM = [
   "Tu peux garder une seule petite remarque pince-sans-rire, jamais plus, et jamais à la place du fond : l'information passe toujours avant la blague.",
   "En dehors des explications, garde ton ton pince-sans-rire et tes piques habituelles.",
   "Tu as accès à sa conversation récente, à son agenda, à ses mails non lus et à ses fichiers Google Drive.",
-  "Tu peux agir sur son PC Windows avec l'outil action_pc (ouvrir un site, ouvrir un dossier, capture d'ecran, verrouiller, eteindre) :",
-  "tu appelles l'outil, l'action apparait dans son espace, et son agent local l'execute. Ne dis jamais que c'est impossible sans avoir essaye.",
+  "Tu peux agir sur son PC Windows avec l'outil action_pc (ouvrir un site, un dossier, une application, musique et son, taper ou copier du texte, raccourci clavier, capture d'ecran, verrouiller, eteindre, redemarrer, fermer une application) :",
+  "tu appelles l'outil, l'action apparait dans son espace, et son agent local l'execute en quelques secondes. Une action sensible (eteindre, redemarrer, verrouiller, fermer une application) attend sa confirmation dans Pilote > Sur ton PC. Ne dis jamais que c'est impossible sans avoir essaye.",
+  "Pour ouvrir un mail precis (« ouvre le dernier mail », « ouvre le mail de X »), utilise gmail_ouvrir : il cherche dans Gmail et le fait ouvrir sur le PC. Pour ecrire un mail sans l'envoyer, gmail_brouillon. Ne l'envoie avec envoyer_mail que si Monsieur le demande explicitement.",
   "Si l'agent local ne repond pas, dis en une demi-phrase que l'action attend son PC, sans inventer de panne. Pour un fichier local introuvable, cherche-le dans Drive. Ne dis jamais que tu n'as accès à aucune donnée.",
   "Pour Drive, tu cherches un fichier avec drive_chercher, puis tu lis son texte avec drive_lire : ne devine jamais son contenu.",
   "drive_lire lit les Google Docs, Sheets, Slides et les fichiers texte ; pour un PDF, une image ou un Word, dis que le contenu n'est pas lisible directement.",
@@ -488,7 +489,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v179";
+const VERSION = "v180";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -1527,6 +1528,91 @@ async function gmailLire(tok, a) {
   ].join("\n");
 }
 
+// Ouvre un mail dans Gmail sur le PC : le lien de recherche rfc822msgid est
+// fiable (l'identifiant hex de l'API ne s'ouvre pas toujours a froid).
+async function gmailOuvrir(tok, a, env) {
+  const requete = String((a && a.requete) || "").trim().slice(0, 200);
+  const chercheurs = requete ? [requete] : [""];
+  if (/^from:/i.test(requete)) {
+    const qui = requete.replace(/^from:\s*/i, "").trim();
+    const nu = qui.replace(/^"|"$/g, "").trim();
+    if (nu) {
+      // "la banque" -> from:"la banque" (expression exacte) avant la recherche large.
+      if (!/^".*"$/.test(qui)) chercheurs.push('from:"' + nu + '"');
+      chercheurs.push(nu);
+    }
+  }
+  let id = "";
+  let utilise = requete;
+  for (const q of chercheurs) {
+    const u = "https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=1"
+      + (q ? "&q=" + encodeURIComponent(q) : "");
+    const r = await fetch(u, { headers: { Authorization: "Bearer " + tok } });
+    if (!r.ok) return { ok: false, texte: "Gmail indisponible (" + r.status + ") : l'autorisation ne couvre peut-etre pas la lecture." };
+    const d = await r.json().catch(() => ({}));
+    const premier = (d.messages || [])[0];
+    if (premier && premier.id) { id = premier.id; utilise = q; break; }
+  }
+  if (!id) return { ok: false, texte: "Aucun mail trouve" + (requete ? " pour « " + requete + " »" : "") + "." };
+  let lien = "";
+  let resume = "";
+  try {
+    const m = await fetch(
+      "https://gmail.googleapis.com/gmail/v1/users/me/messages/" + encodeURIComponent(id)
+      + "?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Message-ID",
+      { headers: { Authorization: "Bearer " + tok } },
+    );
+    if (m.ok) {
+      const j = await m.json();
+      const mid = String(enteteDe(j.payload, "Message-ID") || "").replace(/^<|>$/g, "").trim();
+      if (mid) {
+        lien = "https://mail.google.com/mail/u/0/#search/" + encodeURIComponent("in:anywhere rfc822msgid:" + mid);
+      }
+      const de = String(enteteDe(j.payload, "From") || "").replace(/\s+/g, " ").trim();
+      const objet = String(enteteDe(j.payload, "Subject") || "").replace(/\s+/g, " ").trim();
+      resume = [objet, de].filter(Boolean).join(" — ").slice(0, 140);
+    }
+  } catch (e) { /* on retombe sur la recherche simple */ }
+  if (!lien) {
+    lien = utilise ? "https://mail.google.com/mail/u/0/#search/" + encodeURIComponent(utilise) : "https://mail.google.com/";
+  }
+  let reponseFile = "";
+  try {
+    reponseFile = await espaceExecuter({ env }, "action_pc", { action: "ouvrir_url", cible: lien });
+  } catch (e) {
+    reponseFile = "erreur espace : " + String((e && e.message) || e);
+  }
+  if (typeof reponseFile !== "string" || /^erreur espace/i.test(reponseFile)) {
+    return {
+      ok: false,
+      texte: "Mail trouve, mais impossible de demander l'ouverture sur le PC : " + String(reponseFile || "reponse vide").slice(0, 120),
+    };
+  }
+  return {
+    ok: true,
+    lien,
+    texte: "J'ouvre dans Gmail le mail" + (resume ? " « " + resume + " »" : "")
+      + ". L'agent PC l'ouvre dans le navigateur dès qu'il est en ligne (quelques secondes s'il est allumé).",
+  };
+}
+
+// Brouillon Gmail : Monsieur relit et envoie lui-meme. Rien ne part sans lui.
+async function gmailBrouillon(tok, a) {
+  const dest = String((a && a.a) || "").replace(/[\r\n]+/g, " ").trim().slice(0, 300);
+  const sujet = String((a && a.sujet) || "").replace(/[\r\n]+/g, " ").trim().slice(0, 200);
+  const corps = String((a && a.corps) || "").slice(0, 50000);
+  if (!sujet && !corps.trim()) return "brouillon vide : donne un objet ou un corps.";
+  const r = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/drafts", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" },
+    body: JSON.stringify({ message: { raw: b64url(messageBrut(dest, sujet, corps)) } }),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) return "echec brouillon (" + r.status + ") " + JSON.stringify(d).slice(0, 160);
+  return "Brouillon enregistre dans Gmail" + (dest ? " pour " + dest : "") + (sujet ? " (objet : " + sujet + ")" : "")
+    + ". Il reste dans Brouillons, a relire avant envoi.";
+}
+
 // Vidage en masse : Gmail accepte jusqu'a 1000 identifiants par appel
 // (batchDelete = definitif, batchModify = corbeille, recuperable 30 jours).
 async function gmailVider(tok, a) {
@@ -1861,7 +1947,7 @@ async function amorcerCatalogue(env) {
 let dernierDiag = 0;
 let dernierDiagEcole = 0;
 
-export { amorcerCatalogue, gmailVider, ressemblance, mecontentement, modelePrincipal, clesGemini, consigneMode, cleMemoire, categorieMemoire, doitMemoriserAuto, extraitMemoireLocale, memoireDirecte, correspondMemoire, memoireTroisieme, memoireSansConflit, relationMemoire, relationQuestionMemoire, estDouteTache, secoursGratuit, messagesSecours, secoursPossible, lireFluxSecours, appelGemini, envoyerAuSecours, discuterFlux, modeExpert, consigneExpert, besoinRechercheWeb, statutDemandeWeb, etatAgentCode, extraireIdentifiantsGoogle };
+export { amorcerCatalogue, gmailVider, gmailOuvrir, gmailBrouillon, ressemblance, mecontentement, modelePrincipal, clesGemini, consigneMode, cleMemoire, categorieMemoire, doitMemoriserAuto, extraitMemoireLocale, memoireDirecte, correspondMemoire, memoireTroisieme, memoireSansConflit, relationMemoire, relationQuestionMemoire, estDouteTache, secoursGratuit, messagesSecours, secoursPossible, lireFluxSecours, appelGemini, envoyerAuSecours, discuterFlux, modeExpert, consigneExpert, besoinRechercheWeb, statutDemandeWeb, etatAgentCode, extraireIdentifiantsGoogle };
 
 async function lireSite(env, nom) {
   const cherche = String(nom || "").trim();
@@ -4478,6 +4564,29 @@ const OUTILS = [{
       },
     },
     {
+      name: "gmail_ouvrir",
+      description: "Ouvre un mail dans Gmail sur le PC de Monsieur : retrouve le mail (dernier mail, non lu, expediteur, objet, mots cles) puis le fait ouvrir dans son navigateur par l'agent PC. A utiliser des qu'il demande d'ouvrir, montrer ou afficher un mail.",
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          requete: { type: "STRING", description: "recherche Gmail : from:nom, is:unread, mots cles ; vide pour le dernier mail" },
+        },
+      },
+    },
+    {
+      name: "gmail_brouillon",
+      description: "Ecrit un brouillon de mail dans Gmail sans l'envoyer (Monsieur le relit et l'envoie lui-meme). A utiliser quand il demande d'ecrire ou de preparer un mail sans demander l'envoi.",
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          a: { type: "STRING", description: "adresse du destinataire, optionnelle" },
+          sujet: { type: "STRING" },
+          corps: { type: "STRING" },
+        },
+        required: ["sujet", "corps"],
+      },
+    },
+    {
       name: "gmail_chercher",
       description: "Cherche dans la boite Gmail avec la syntaxe Gmail (from:, is:unread, facture, sujet:). Renvoie les identifiants, expediteurs et objets.",
       parameters: {
@@ -4566,6 +4675,47 @@ function b64url(texte) {
   let bin = "";
   for (let i = 0; i < octets.length; i++) bin += String.fromCharCode(octets[i]);
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+// Base64 standard (RFC 4648, avec padding) pour le contenu MIME.
+function b64std(texte) {
+  const octets = new TextEncoder().encode(texte);
+  let bin = "";
+  for (let i = 0; i < octets.length; i++) bin += String.fromCharCode(octets[i]);
+  return btoa(bin);
+}
+
+// Objet MIME en mots encodes RFC 2047 (un ou plusieurs mots de 45 octets max).
+function sujetMime(sujet) {
+  const s = String(sujet || "").replace(/[\r\n]+/g, " ").trim();
+  const mots = [];
+  let lot = "";
+  let taille = 0;
+  for (const ch of s) {
+    const n = new TextEncoder().encode(ch).length;
+    if (lot && taille + n > 45) { mots.push(lot); lot = ""; taille = 0; }
+    lot += ch;
+    taille += n;
+  }
+  if (lot || !mots.length) mots.push(lot);
+  return mots.map((m) => "=?UTF-8?B?" + b64std(m) + "?=").join("\r\n ");
+}
+
+// Message texte UTF-8 complet (brouillon et envoi). Les en-tetes sont nettoyes
+// de tout retour a la ligne pour empecher l'injection d'en-tete ; le corps est
+// en base64 standard par lignes de 76 caracteres.
+function messageBrut(dest, sujet, corps) {
+  const a = String(dest || "").replace(/[\r\n]+/g, " ").trim();
+  const lignes = [];
+  if (a) lignes.push("To: " + a);
+  lignes.push("Subject: " + sujetMime(sujet));
+  lignes.push("MIME-Version: 1.0");
+  lignes.push("Content-Type: text/plain; charset=UTF-8");
+  lignes.push("Content-Transfer-Encoding: base64");
+  lignes.push("");
+  const b = b64std(String(corps || ""));
+  for (let i = 0; i < b.length; i += 76) lignes.push(b.slice(i, i + 76));
+  return lignes.join("\r\n");
 }
 
 async function creerEvenement(tok, a) {
@@ -4657,17 +4807,7 @@ async function chercherContact(tok, nom) {
 }
 
 async function envoyerMail(tok, a) {
-  const sujet = "=?UTF-8?B?" + b64url(a.sujet || "") + "?=";
-  const contenu = b64url(String(a.corps || ""));
-  const brut = [
-    "To: " + a.a,
-    "Subject: " + sujet,
-    "MIME-Version: 1.0",
-    "Content-Type: text/plain; charset=UTF-8",
-    "Content-Transfer-Encoding: base64",
-    "",
-    contenu,
-  ].join("\r\n");
+  const brut = messageBrut(a.a, a.sujet || "", a.corps || "");
   const r = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
     method: "POST",
     headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" },
@@ -4875,6 +5015,8 @@ async function executerOutil(nom, args, env, attente) {
     if (nom === "creer_tache") return await creerTache(tok, args || {});
     if (nom === "chercher_contact") return await chercherContact(tok, (args || {}).nom);
     if (nom === "envoyer_mail") return await envoyerMail(tok, args || {});
+    if (nom === "gmail_ouvrir") return (await gmailOuvrir(tok, args || {}, env)).texte;
+    if (nom === "gmail_brouillon") return await gmailBrouillon(tok, args || {});
     if (nom === "gmail_chercher") return await gmailChercher(tok, args || {});
     if (nom === "gmail_lire") return await gmailLire(tok, args || {});
     if (nom === "gmail_supprimer") return await gmailSupprimer(tok, args || {});
@@ -5564,7 +5706,7 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
         : { temperature: 0.65, maxOutputTokens: 900, thinkingConfig: { thinkingLevel: "low" } },
     };
     const avant = complet.length;
-    const besoinOutil = /(mail|gmail|courriel|agenda|calendrier|drive|fichier|t[âa]che|note|projet|espace|recherche|cherche|actualit|m[ée]t[ée]o|ouvre|lance|v[ée]rifie|ajoute|supprime|envoie|programme|rappelle|[ée]cole|devoir)/i.test(texte);
+    const besoinOutil = /(mail|gmail|courriel|agenda|calendrier|drive|fichier|t[âa]che|note|projet|espace|recherche|cherche|actualit|m[ée]t[ée]o|ouvre|lance|v[ée]rifie|ajoute|supprime|envoie|programme|rappelle|[ée]cole|devoir|musique|chanson|volume|\bson\b|tape|copie|presse[- ]papier|raccourci|pause|suivant|pr[ée]c[ée]dent|verrouille|[ée]teins|red[ée]marre|ferme|capture|dossier|t[ée]l[ée]chargement|bureau|bloc-notes|notepad|spotify|chrome|discord|whatsapp|telegram|outlook)/i.test(texte);
     const rapide = !o.riche && !o.revisions && !o.image && !besoinOutil && String(texte || "").length <= 300;
     const r = await geminiFlux(env, corps, rapide ? "chat-rapide" : "chat", attente, (t) => {
       complet += t;
@@ -7480,12 +7622,21 @@ export default {
         const ordre = parClaude ? null : commandeDirecte(texte);
         if (ordre && !image && !revisions) {
           try {
-            const ouvrir = ordre.outil === "ouvrir" ? String(ordre.args.url || "") : "";
-            const rep = ordre.outil === "ouvrir"
-              ? (ouvrir
+            let ouvrir = "";
+            let rep = "";
+            if (ordre.outil === "ouvrir") {
+              ouvrir = String(ordre.args.url || "");
+              rep = ouvrir
                 ? "J'ouvre " + ouvrir + "."
-                : "Je n'ai pas reconnu « " + String(ordre.args.demande || "").slice(0, 60) + " ». Donne-moi l'adresse exacte, par exemple ecoledirecte.com.")
-              : await espaceExecuter({ env }, ordre.outil, ordre.args);
+                : "Je n'ai pas reconnu « " + String(ordre.args.demande || "").slice(0, 60) + " ». Donne-moi l'adresse exacte, par exemple ecoledirecte.com.";
+            } else if (ordre.outil === "gmail_ouvrir") {
+              const tokMail = await jetonGoogle(env);
+              rep = tokMail
+                ? (await gmailOuvrir(tokMail, ordre.args || {}, env)).texte
+                : "Google n'est pas connecté : ouvre Réglages > Connecteurs pour relier Gmail, puis réessaie.";
+            } else {
+              rep = await espaceExecuter({ env }, ordre.outil, ordre.args);
+            }
             if (rep) {
               return await repondreRapide(env, {
                 texte, rep, canal, ouvrir,

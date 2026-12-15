@@ -18,14 +18,29 @@ let pretAgent = false;
 export const CONSIGNE_ESPACE = " Tu disposes aussi de son ESPACE personnel (taches du jour, projets, dossiers, notes) :"
   + " quand il demande de noter, ranger, planifier ou retenir une chose a faire, utilise les outils espace_*"
   + " et execute directement, sans demander confirmation."
-  + " Tu peux aussi AGIR SUR SON PC WINDOWS avec l'outil action_pc : ouvrir un site, ouvrir un dossier,"
-  + " ouvrir une application autorisee (navigateur, bureautique, Spotify, Discord, calculatrice, explorateur),"
-  + " faire une capture d'ecran, verrouiller, eteindre. Tu ne l'executes pas toi-meme : tu appelles action_pc,"
-  + " l'action apparait dans son espace ; il la confirme si elle est sensible, sinon le petit agent local"
-  + " (agent_pc.py) l'execute a son prochain passage."
-  + " Pour « ouvre ecoledirecte.com », appelle action_pc avec action ouvrir_url et cible https://www.ecoledirecte.com."
+  + " Tu peux aussi AGIR SUR SON PC WINDOWS avec l'outil action_pc : ouvrir un site (ouvrir_url), ouvrir un dossier"
+  + " ou un dossier connu (ouvrir_dossier : telechargements, documents, images, bureau, musique, videos, corbeille),"
+  + " ouvrir une application autorisee (ouvrir_app : navigateur, word, excel, powerpoint, outlook, onenote, teams,"
+  + " whatsapp, telegram, discord, spotify, steam, notepad, paint, calculatrice, explorateur, parametres, vscode,"
+  + " photos, vlc, zoom, terminal), piloter la musique (media_lecture pour lecture/pause, media_suivant,"
+  + " media_precedent, media_stop, media_muet), le son (volume_plus, volume_moins), taper du texte dans la fenetre"
+  + " active (taper_texte, cible = le texte exact), copier un texte dans le presse-papiers (copier_texte, cible = le texte),"
+  + " envoyer un raccourci clavier autorise (raccourci : copier, coller, tout_selectionner, enregistrer, annuler,"
+  + " retablir, fermer_onglet, nouvel_onglet, changer_fenetre, bureau, capture_windows), faire une capture d'ecran"
+  + " (capture_ecran), verrouiller, eteindre, redemarrer, annuler_extinction, fermer une application (fermer_app)."
+  + " Tu ne l'executes pas toi-meme : tu appelles action_pc, l'action apparait dans son espace ; il la confirme"
+  + " si elle est sensible (eteindre, redemarrer, verrouiller, fermer_app), sinon le petit agent local (agent_pc.py)"
+  + " l'execute en quelques secondes."
+  + " Pour « ouvre ecoledirecte.com », appelle action_pc avec action ouvrir_url et cible https://www.ecoledirecte.com ;"
+  + " pour « ouvre mes telechargements », action ouvrir_dossier cible telechargements ; pour « ouvre Spotify »,"
+  + " action ouvrir_app cible spotify ; pour « baisse le son », action volume_moins."
   + " Ne reponds jamais que c'est impossible, qu'il n'y a pas d'acces, ou qu'il faudrait un programme local :"
-  + " ce programme existe deja. Si l'action est proposee, dis-le en une phrase et indique qu'il doit la confirmer."
+  + " ce programme existe deja. Si l'action est proposee, dis-le en une phrase et indique ou la confirmer"
+  + " (Pilote > Sur ton PC) si elle est sensible."
+  + " Pour les mails : « ouvre mes mails » ouvre Gmail ; pour « ouvre le dernier mail », « ouvre le mail de X » ou"
+  + " « ouvre mes mails non lus », utilise l'outil gmail_ouvrir : il cherche dans Gmail et fait ouvrir le mail dans"
+  + " le navigateur du PC. Pour ecrire un mail sans l'envoyer, utilise gmail_brouillon (brouillon dans Gmail) ;"
+  + " pour l'envoyer vraiment, seulement si Monsieur le demande explicitement, utilise envoyer_mail."
   + " Pour une tache, remplis toujours heure au format HH:MM quand Monsieur donne une heure, et repete le jour et l'heure dans ta reponse."
   + " Dis toujours ou trouver la tache : Taches > Aujourd'hui, Taches > A venir, ou Taches > Sans date."
   + " Si Monsieur dit qu'il ne voit pas une tache, appelle espace_lister avec quoi=taches et quand=demain (ou quand=tout), puis indique-lui le chemin exact.";
@@ -104,12 +119,12 @@ export const ESPACE_OUTILS = [
   },
   {
     name: "action_pc",
-    description: "Propose une action a executer sur l'ordinateur de Monsieur (ouvrir un site, ouvrir un dossier, capture d'ecran, verrouiller, eteindre). Elle n'est PAS executee tout de suite : elle apparait dans son espace et il confirme. A utiliser quand il demande d'ouvrir, d'eteindre ou d'agir sur le PC.",
+    description: "Agit sur l'ordinateur Windows de Monsieur : ouvrir un site, un dossier, une application, piloter la musique et le son, taper ou copier du texte, envoyer un raccourci clavier, capture d'ecran, verrouiller, eteindre, redemarrer, fermer une application. L'agent PC local execute l'action en quelques secondes ; une action sensible attend la confirmation de Monsieur dans Pilote > Sur ton PC.",
     parameters: {
       type: "OBJECT",
       properties: {
-        action: { type: "STRING", enum: ["ouvrir_url", "ouvrir_dossier", "ouvrir_app", "capture_ecran", "verrouiller", "eteindre", "annuler_extinction"] },
-        cible: { type: "STRING", description: "URL pour ouvrir_url, chemin pour ouvrir_dossier, nom court pour ouvrir_app (chrome, edge, firefox, word, excel, powerpoint, notepad, calculatrice, explorateur, parametres, spotify, discord, vscode, photos), sinon vide" },
+        action: { type: "STRING", enum: ["ouvrir_url", "ouvrir_dossier", "ouvrir_app", "media_lecture", "media_suivant", "media_precedent", "media_stop", "media_muet", "volume_plus", "volume_moins", "taper_texte", "copier_texte", "raccourci", "capture_ecran", "verrouiller", "eteindre", "redemarrer", "annuler_extinction", "fermer_app"] },
+        cible: { type: "STRING", description: "URL pour ouvrir_url ; dossier connu (telechargements, documents, images, bureau, musique, videos, corbeille) ou chemin pour ouvrir_dossier ; nom court pour ouvrir_app (chrome, edge, firefox, brave, opera, word, excel, powerpoint, outlook, onenote, teams, whatsapp, telegram, discord, spotify, steam, notepad, paint, calculatrice, explorateur, parametres, vscode, photos, vlc, zoom, terminal) ; texte exact pour taper_texte et copier_texte ; nom court pour raccourci (copier, coller, tout_selectionner, enregistrer, annuler, retablir, fermer_onglet, nouvel_onglet, changer_fenetre, bureau, capture_windows) ; nom court pour fermer_app ; vide sinon" },
       },
       required: ["action"],
     },
@@ -1046,8 +1061,8 @@ export async function espaceExecuter(ctx, nom, args) {
       const r = await pcCreer(ctx, { action: a.action, cible: a.cible });
       return "Action proposée sur ton PC : " + a.action + (a.cible ? " (" + texte(a.cible, 120) + ")" : "")
         + (r.confirmation
-          ? ". Elle attend ta confirmation dans l'espace : c'est une action sensible."
-          : ". Elle part au prochain passage de l'agent PC sur ton ordinateur.");
+          ? ". Elle attend ta confirmation dans Pilote > Sur ton PC : c'est une action sensible."
+          : ". Elle part au prochain passage de l'agent PC sur ton ordinateur, dans les secondes qui viennent.");
     }
     return "outil espace inconnu : " + nom;
   } catch (e) {
@@ -1150,6 +1165,9 @@ const SITES_CONNUS = {
   google: "https://www.google.com",
   youtube: "https://www.youtube.com",
   gmail: "https://mail.google.com",
+  agenda: "https://calendar.google.com",
+  calendrier: "https://calendar.google.com",
+  drive: "https://drive.google.com",
   whatsapp: "https://web.whatsapp.com",
   pronote: "https://www.index-education.com/fr/logiciel-gestion-vie-scolaire.php",
 };
@@ -1157,12 +1175,41 @@ const SITES_CONNUS = {
 // Applications locales autorisees. La liste est fermee : le serveur ne transmet
 // jamais une commande libre a l'agent PC, seulement un de ces noms courts.
 const APPS_PC = {
-  chrome: "chrome", edge: "edge", firefox: "firefox",
-  word: "word", excel: "excel", powerpoint: "powerpoint",
+  chrome: "chrome", edge: "edge", firefox: "firefox", brave: "brave", opera: "opera",
+  word: "word", excel: "excel", powerpoint: "powerpoint", outlook: "outlook",
+  mail: "outlook", courrier: "outlook", onenote: "onenote", teams: "teams",
+  whatsapp: "whatsapp", telegram: "telegram", discord: "discord",
+  spotify: "spotify", steam: "steam",
   notepad: "notepad", blocnotes: "notepad", bloc: "notepad",
-  calculatrice: "calculatrice", explorateur: "explorateur",
-  parametres: "parametres", spotify: "spotify", discord: "discord",
-  vscode: "vscode", photos: "photos",
+  paint: "paint", calculatrice: "calculatrice", explorateur: "explorateur",
+  parametres: "parametres", vscode: "vscode", photos: "photos",
+  vlc: "vlc", zoom: "zoom", terminal: "terminal",
+};
+
+// Applications que l'agent PC accepte de fermer (jamais l'explorateur ni un
+// processus systeme). La fermeture demande toujours la confirmation de Monsieur.
+const APPS_FERMABLES = new Set([
+  "chrome", "edge", "firefox", "brave", "opera", "word", "excel", "powerpoint",
+  "outlook", "onenote", "teams", "whatsapp", "telegram", "discord", "spotify",
+  "steam", "notepad", "vscode", "vlc", "zoom",
+]);
+
+// Dossiers Windows connus : un nom court, jamais un chemin libre.
+const DOSSIERS_PC = {
+  telechargements: "telechargements", telechargement: "telechargements",
+  downloads: "telechargements", download: "telechargements",
+  documents: "documents", document: "documents",
+  images: "images", image: "images", photos: "images", photo: "images",
+  bureau: "bureau", musique: "musique",
+  videos: "videos", video: "videos", corbeille: "corbeille",
+};
+
+// Raccourcis clavier autorises (cles de la forme compactee -> nom envoye a l'agent).
+const RACCOURCIS_PC = {
+  copier: "copier", coller: "coller", toutselectionner: "tout_selectionner",
+  enregistrer: "enregistrer", annuler: "annuler", retablir: "retablir",
+  fermeronglet: "fermer_onglet", nouvelonglet: "nouvel_onglet",
+  changerfenetre: "changer_fenetre", bureau: "bureau", capturewindows: "capture_windows",
 };
 
 /* Forme comparable : sans accents, sans espaces ni ponctuation.
@@ -1195,12 +1242,80 @@ export function commandeDirecte(entree) {
     if (sans === avant) break;
   }
 
+  // Boite mail, agenda, Drive : la page s'ouvre tout de suite, sans agent.
+  if (/^(?:ouvre|ouvrir|montre(?:-moi)?|affiche|va sur|acc[eè]de [aà])\s+(?:ma\s+|mes\s+|mon\s+|la\s+|le\s+|les\s+|un\s+|une\s+)?(?:mails?|courriels?|messagerie|bo[iî]te\s+mail|inbox)(?:\s+non\s+lus?)?$/i.test(sans)) {
+    if (/\bnon\s+lus?\b/i.test(sans)) {
+      return { outil: "ouvrir", args: { url: "https://mail.google.com/mail/u/0/#search/is%3Aunread" } };
+    }
+    return { outil: "ouvrir", args: { url: "https://mail.google.com" } };
+  }
+  if (/^(?:ouvre|ouvrir|montre(?:-moi)?|affiche|va sur|acc[eè]de [aà])\s+(?:mon\s+|ma\s+|le\s+|la\s+)?(?:agenda|calendrier)$/i.test(sans)) {
+    return { outil: "ouvrir", args: { url: "https://calendar.google.com" } };
+  }
+  if (/^(?:ouvre|ouvrir|montre(?:-moi)?|affiche|va sur|acc[eè]de [aà])\s+(?:mon\s+|mes\s+|le\s+|la\s+)?(?:drive|google\s+drive|fichiers\s+google)$/i.test(sans)) {
+    return { outil: "ouvrir", args: { url: "https://drive.google.com" } };
+  }
+
+  // Un mail precis : JARVIS le retrouve dans Gmail et le fait ouvrir sur le PC.
+  if (/^(?:ouvre|ouvrir|montre(?:-moi)?|affiche|lis)\s+(?:mon\s+|le\s+|mes\s+)?(?:derniers?\s+)?(?:mails?|messages?|courriels?)\s+non\s+lus?$/i.test(sans)) {
+    return { outil: "gmail_ouvrir", args: { requete: "is:unread" } };
+  }
+  if (/^(?:ouvre|ouvrir|montre(?:-moi)?|affiche|lis)\s+(?:mon\s+|le\s+|mes\s+)?(?:derniers?)\s+(?:mails?|messages?|courriels?)$/i.test(sans)) {
+    return { outil: "gmail_ouvrir", args: { requete: "" } };
+  }
+  const mMailDe = /^(?:ouvre|ouvrir|montre(?:-moi)?|affiche|lis)\s+(?:le\s+|mon\s+|les\s+|mes\s+|un\s+|une\s+)?(?:derniers?\s+)?(?:mails?|messages?|courriels?)\s+(?:de\s+|du\s+|d['’])(.+)$/i.exec(sans);
+  if (mMailDe) {
+    const qui = mMailDe[1].trim().replace(/[.,;!?»"]+$/, "").trim().slice(0, 80);
+    if (qui) return { outil: "gmail_ouvrir", args: { requete: "from:" + qui } };
+  }
+
+  // Dossiers Windows connus : « ouvre mes telechargements », « ouvre le dossier bureau ».
+  const mDossier = /^(?:ouvre|ouvrir|montre(?:-moi)?|affiche|va dans)\s+(?:le\s+dossier\s+|mes\s+|mon\s+|ma\s+|le\s+|la\s+|les\s+)?(t[ée]l[ée]chargements?|downloads?|documents?|images?|photos?|bureau|musique|vid[ée]os?|corbeille)$/i.exec(sans);
+  if (mDossier) {
+    const slug = DOSSIERS_PC[compacter(mDossier[1])];
+    if (slug) return { outil: "action_pc", args: { action: "ouvrir_dossier", cible: slug } };
+  }
+
   // Applications locales : « ouvre l'application chrome » ne doit pas etre
   // confondu avec un site inconnu. L'agent PC a sa propre liste blanche.
   const mA = /^(?:ouvre|ouvrir|lance|demarre|démarre)\s+(?:l['’]?|la\s+)?(?:application|app|logiciel)\s+(.+)$/i.exec(sans);
   if (mA) {
     const slug = compacter(mA[1]);
     if (APPS_PC[slug]) return { outil: "action_pc", args: { action: "ouvrir_app", cible: APPS_PC[slug] } };
+  }
+
+  // Raccourcis clavier explicites : sans modele.
+  const RACCOURCIS_DIRECTS = [
+    [/^(?:(?:ferme|fermer)\s+(?:cet\s+|l['’])?onglet|ctrl\s*\+\s*w)$/i, "fermer_onglet"],
+    [/^(?:(?:ouvre\s+)?un\s+nouvel\s+onglet|nouvel\s+onglet|ctrl\s*\+\s*t)$/i, "nouvel_onglet"],
+    [/^(?:s[ée]lectionne\s+tout|ctrl\s*\+\s*a)$/i, "tout_selectionner"],
+    [/^(?:(?:change|passe)\s+(?:de\s+|d['’])?fen[êe]tre|alt\s*\+\s*tab)$/i, "changer_fenetre"],
+    [/^(?:r[ée]duis\s+tout|win\s*\+\s*d)$/i, "bureau"],
+    [/^(?:enregistre\s+le\s+fichier|(?:fais|appuie\s+sur)\s+enregistrer|ctrl\s*\+\s*s)$/i, "enregistrer"],
+    [/^(?:(?:fais|appuie\s+sur)\s+copier|ctrl\s*\+\s*c)$/i, "copier"],
+    [/^(?:(?:fais|appuie\s+sur)\s+coller|ctrl\s*\+\s*v)$/i, "coller"],
+    [/^(?:ctrl\s*\+\s*z|fais\s+annuler)$/i, "annuler"],
+    [/^(?:r[ée]tablis|ctrl\s*\+\s*y)$/i, "retablir"],
+  ];
+  for (const [re, slug] of RACCOURCIS_DIRECTS) {
+    if (re.test(sans)) return { outil: "action_pc", args: { action: "raccourci", cible: slug } };
+  }
+
+  // « cherche X sur YouTube » : la recherche du site s'ouvre directement.
+  const mRechercheSite = /^(?:cherche|recherche|trouve(?:-moi)?)\s+(.+?)\s+(?:sur|dans)\s+(youtube|google\s+images?|google|amazon|leboncoin|le\s+bon\s+coin|wikip[ée]dia)$/i.exec(sans);
+  if (mRechercheSite) {
+    const q = encodeURIComponent(mRechercheSite[1].trim().slice(0, 200));
+    const site = compacter(mRechercheSite[2]);
+    const base = {
+      youtube: "https://www.youtube.com/results?search_query=",
+      google: "https://www.google.com/search?q=",
+      googleimages: "https://www.google.com/search?tbm=isch&q=",
+      googleimage: "https://www.google.com/search?tbm=isch&q=",
+      amazon: "https://www.amazon.fr/s?k=",
+      leboncoin: "https://www.leboncoin.fr/recherche?text=",
+      wikipedia: "https://fr.wikipedia.org/w/index.php?search=",
+    }[site];
+    if (base && q) return { outil: "ouvrir", args: { url: base + q } };
   }
 
   // « ouvre X » : c'est la page qui s'en charge, sans agent ni fichier.
@@ -1222,6 +1337,55 @@ export function commandeDirecte(entree) {
     return { outil: "ouvrir", args: { url: "", demande } };
   }
 
+  // Musique et son : meme sans modele, la commande part en un aller-retour.
+  if (/^(?:pause|mets?\s+(?:la\s+)?pause|mets?\s+(?:de\s+la\s+)?musique|joue\s+(?:de\s+la\s+)?musique|reprends?\s+la\s+musique|play)$/i.test(sans)) {
+    return { outil: "action_pc", args: { action: "media_lecture" } };
+  }
+  if (/^(?:(?:musique|chanson|titre|morceau|piste)\s+suivante?|next)$/i.test(sans)) {
+    return { outil: "action_pc", args: { action: "media_suivant" } };
+  }
+  if (/^(?:(?:musique|chanson|titre|morceau|piste)\s+pr[ée]c[ée]dente?|previous)$/i.test(sans)) {
+    return { outil: "action_pc", args: { action: "media_precedent" } };
+  }
+  if (/^(?:stop\s+(?:la\s+)?musique|arr[êe]te\s+la\s+musique)$/i.test(sans)) {
+    return { outil: "action_pc", args: { action: "media_stop" } };
+  }
+  if (/^(?:coupe\s+le\s+son|mets?\s+(?:le\s+)?son\s+en\s+muet|mets?\s+muet|muet|mute|silence)$/i.test(sans)) {
+    return { outil: "action_pc", args: { action: "media_muet" } };
+  }
+  if (/^(?:(?:monte|augmente|remonte)\s+(?:le\s+)?son|volume\s+(?:plus|haut|\+))$/i.test(sans)) {
+    return { outil: "action_pc", args: { action: "volume_plus" } };
+  }
+  if (/^(?:(?:baisse|diminue|r[ée]duis)\s+(?:le\s+)?son|volume\s+(?:moins|bas|-))$/i.test(sans)) {
+    return { outil: "action_pc", args: { action: "volume_moins" } };
+  }
+
+  // Presse-papiers et frappe : seules les formes explicites sont interceptees.
+  const mCopie = /^(?:copie|mets?|met)\s+(.+?)\s+dans\s+(?:le\s+)?presse[- ]papiers?$/i.exec(sans);
+  if (mCopie) {
+    const contenu = mCopie[1].trim().replace(/^[«"']\s*|\s*[»"']$/g, "").slice(0, 4000);
+    if (contenu) return { outil: "action_pc", args: { action: "copier_texte", cible: contenu } };
+  }
+  const mTape = /^(?:tape|saisis|[ée]cris)\s*:\s*(.+)$/i.exec(sans);
+  if (mTape) {
+    const contenu = mTape[1].slice(0, 4000);
+    if (contenu.trim()) return { outil: "action_pc", args: { action: "taper_texte", cible: contenu } };
+  }
+  const mTapeGui = /^(?:tape|saisis|[ée]cris)\s+(?:"|«)\s*(.+?)\s*(?:"|»)$/i.exec(sans);
+  if (mTapeGui) {
+    if (mTapeGui[1].trim()) return { outil: "action_pc", args: { action: "taper_texte", cible: mTapeGui[1].slice(0, 4000) } };
+  }
+
+  // Fermer une application autorisee (action sensible : confirmation demandee).
+  const mFerme = /^(?:ferme|fermer|quitte|quitter|arr[êe]te|arrete)\s+(?:l['’]?(?:application|app|logiciel)\s+)?(.+)$/i.exec(sans);
+  if (mFerme) {
+    const app = APPS_PC[compacter(mFerme[1])];
+    if (app && APPS_FERMABLES.has(app)) return { outil: "action_pc", args: { action: "fermer_app", cible: app } };
+  }
+
+  if (/^(?:red[ée]marre|red[ée]marrer|relance)\s+(?:le\s+|mon\s+|ton\s+|l['’])?(?:pc|ordinateur|ordi)\b/i.test(sans)) {
+    return { outil: "action_pc", args: { action: "redemarrer" } };
+  }
   if (/^(?:[eé]teins|[eé]teindre)\s+(?:le\s+|mon\s+|ton\s+)?(?:pc|ordinateur|ordi)\b/i.test(sans)) {
     return { outil: "action_pc", args: { action: "eteindre" } };
   }
@@ -1310,7 +1474,7 @@ export function reponseLocale(intention, date) {
     "JARVIS, Monsieur : mémoire, école, agenda, documents et pilotage du PC, depuis ce téléphone.",
   ]);
   if (intention === "capacites") return varier([
-    "Je réponds toujours aux ordres simples : ouvrir un site, l'heure, la date, éteindre ou verrouiller le PC. Pour réfléchir, chercher, me souvenir de vos échanges et utiliser l'école, l'agenda ou vos documents, j'ai besoin de Gemini.",
+    "Je réponds aux ordres simples sans modèle : ouvrir un site, un mail, l'agenda ou un dossier, lancer la musique, régler le son, taper ou copier du texte, verrouiller, éteindre ou redémarrer le PC. Pour réfléchir, chercher, me souvenir de vos échanges et utiliser l'école, l'agenda ou vos documents, j'ai besoin de Gemini.",
   ]);
   if (intention === "salutation") {
     if (h < 6) return varier(["Bonsoir, Monsieur. Je veille.", "Il est tard, Monsieur, mais je suis là.", "Bonsoir, Monsieur. Je vous écoute."]);
@@ -1326,16 +1490,35 @@ const PC_ACTIONS = {
   ouvrir_url: { danger: false },
   ouvrir_dossier: { danger: false },
   ouvrir_app: { danger: false },
+  media_lecture: { danger: false },
+  media_suivant: { danger: false },
+  media_precedent: { danger: false },
+  media_stop: { danger: false },
+  media_muet: { danger: false },
+  volume_plus: { danger: false },
+  volume_moins: { danger: false },
+  taper_texte: { danger: false },
+  copier_texte: { danger: false },
+  raccourci: { danger: false },
   capture_ecran: { danger: false },
   verrouiller: { danger: true },
   eteindre: { danger: true },
+  redemarrer: { danger: true },
   annuler_extinction: { danger: false },
+  fermer_app: { danger: true },
 };
 
+// Le texte tape ou copie garde ses espaces et ses retours a la ligne : il n'est
+// pas passe par texte() qui le nettoierait. 4000 caracteres max.
 function pcValider(action, cible) {
   const a = texte(action, 40);
   if (!PC_ACTIONS[a]) throw new Error("action PC inconnue : " + a);
-  const c = texte(cible, 500);
+  if (a === "taper_texte" || a === "copier_texte") {
+    const brut = typeof cible === "string" ? cible : String(cible == null ? "" : cible);
+    if (!brut.trim()) throw new Error("texte attendu");
+    return { action: a, cible: brut.slice(0, 4000), danger: false };
+  }
+  const c = texte(cible, 600);
   if (a === "ouvrir_app") {
     const slug = compacter(c);
     if (!APPS_PC[slug]) throw new Error("application non autorisée : " + c);
@@ -1343,10 +1526,30 @@ function pcValider(action, cible) {
   }
   if (a === "ouvrir_url") {
     if (!/^https?:\/\/[^\s]+$/i.test(c)) throw new Error("URL http(s) attendue");
+    return { action: a, cible: c, danger: false };
   }
   if (a === "ouvrir_dossier") {
     if (!c) throw new Error("chemin attendu");
     if (/[\u0000]/.test(c)) throw new Error("chemin invalide");
+    const slug = DOSSIERS_PC[compacter(c)];
+    if (slug) return { action: a, cible: slug, danger: false };
+    // Seuls les alias connus ou un chemin absolu de dossier sont acceptes.
+    // L'agent verifie en plus que le chemin est bien un dossier (jamais un fichier).
+    if (!/^(?:[a-zA-Z]:[\\/]|\\\\|~|%)/.test(c)) throw new Error("dossier inconnu : " + c);
+    if (/\.(?:exe|bat|cmd|com|scr|msi|ps1|vbs|vbe|js|jse|wsf|wsh|lnk|pif|reg|hta)\s*$/i.test(c)) {
+      throw new Error("dossier attendu, pas un fichier : " + c);
+    }
+    return { action: a, cible: c.slice(0, 400), danger: false };
+  }
+  if (a === "raccourci") {
+    const slug = RACCOURCIS_PC[compacter(c)];
+    if (!slug) throw new Error("raccourci non autorise : " + c);
+    return { action: a, cible: slug, danger: false };
+  }
+  if (a === "fermer_app") {
+    const app = APPS_PC[compacter(c)];
+    if (!app || !APPS_FERMABLES.has(app)) throw new Error("application non autorisée : " + c);
+    return { action: a, cible: app, danger: true };
   }
   return { action: a, cible: c, danger: PC_ACTIONS[a].danger };
 }
@@ -1365,7 +1568,11 @@ async function pcAction(ctx, o) {
   const id = Number(o.id) || 0;
   if (op === "creer") return await pcCreer(ctx, { action: o.action_pc, cible: o.cible });
   if (op === "lister") {
-    const lignes = await dbTous(ctx, "SELECT id, action, args, statut, resultat, cree FROM espace_actions_pc ORDER BY id DESC LIMIT 12");
+    // Les actions en attente (surtout celles a confirmer) restent visibles en tete,
+    // avant les dernieres actions terminees.
+    const lignes = await dbTous(ctx,
+      "SELECT id, action, args, statut, resultat, cree FROM espace_actions_pc "
+      + "ORDER BY CASE WHEN statut IN ('attente_confirmation','attente','en_cours') THEN 0 ELSE 1 END, id DESC LIMIT 20");
     return { ok: true, actions: lignes };
   }
   if (!id) throw new Error("action inconnue");

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 
-import { ressemblance, mecontentement, modelePrincipal, clesGemini, detailsQuota, finJourParis, consigneMode, cleMemoire, categorieMemoire, doitMemoriserAuto, extraitMemoireLocale, memoireDirecte, correspondMemoire, memoireTroisieme, memoireSansConflit, relationMemoire, relationQuestionMemoire, estDouteTache, secoursGratuit, messagesSecours, secoursPossible, lireFluxSecours, appelGemini, envoyerAuSecours, discuterFlux, modeExpert, consigneExpert, besoinRechercheWeb, veutRechercheWeb, statutDemandeWeb, etatAgentCode, fusionEstPubliee, extraireIdentifiantsGoogle } from "../worker.js";
+import { ressemblance, mecontentement, modelePrincipal, clesGemini, detailsQuota, finJourParis, consigneMode, cleMemoire, categorieMemoire, doitMemoriserAuto, extraitMemoireLocale, memoireDirecte, correspondMemoire, memoireTroisieme, memoireSansConflit, relationMemoire, relationQuestionMemoire, estDouteTache, secoursGratuit, messagesSecours, secoursPossible, lireFluxSecours, appelGemini, envoyerAuSecours, discuterFlux, modeExpert, consigneExpert, besoinRechercheWeb, veutRechercheWeb, statutDemandeWeb, etatAgentCode, fusionEstPubliee, extraireIdentifiantsGoogle, gmailOuvrir, gmailBrouillon } from "../worker.js";
 import worker from "../worker.js";
 import { CATALOGUE as catalogue } from "../catalogue.js";
 import { normaliserHeure } from "../espace_serveur.js";
@@ -1241,6 +1241,115 @@ test("cle Claude : une demande d'action sur le PC n'est jamais executee", async 
     }), { DB: db, GEMINI_API_KEY: "gem", CLAUDE_API_KEY: CLE_CLAUDE, APP_TOKEN: "autre" }, { waitUntil: () => {} });
     assert.equal(r.status, 200);
     assert.ok(!ecrits.some(([sql]) => /INSERT INTO espace_actions_pc/i.test(sql)), "aucune action PC ne doit etre creee");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("v180 : gmail_ouvrir retrouve le mail et le fait ouvrir sur le PC par un lien fiable", async () => {
+  const original = globalThis.fetch;
+  const urls = [];
+  const ops = [];
+  const json = (obj) => new Response(JSON.stringify(obj), { status: 200, headers: { "Content-Type": "application/json" } });
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    urls.push(u);
+    if (u.includes("/messages?") && /q=from/i.test(u)) return json({});
+    if (u.includes("/messages?") && u.includes("q=banque")) return json({ messages: [{ id: "abc123" }] });
+    if (u.includes("/messages?") && u.includes("maxResults=1")) return json({ messages: [{ id: "abc123" }] });
+    if (u.includes("/messages/abc123")) {
+      return json({ payload: { headers: [
+        { name: "From", value: "Banque <alertes@banque.fr>" },
+        { name: "Subject", value: "Votre releve" },
+        { name: "Message-ID", value: "<xyz@banque.fr>" },
+      ] } });
+    }
+    throw new Error("appel inattendu : " + u);
+  };
+  const db = {
+    prepare(sql) {
+      const st = {
+        args: [],
+        bind(...a) { st.args = a; return st; },
+        all: async () => ({ results: [] }),
+        first: async () => null,
+        run: async () => { ops.push({ sql, args: st.args }); return { success: true, meta: { last_row_id: 1 } }; },
+      };
+      return st;
+    },
+    async batch() { return []; },
+  };
+  try {
+    const r = await gmailOuvrir("jeton", { requete: "from:banque" }, { DB: db });
+    assert.equal(r.ok, true);
+    assert.match(r.texte, /Votre releve/);
+    assert.match(r.lien, /^https:\/\/mail\.google\.com\/mail\/u\/0\/#search\/.*rfc822msgid/);
+    assert.ok(urls.some((u) => u.includes("from%3A%22banque%22")), "essaie d'abord l'expediteur entre guillemets");
+    assert.ok(urls.some((u) => u.includes("q=banque")), "essaie la recherche large quand l'expediteur exact ne donne rien");
+    const insert = ops.find((o) => /INSERT INTO espace_actions_pc/.test(o.sql));
+    assert.ok(insert, "l'action ouvrir_url est mise en file pour l'agent PC");
+    assert.equal(insert.args[0], "ouvrir_url");
+    assert.match(insert.args[1], /^https:\/\/mail\.google\.com\/mail\/u\/0\/#search\//);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("v180 : gmail_ouvrir signale un echec de mise en file au lieu d'annoncer l'ouverture", async () => {
+  const original = globalThis.fetch;
+  const json = (obj) => new Response(JSON.stringify(obj), { status: 200, headers: { "Content-Type": "application/json" } });
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("/messages?")) return json({ messages: [{ id: "abc123" }] });
+    if (u.includes("/messages/abc123")) return json({ payload: { headers: [{ name: "Message-ID", value: "<xyz@x.fr>" }] } });
+    throw new Error("appel inattendu : " + u);
+  };
+  const db = {
+    prepare() {
+      return { bind() { return this; }, all: async () => ({ results: [] }), first: async () => null, run: async () => { throw new Error("base en panne"); } };
+    },
+    async batch() { return []; },
+  };
+  try {
+    const r = await gmailOuvrir("jeton", { requete: "" }, { DB: db });
+    assert.equal(r.ok, false);
+    assert.match(r.texte, /impossible de demander l'ouverture/i);
+    assert.doesNotMatch(r.texte, /J'ouvre dans Gmail/);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("v180 : gmail_brouillon cree un brouillon sans envoyer, en MIME propre", async () => {
+  const original = globalThis.fetch;
+  let corps = null;
+  globalThis.fetch = async (url, init) => {
+    assert.match(String(url), /\/users\/me\/drafts$/);
+    assert.equal(init.method, "POST");
+    corps = JSON.parse(init.body);
+    return new Response(JSON.stringify({ id: "d1" }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  try {
+    const texteCorps = "Bonjour,\nVoici mon devoir : dérivées et intégrales 🎉.";
+    const r = await gmailBrouillon("jeton", { a: "prof@ecole.fr", sujet: "Devoir de maths 🎉", corps: texteCorps });
+    assert.match(r, /Brouillon enregistre/);
+    const brut = Buffer.from(corps.message.raw, "base64url").toString("utf8");
+    assert.match(brut, /^To: prof@ecole\.fr/m);
+    const coupe = brut.indexOf("\r\n\r\n");
+    assert.ok(coupe > 0, "en-tetes et corps separes par une ligne vide");
+    const entetes = brut.slice(0, coupe);
+    const corpsMime = brut.slice(coupe + 4).replace(/\r\n/g, "");
+    const sujet = /^Subject: =\?UTF-8\?B\?([A-Za-z0-9+/=]+)\?=$/m.exec(entetes);
+    assert.ok(sujet, "objet en base64 standard RFC 2047");
+    assert.equal(Buffer.from(sujet[1], "base64").toString("utf8"), "Devoir de maths 🎉");
+    assert.match(corpsMime, /^[A-Za-z0-9+/]+=*$/, "corps en base64 standard (pas url-safe)");
+    assert.equal(Buffer.from(corpsMime, "base64").toString("utf8"), texteCorps);
+
+    // Retours a la ligne dans le destinataire ou l'objet : jamais de nouvel en-tete.
+    await gmailBrouillon("jeton", { a: "prof@ecole.fr\r\nBcc: pirate@exemple.fr", sujet: "Test\r\nX-Injecte: oui", corps: "ok" });
+    const brut2 = Buffer.from(corps.message.raw, "base64url").toString("utf8");
+    assert.doesNotMatch(brut2, /^Bcc:/m);
+    assert.doesNotMatch(brut2, /^X-Injecte:/m);
   } finally {
     globalThis.fetch = original;
   }

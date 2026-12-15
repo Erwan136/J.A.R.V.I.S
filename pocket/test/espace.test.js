@@ -297,3 +297,77 @@ test("les salutations, l'heure et la date se repondent sans Gemini", () => {
   assert.notEqual(saluts[0], saluts[1], "deux salutations consecutives ne doivent pas etre identiques");
   assert.notEqual(saluts[1], saluts[2], "deux salutations consecutives ne doivent pas etre identiques");
 });
+
+test("v180 : les nouvelles actions PC sont validees et classees par danger", async () => {
+  const c = await propre();
+  const tape = await espaceAction(c, { action: "pc", op: "creer", action_pc: "taper_texte", cible: "Bonjour\nà tous" });
+  assert.equal(tape.confirmation, false);
+  const prise = await pcPrendre(c);
+  assert.equal(prise.action, "taper_texte");
+  assert.equal(prise.cible, "Bonjour\nà tous", "le texte garde ses accents et ses retours a la ligne");
+  await pcResultat(c, { id: prise.id, ok: true, resultat: "texte tape" });
+
+  const racc = await espaceAction(c, { action: "pc", op: "creer", action_pc: "raccourci", cible: "Tout sélectionner" });
+  assert.equal(racc.confirmation, false);
+  assert.equal((await pcPrendre(c)).cible, "tout_selectionner");
+  await assert.rejects(() => espaceAction(c, { action: "pc", op: "creer", action_pc: "raccourci", cible: "executer" }), /raccourci/);
+
+  const dossier = await espaceAction(c, { action: "pc", op: "creer", action_pc: "ouvrir_dossier", cible: "Téléchargements" });
+  assert.equal(dossier.confirmation, false);
+  assert.equal((await pcPrendre(c)).cible, "telechargements");
+  await assert.rejects(() => espaceAction(c, { action: "pc", op: "creer", action_pc: "ouvrir_dossier", cible: "telechargements/piege.exe" }), /dossier/);
+  await assert.rejects(() => espaceAction(c, { action: "pc", op: "creer", action_pc: "ouvrir_dossier", cible: "C:\\Temp\\piege.exe" }), /dossier/);
+  const cheminDossier = await espaceAction(c, { action: "pc", op: "creer", action_pc: "ouvrir_dossier", cible: "C:\\Users\\Test\\Documents" });
+  assert.equal(cheminDossier.confirmation, false);
+  assert.equal((await pcPrendre(c)).cible, "C:\\Users\\Test\\Documents");
+
+  for (const action of ["media_lecture", "media_suivant", "media_precedent", "media_muet", "volume_plus", "volume_moins", "copier_texte", "capture_ecran"]) {
+    const r = await espaceAction(c, { action: "pc", op: "creer", action_pc: action, cible: action === "copier_texte" ? "salut" : "" });
+    assert.equal(r.confirmation, false, action);
+    const p = await pcPrendre(c);
+    assert.equal(p.action, action);
+    await pcResultat(c, { id: p.id, ok: true, resultat: "ok" });
+  }
+
+  const ferme = await espaceAction(c, { action: "pc", op: "creer", action_pc: "fermer_app", cible: "Spotify" });
+  assert.equal(ferme.confirmation, true);
+  assert.equal((await pcPrendre(c)).vide, true, "aucune action sensible ne part sans confirmation");
+  await assert.rejects(() => espaceAction(c, { action: "pc", op: "creer", action_pc: "fermer_app", cible: "explorateur" }), /application/);
+  const redem = await espaceAction(c, { action: "pc", op: "creer", action_pc: "redemarrer" });
+  assert.equal(redem.confirmation, true);
+  await assert.rejects(() => espaceAction(c, { action: "pc", op: "creer", action_pc: "taper_texte", cible: "   " }), /texte/);
+
+  const liste = await espaceAction(c, { action: "pc" });
+  assert.equal(liste.actions[0].statut, "attente_confirmation", "les actions a confirmer restent en tete");
+});
+
+test("v180 : ouvrir ses mails, sa musique, ses dossiers ou taper un texte part en ordre direct", () => {
+  assert.deepEqual(commandeDirecte("ouvre mes mails"), { outil: "ouvrir", args: { url: "https://mail.google.com" } });
+  assert.equal(commandeDirecte("ouvre ma boîte mail").args.url, "https://mail.google.com");
+  assert.equal(commandeDirecte("ouvre un mail").args.url, "https://mail.google.com");
+  assert.equal(commandeDirecte("ouvre mes mails non lus").args.url, "https://mail.google.com/mail/u/0/#search/is%3Aunread");
+  assert.equal(commandeDirecte("ouvre mon agenda").args.url, "https://calendar.google.com");
+  assert.deepEqual(commandeDirecte("ouvre mon dernier mail"), { outil: "gmail_ouvrir", args: { requete: "" } });
+  assert.deepEqual(commandeDirecte("ouvre le mail de la banque"), { outil: "gmail_ouvrir", args: { requete: "from:la banque" } });
+  assert.deepEqual(commandeDirecte("ouvre un mail de la banque"), { outil: "gmail_ouvrir", args: { requete: "from:la banque" } });
+  assert.deepEqual(commandeDirecte("ouvre mes téléchargements"), { outil: "action_pc", args: { action: "ouvrir_dossier", cible: "telechargements" } });
+  assert.deepEqual(commandeDirecte("ouvre le dossier corbeille"), { outil: "action_pc", args: { action: "ouvrir_dossier", cible: "corbeille" } });
+  assert.deepEqual(commandeDirecte("pause"), { outil: "action_pc", args: { action: "media_lecture" } });
+  assert.deepEqual(commandeDirecte("musique suivante"), { outil: "action_pc", args: { action: "media_suivant" } });
+  assert.deepEqual(commandeDirecte("baisse le son"), { outil: "action_pc", args: { action: "volume_moins" } });
+  assert.deepEqual(commandeDirecte("coupe le son"), { outil: "action_pc", args: { action: "media_muet" } });
+  assert.deepEqual(commandeDirecte("monte le son"), { outil: "action_pc", args: { action: "volume_plus" } });
+  assert.deepEqual(commandeDirecte("copie Bonjour dans le presse-papiers"), { outil: "action_pc", args: { action: "copier_texte", cible: "Bonjour" } });
+  assert.deepEqual(commandeDirecte("tape : Salut à tous"), { outil: "action_pc", args: { action: "taper_texte", cible: "Salut à tous" } });
+  assert.deepEqual(commandeDirecte("ferme Spotify"), { outil: "action_pc", args: { action: "fermer_app", cible: "spotify" } });
+  assert.deepEqual(commandeDirecte("ferme l'onglet"), { outil: "action_pc", args: { action: "raccourci", cible: "fermer_onglet" } });
+  assert.deepEqual(commandeDirecte("Ctrl + S"), { outil: "action_pc", args: { action: "raccourci", cible: "enregistrer" } });
+  assert.deepEqual(commandeDirecte("réduis tout"), { outil: "action_pc", args: { action: "raccourci", cible: "bureau" } });
+  assert.equal(commandeDirecte("cherche les horaires du cinéma sur google").args.url, "https://www.google.com/search?q=les%20horaires%20du%20cin%C3%A9ma");
+  assert.equal(commandeDirecte("cherche du jazz sur YouTube").args.url, "https://www.youtube.com/results?search_query=du%20jazz");
+  assert.equal(commandeDirecte("cherche une chaise sur le bon coin").args.url, "https://www.leboncoin.fr/recherche?text=une%20chaise");
+  assert.deepEqual(commandeDirecte("redémarre le PC"), { outil: "action_pc", args: { action: "redemarrer" } });
+  assert.equal(commandeDirecte("ferme la porte"), null);
+  assert.equal(commandeDirecte("baisse les yeux"), null);
+  assert.equal(commandeDirecte("ouvre un machin flou").args.url, "");
+});

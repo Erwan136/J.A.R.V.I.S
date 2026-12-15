@@ -144,8 +144,13 @@
   .pilote-ligne { display: flex; gap: 8px; }
   .pilote-sortie { margin: 0 16px 16px; padding: 12px; border: 1px solid rgba(95, 230, 255, 0.18); border-radius: 8px;
     background: rgba(9, 16, 26, 0.92); color: var(--txt); font: 12px/1.55 var(--sans); white-space: pre-wrap; max-height: 30dvh; overflow-y: auto; }
-  .pilote-pc { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); }
-  .pilote-pc-ligne { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pilote-pc { display: flex; flex-direction: column; gap: 5px; font-size: 11px; color: var(--muted); }
+  .pilote-pc-ligne { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: normal; }
+  .pilote-pc-texte { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pilote-pc-actions { display: flex; gap: 4px; flex: 0 0 auto; align-items: center; }
+  .pilote-pc-btn { display: inline-flex; align-items: center; justify-content: center; width: auto; height: auto; min-width: 0; min-height: 0; border: 1px solid rgba(95, 230, 255, 0.32); background: rgba(12, 24, 38, 0.82); color: var(--cy); font-size: 10px; line-height: 1.2; padding: 4px 9px; border-radius: 6px; cursor: pointer; font-family: inherit; }
+  .pilote-pc-btn:hover { border-color: var(--cy); }
+  .pilote-pc-btn.annuler { color: var(--muted); border-color: rgba(138, 155, 176, 0.3); }
   .pilote-pc-ligne b { color: var(--txt); font-weight: 500; }
   .pilote-pc-ligne .ok { color: #86e0b6; }
   .pilote-pc-ligne .ko { color: #e0a45a; }
@@ -540,9 +545,9 @@
     .md { font-size: 14.5px; }
   }
 </style>
-<link rel="stylesheet" href="espace.css?v=179" />
-<link rel="stylesheet" href="coquille.css?v=179" />
-<link rel="stylesheet" href="bureau.css?v=179" />
+<link rel="stylesheet" href="espace.css?v=180" />
+<link rel="stylesheet" href="coquille.css?v=180" />
+<link rel="stylesheet" href="bureau.css?v=180" />
 </head>
 <body>
 <button id="disposition-flottant" type="button" title="mise en page de l'accueil">☷</button>
@@ -559,13 +564,13 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v179 &middot; automatique</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v180 &middot; automatique</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="matiere-bouton" type="button" title="dossiers et mes chats Gemini">Dossiers</button>
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
     <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="demander une modification de JARVIS" style="display:none">✎<i id="nb-props" hidden></i></button>
-    <a class="hud-bouton" href="/atelier_page?v=179" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
+    <a class="hud-bouton" href="/atelier_page?v=180" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
     <button class="hud-bouton" id="questionnaire-bouton" type="button" title="questionnaire de configuration">📋</button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <a class="hud-bouton" href="/agents_page" title="agents IA" style="text-decoration:none">🤖</a>
@@ -715,6 +720,11 @@
           <button type="button" data-app="excel">Excel</button>
           <button type="button" data-app="spotify">Spotify</button>
           <button type="button" data-app="discord">Discord</button>
+          <button type="button" data-app="outlook">Outlook</button>
+          <button type="button" data-app="teams">Teams</button>
+          <button type="button" data-app="whatsapp">WhatsApp</button>
+          <button type="button" data-app="vlc">VLC</button>
+          <button type="button" data-app="steam">Steam</button>
           <button type="button" data-app="calculatrice">Calculatrice</button>
           <button type="button" data-app="notepad">Bloc-notes</button>
           <button type="button" data-app="explorateur">Explorateur</button>
@@ -751,7 +761,26 @@
         </form>
       </div>
       <div class="pilote-section">
+        <h3>Musique et son</h3>
+        <div class="pilote-puces">
+          <button type="button" data-pc="media_lecture">⏯ Lecture / pause</button>
+          <button type="button" data-pc="media_suivant">⏭ Suivant</button>
+          <button type="button" data-pc="media_precedent">⏮ Précédent</button>
+          <button type="button" data-pc="volume_moins">🔉 Baisser</button>
+          <button type="button" data-pc="volume_plus">🔊 Monter</button>
+          <button type="button" data-pc="media_muet">🔇 Muet</button>
+        </div>
+      </div>
+      <div class="pilote-section">
         <h3>Sur ton PC</h3>
+        <div class="pilote-puces">
+          <button type="button" data-pc-dossier="telechargements">Téléchargements</button>
+          <button type="button" data-pc-dossier="documents">Documents</button>
+          <button type="button" data-pc-dossier="images">Images</button>
+          <button type="button" data-pc-dossier="bureau">Bureau</button>
+          <button type="button" data-pc-dossier="corbeille">Corbeille</button>
+          <button type="button" data-pc="capture_ecran">Capture d'écran</button>
+        </div>
         <div class="pilote-pc" id="pilote-pc">Chargement…</div>
       </div>
     </div>
@@ -802,7 +831,7 @@
   <div class="panneau">
     <div class="panneau-tete">
       <b>Modifications du code</b>
-      <a href="/atelier_page?v=179" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
+      <a href="/atelier_page?v=180" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
       <button id="fermer-propositions" type="button" title="fermer">✕</button>
     </div>
     <form class="demande-agent" id="demande-agent">
@@ -923,7 +952,8 @@
         <summary style="cursor:pointer; color:var(--gold); font-size:12.5px;">💻 Agent PC en veille</summary>
         <div style="display:flex; flex-direction:column; gap:7px; margin-top:9px;">
           <p class="etat" style="margin:0; line-height:1.5;">Télécharge le fichier, place-le dans <code>C:\Users\Antoine\jarvis</code>, puis lance l'installation. L'agent démarre avec Windows, exécute les actions autorisées et surveille <code>JARVIS\Inbox</code>.</p>
-          <a href="/agent-pc.py" download class="esp-bouton principal" style="align-self:flex-start; text-decoration:none;">Télécharger agent_pc.py</a>
+          <p class="etat" style="margin:0; line-height:1.5;"><b>Nouvelle version 2 :</b> musique, son, texte tapé ou copié, raccourcis clavier, Outlook, Teams, WhatsApp, VLC, Steam, dossiers connus, fermeture d'application et redémarrage. Remplace <code>agent_pc.py</code> par ce fichier puis relance <code>python agent_pc.py --boucle</code> (ou reconnecte-toi à Windows).</p>
+          <a href="/agent-pc.py" download class="esp-bouton principal" style="align-self:flex-start; text-decoration:none;">Télécharger agent_pc.py (v2)</a>
           <pre id="agent-commande-pc" style="white-space:pre-wrap; font-size:10px; line-height:1.5; color:var(--txt); background:rgba(255,179,71,.05); border:1px solid rgba(255,179,71,.18); border-radius:6px; padding:8px; margin:0;"></pre>
           <button type="button" class="esp-bouton" data-copie="agent-commande-pc">Copier les commandes</button>
         </div>
@@ -2630,6 +2660,7 @@ function fermerPilote() {
   if (!voilePilote) return;
   voilePilote.hidden = true;
   if (boutonPilote) boutonPilote.classList.remove("actif");
+  arreterPilotePc();
 }
 
 function ouvrirPilote() {
@@ -2639,6 +2670,10 @@ function ouvrirPilote() {
   const champ = document.getElementById("pilote-demande");
   if (champ) setTimeout(() => champ.focus(), 60);
   pilotePc();
+  arreterPilotePc();
+  pilotePcMinuteur = setInterval(() => {
+    if (voilePilote && !voilePilote.hidden) pilotePc(true);
+  }, 3000);
 }
 
 async function piloteBrief() {
@@ -2656,10 +2691,55 @@ async function piloteBrief() {
   }
 }
 
-async function pilotePc() {
+let pilotePcOccupe = false;
+let pilotePcRelancer = false;
+let pilotePcMinuteur = null;
+
+function arreterPilotePc() {
+  if (pilotePcMinuteur) { clearInterval(pilotePcMinuteur); pilotePcMinuteur = null; }
+}
+
+async function piloteActionPc(op, id) {
+  try {
+    const r = await fetch("espace", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "pc", op, id }),
+      cache: "no-store",
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.erreur || ("erreur " + r.status));
+  } catch (e) {
+    note("Action PC : " + String((e && e.message) || e), true);
+  }
+  pilotePc();
+}
+
+async function piloteEnvoyerPc(action, cible) {
+  try {
+    const r = await fetch("espace", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "pc", op: "creer", action_pc: action, cible: cible || "" }),
+      cache: "no-store",
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.erreur || ("erreur " + r.status));
+  } catch (e) {
+    note("Action PC : " + String((e && e.message) || e), true);
+  }
+  pilotePc();
+}
+
+async function pilotePc(silencieux) {
   const el = document.getElementById("pilote-pc");
   if (!el) return;
-  el.textContent = "Chargement…";
+  if (pilotePcOccupe) {
+    if (!silencieux) pilotePcRelancer = true;
+    return;
+  }
+  pilotePcOccupe = true;
+  if (!silencieux) el.textContent = "Chargement…";
   try {
     const r = await fetch("espace", {
       method: "POST",
@@ -2671,20 +2751,51 @@ async function pilotePc() {
     if (!r.ok) throw new Error(d.erreur || ("erreur " + r.status));
     const noms = {
       ouvrir_url: "Ouvrir un site", ouvrir_dossier: "Ouvrir un dossier", ouvrir_app: "Ouvrir une application",
-      capture_ecran: "Capture d'écran", verrouiller: "Verrouiller", eteindre: "Éteindre", annuler_extinction: "Annuler l'extinction",
+      media_lecture: "Musique lecture / pause", media_suivant: "Musique suivante", media_precedent: "Musique précédente",
+      media_stop: "Stop musique", media_muet: "Couper le son", volume_plus: "Monter le son", volume_moins: "Baisser le son",
+      taper_texte: "Taper du texte", copier_texte: "Copier dans le presse-papiers", raccourci: "Raccourci clavier",
+      capture_ecran: "Capture d'écran", verrouiller: "Verrouiller", eteindre: "Éteindre", redemarrer: "Redémarrer",
+      annuler_extinction: "Annuler l'extinction", fermer_app: "Fermer une application",
     };
-    const actions = (d.actions || []).slice(0, 5);
+    const actions = (d.actions || []).slice(0, 8);
     el.textContent = "";
     if (!actions.length) { el.textContent = "Aucune action récente. L'agent PC attend sur Windows."; return; }
     for (const a of actions) {
       const ligne = document.createElement("div");
       ligne.className = "pilote-pc-ligne";
       const etat = a.statut === "faite" ? "✓" : a.statut === "erreur" ? "!" : a.statut === "en_cours" ? "…" : a.statut === "annulee" ? "×" : "○";
-      ligne.textContent = etat + " " + (noms[a.action] || a.action) + (a.args ? " · " + String(a.args).slice(0, 80) : "");
+      const vue = etat + " " + (noms[a.action] || a.action)
+        + (a.args ? " · " + String(a.args).replace(/\s+/g, " ").slice(0, 80) : "")
+        + (a.statut === "erreur" && a.resultat ? " — " + String(a.resultat).replace(/\s+/g, " ").slice(0, 90) : "");
+      const texteLigne = document.createElement("span");
+      texteLigne.className = "pilote-pc-texte";
+      texteLigne.textContent = vue;
+      texteLigne.title = vue;
+      ligne.appendChild(texteLigne);
+      if (a.statut === "attente_confirmation") {
+        const zone = document.createElement("span");
+        zone.className = "pilote-pc-actions";
+        const ok = document.createElement("button");
+        ok.type = "button"; ok.className = "pilote-pc-btn"; ok.textContent = "Confirmer";
+        ok.title = "Exécuter cette action sensible sur le PC";
+        ok.addEventListener("click", () => piloteActionPc("confirmer", a.id));
+        const non = document.createElement("button");
+        non.type = "button"; non.className = "pilote-pc-btn annuler"; non.textContent = "Annuler";
+        non.addEventListener("click", () => piloteActionPc("annuler", a.id));
+        zone.appendChild(ok);
+        zone.appendChild(non);
+        ligne.appendChild(zone);
+      }
       el.appendChild(ligne);
     }
   } catch (e) {
-    el.textContent = "Agent PC : " + String((e && e.message) || e);
+    if (!silencieux) el.textContent = "Agent PC : " + String((e && e.message) || e);
+  } finally {
+    pilotePcOccupe = false;
+    if (pilotePcRelancer) {
+      pilotePcRelancer = false;
+      setTimeout(() => pilotePc(true), 60);
+    }
   }
 }
 
@@ -2745,7 +2856,7 @@ if (voilePilote) {
     const quoi = b.dataset.pilote;
     if (quoi === "ecran") return capturerEcranPilote();
     if (quoi === "brief" || quoi === "jour") return piloteBrief();
-    if (quoi === "verrou") { fermerPilote(); parler("Verrouille mon PC"); }
+    if (quoi === "verrou") { piloteEnvoyerPc("verrouiller"); return; }
     if (quoi === "espace") { fermerPilote(); const b = document.getElementById("espace-bouton"); if (b) b.click(); }
     if (quoi === "cockpit") { window.open("/cockpit", "_blank", "noopener"); fermerPilote(); }
   }));
@@ -2757,11 +2868,18 @@ if (voilePilote) {
   }));
   voilePilote.querySelectorAll("[data-app]").forEach((b) => b.addEventListener("click", () => {
     const app = b.dataset.app;
-    fermerPilote();
-    parler("Ouvre l'application " + app);
+    if (app) piloteEnvoyerPc("ouvrir_app", app);
+  }));
+  voilePilote.querySelectorAll("[data-pc-dossier]").forEach((b) => b.addEventListener("click", () => {
+    const dossier = b.dataset.pcDossier;
+    if (dossier) piloteEnvoyerPc("ouvrir_dossier", dossier);
   }));
   voilePilote.querySelectorAll("[data-site]").forEach((b) => b.addEventListener("click", () => {
     ouvrirLienPilote(b.dataset.site);
+  }));
+  voilePilote.querySelectorAll("[data-pc]").forEach((b) => b.addEventListener("click", () => {
+    const action = b.dataset.pc;
+    if (action) piloteEnvoyerPc(action);
   }));
   const commande = document.getElementById("pilote-commande");
   if (commande) commande.addEventListener("submit", (e) => {
@@ -5838,9 +5956,9 @@ else verifierAcces();
   } catch (e) { /* navigation privee */ }
 })();
 </script>
-<script src="espace.js?v=179"></script>
-<script src="coquille.js?v=179"></script>
-<script src="bureau.js?v=179"></script>
+<script src="espace.js?v=180"></script>
+<script src="coquille.js?v=180"></script>
+<script src="bureau.js?v=180"></script>
 <script>
 async function viderHistorique() {
   if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;

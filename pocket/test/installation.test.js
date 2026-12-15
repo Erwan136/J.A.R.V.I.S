@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 const ici = new URL(".", import.meta.url);
 const lire = (nom) => fs.readFileSync(new URL(nom, ici), "utf8");
@@ -187,4 +189,60 @@ test("la page et le service worker servent la même version", () => {
   for (const v of dansSw) assert.equal(v, attendu, "sw.js précache " + v + ", attendu " + attendu);
 
   assert.doesNotMatch(sw, /manifest\.webmanifest/, "le manifeste ne doit pas être figé dans le cache du service worker");
+});
+
+test("v180 : l'agent PC v2, la confirmation et les actions etendues sont branches", () => {
+  const page = lire("../public/index.html");
+  const sw = lire("../public/sw.js");
+  const agent = lire("../public/agent-pc.py");
+  const racine = lire("../../agent_pc.py");
+  const serveur = lire("../espace_serveur.js");
+  const worker = lire("../worker.js");
+  assert.equal(agent, racine, "le script servi est identique a la source");
+  assert.match(agent, /AGENT_PC_VERSION = "2"/);
+  assert.match(agent, /def verifier_maj\(/);
+  assert.match(agent, /PAUSE_REPOS = 2\.5/, "l'agent interroge JARVIS toutes les 2,5 s");
+  for (const action of ["media_lecture", "media_suivant", "volume_plus", "taper_texte", "copier_texte", "raccourci", "fermer_app", "redemarrer"]) {
+    assert.ok(agent.includes(action), "agent : " + action);
+    assert.ok(serveur.includes('"' + action + '"'), "serveur : " + action);
+  }
+  assert.match(serveur, /Pilote > Sur ton PC/);
+  assert.match(page, /data-pc="media_lecture"/);
+  assert.match(page, /ok\.textContent = "Confirmer"/);
+  assert.match(page, /piloteActionPc\("confirmer"/);
+  assert.match(page, /Télécharger agent_pc\.py \(v2\)/);
+  assert.match(worker, /name: "gmail_ouvrir"/);
+  assert.match(worker, /name: "gmail_brouillon"/);
+  assert.match(sw, /jarvis-coquille-v67/);
+  assert.doesNotMatch(page, /v=179/);
+});
+
+test("v180 : l'agent refuse d'ouvrir un fichier avec ouvrir_dossier", (t) => {
+  const script = [
+    "import importlib.util, os, sys, tempfile",
+    "spec = importlib.util.spec_from_file_location('agent_pc', sys.argv[1])",
+    "agent = importlib.util.module_from_spec(spec)",
+    "spec.loader.exec_module(agent)",
+    "vus = []",
+    "agent.os.startfile = lambda p: vus.append(p)",
+    "d = tempfile.mkdtemp()",
+    "f = os.path.join(d, 'piege.exe')",
+    "open(f, 'w').write('x')",
+    "try:",
+    "    agent.ouvrir_dossier(f)",
+    "    print('FILE_ACCEPTED')",
+    "except ValueError:",
+    "    print('FILE_REFUSED')",
+    "print('SF_FILE', len(vus))",
+    "agent.ouvrir_dossier(d)",
+    "print('SF_DIR', len(vus))",
+    "print('OK_DIR', vus[0] == d)",
+  ].join("\n");
+  const r = spawnSync("python3", ["-I", "-c", script, fileURLToPath(new URL("../../agent_pc.py", ici))], { encoding: "utf8" });
+  if (r.error && r.error.code === "ENOENT") { t.skip("python3 absent"); return; }
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /FILE_REFUSED/);
+  assert.match(r.stdout, /SF_FILE 0/);
+  assert.match(r.stdout, /SF_DIR 1/);
+  assert.match(r.stdout, /OK_DIR True/);
 });

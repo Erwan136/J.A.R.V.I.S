@@ -411,6 +411,13 @@ input:focus, textarea:focus, select:focus { outline: 2px solid #e8cfc3; outline-
 .pilote-sortie { background: var(--surface-2); border: 1px solid var(--trait); color: var(--texte); }
 .pilote-aide { color: var(--faible); }
 .pilote-pc, .pilote-pc-ligne b { color: var(--texte); }
+.pilote-pc-texte { color: var(--doux); }
+.pilote-pc-btn { background: var(--accent-clair); border: 1px solid transparent; color: var(--accent-fonce); font-weight: 500; }
+.pilote-pc-btn:hover { background: #f3e0d6; border-color: var(--trait-fort); }
+.pilote-pc-btn.annuler { background: var(--surface); border: 1px solid var(--trait); color: var(--doux); }
+.pilote-pc-btn.annuler:hover { background: var(--surface-2); }
+.pilote-pc-ligne .ok { color: var(--vert); }
+.pilote-pc-ligne .ko { color: var(--rouge); }
 .pref-ligne > span, .pref-section { color: var(--doux); }
 .pref-ligne select, .pref-ligne textarea, .pref-ligne input { background: var(--surface); border: 1px solid var(--trait); color: var(--texte); }
 .pref-actions button { background: var(--surface); border: 1px solid var(--trait); color: var(--texte); }
