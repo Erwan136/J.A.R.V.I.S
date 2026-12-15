@@ -528,7 +528,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v186";
+const VERSION = "v187";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -631,9 +631,16 @@ const CHEMINS_PUBLICS = new Set([
   "/manifest.webmanifest", "/sw.js", "/favicon.ico",
 ]);
 const PREFIXES_PUBLICS = ["/icons/", "/polices/"];
+// Fichiers d'installation de l'agent PC : aucun secret dedans, ils doivent
+// pouvoir se telecharger depuis PowerShell sans session navigateur.
+const TELECHARGEMENTS_PUBLICS = new Set(["/agent-pc.py", "/Agent-PC.cmd"]);
 
 function cheminPublic(chemin) {
   return CHEMINS_PUBLICS.has(chemin) || PREFIXES_PUBLICS.some((p) => chemin.startsWith(p));
+}
+
+function telechargementPublic(request, chemin) {
+  return (request.method === "GET" || request.method === "HEAD") && TELECHARGEMENTS_PUBLICS.has(chemin);
 }
 
 function estNavigation(request) {
@@ -6434,7 +6441,7 @@ export default {
     // Porte d'entree : sans session ni cle machine, une page renvoie vers la
     // connexion et une API repond 401.
     const parClaude = url.pathname === "/ask" && request.method === "POST" && await cleClaudeValide(request, env);
-    if (!parClaude && !cheminPublic(url.pathname) && !(await accesAutorise(request, url, env))) {
+    if (!parClaude && !cheminPublic(url.pathname) && !telechargementPublic(request, url.pathname) && !(await accesAutorise(request, url, env))) {
       if (estNavigation(request)) {
         const suite = suiteSure(url.pathname + url.search);
         const cible = url.origin + "/connexion" + (suite === "/" ? "" : "?suite=" + encodeURIComponent(suite));

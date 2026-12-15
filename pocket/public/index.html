@@ -545,9 +545,9 @@
     .md { font-size: 14.5px; }
   }
 </style>
-<link rel="stylesheet" href="espace.css?v=186" />
-<link rel="stylesheet" href="coquille.css?v=186" />
-<link rel="stylesheet" href="bureau.css?v=186" />
+<link rel="stylesheet" href="espace.css?v=187" />
+<link rel="stylesheet" href="coquille.css?v=187" />
+<link rel="stylesheet" href="bureau.css?v=187" />
 </head>
 <body>
 <button id="disposition-flottant" type="button" title="mise en page de l'accueil">☷</button>
@@ -564,13 +564,13 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v186 &middot; automatique</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v187 &middot; automatique</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="matiere-bouton" type="button" title="dossiers et mes chats Gemini">Dossiers</button>
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
     <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="demander une modification de JARVIS" style="display:none">✎<i id="nb-props" hidden></i></button>
-    <a class="hud-bouton" href="/atelier_page?v=186" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
+    <a class="hud-bouton" href="/atelier_page?v=187" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
     <button class="hud-bouton" id="questionnaire-bouton" type="button" title="questionnaire de configuration">📋</button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <a class="hud-bouton" href="/agents_page" title="agents IA" style="text-decoration:none">🤖</a>
@@ -853,7 +853,7 @@
   <div class="panneau">
     <div class="panneau-tete">
       <b>Modifications du code</b>
-      <a href="/atelier_page?v=186" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
+      <a href="/atelier_page?v=187" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
       <button id="fermer-propositions" type="button" title="fermer">✕</button>
     </div>
     <form class="demande-agent" id="demande-agent">
@@ -973,9 +973,12 @@
       <details style="border:1px solid rgba(255,179,71,.18); border-radius:8px; padding:9px;">
         <summary style="cursor:pointer; color:var(--gold); font-size:12.5px;">💻 Agent PC en veille</summary>
         <div style="display:flex; flex-direction:column; gap:7px; margin-top:9px;">
-          <p class="etat" style="margin:0; line-height:1.5;">Télécharge le fichier, place-le dans <code>C:\Users\Antoine\jarvis</code>, puis lance l'installation. L'agent démarre avec Windows, exécute les actions autorisées et surveille <code>JARVIS\Inbox</code>.</p>
+          <p class="etat" style="margin:0; line-height:1.5;">Télécharge le fichier dans <code>C:\Users\Antoine\jarvis</code>, puis lance <code>python agent_pc.py --installer</code> et <code>python agent_pc.py --boucle</code>. Le bloc PowerShell ci-dessous crée la clé, l'écrit dans <code>.env</code>, télécharge <code>agent_pc.py</code> directement dans le dossier puis lance l'agent. L'agent démarre avec Windows, exécute les actions autorisées et surveille <code>JARVIS\Inbox</code>.</p>
           <p class="etat" style="margin:0; line-height:1.5;"><b>Nouvelle version 5 :</b> JARVIS peut confier une question difficile à Claude Code installé sur ton PC (abonnement Claude Code, sans clé API) : dis « demande à Claude de m'expliquer… », ou pose une question difficile quand Gemini n'a plus de quota. Ton PC doit être allumé et Claude Code installé et connecté (lance <code>claude</code> une fois pour te connecter) ; la réponse prend 10 à 50 secondes. En plus : lecture du presse-papiers, pilotage du navigateur (ouvrir une page, cliquer, taper, lire la page, onglets, capture), musique, son, texte, raccourcis et applications. Remplace <code>agent_pc.py</code> par ce fichier puis relance <code>python agent_pc.py --boucle</code> (ou reconnecte-toi à Windows).</p>
-          <a href="/agent-pc.py" download class="esp-bouton principal" style="align-self:flex-start; text-decoration:none;">Télécharger agent_pc.py (v5)</a>
+          <div style="display:flex; flex-wrap:wrap; gap:8px;">
+            <a href="/agent-pc.py" download class="esp-bouton principal" style="text-decoration:none;">Télécharger agent_pc.py (v5)</a>
+            <a href="/Agent-PC.cmd" download class="esp-bouton" style="text-decoration:none;">Télécharger le lanceur Agent-PC.cmd</a>
+          </div>
           <pre id="agent-commande-pc" style="white-space:pre-wrap; font-size:10px; line-height:1.5; color:var(--txt); background:rgba(255,179,71,.05); border:1px solid rgba(255,179,71,.18); border-radius:6px; padding:8px; margin:0;"></pre>
           <button type="button" class="esp-bouton" data-copie="agent-commande-pc">Copier les commandes</button>
         </div>
@@ -4034,11 +4037,16 @@ if (boutonAgent && voileAgent) {
   }
 
   function commandesPcAgent() {
-    return "# dans C:\\Users\\Antoine\\jarvis\\.env\n"
-      + "JARVIS_SITE=" + location.origin + "\n"
-      + "JARVIS_CLE=" + (cleAgent || "<ta clé>") + "\n\n"
-      + "# dans PowerShell\n"
-      + "cd C:\\Users\\Antoine\\jarvis\n"
+    return "# Colle tout ce bloc dans PowerShell : il installe et lance l'agent PC.\n"
+      + "$d = \"C:\\Users\\Antoine\\jarvis\"\n"
+      + "New-Item -ItemType Directory -Force -Path $d | Out-Null\n"
+      + "Set-Location $d\n"
+      + "Invoke-WebRequest -UseBasicParsing -Uri \"" + location.origin + "/agent-pc.py\" -OutFile \"agent_pc.py\"\n"
+      + "$lignes = @()\n"
+      + "if (Test-Path \".env\") { $lignes = @(Get-Content \".env\" | Where-Object { $_ -notmatch \"^(JARVIS_SITE|JARVIS_URL|JARVIS_CLE|SYNC_KEY)=\" }) }\n"
+      + "$lignes += \"JARVIS_SITE=" + location.origin + "\"\n"
+      + "$lignes += \"JARVIS_CLE=" + (cleAgent || "<ta clé>") + "\"\n"
+      + "Set-Content -Path \".env\" -Value $lignes -Encoding ASCII\n"
       + "python agent_pc.py --installer\n"
       + "python agent_pc.py --boucle";
   }
@@ -4139,11 +4147,11 @@ if (boutonAgent && voileAgent) {
     }
   }
 
-  boutonAgent.addEventListener("click", () => {
+  boutonAgent.addEventListener("click", async () => {
     if (voileOutils) voileOutils.hidden = true;
     voileAgent.hidden = false;
-    afficherLiensAgent();
-    chargerCapturesAgent();
+    if (!cleAgent) await preparerAgent();
+    else { afficherLiensAgent(); chargerCapturesAgent(); }
   });
   document.getElementById("fermer-agent").addEventListener("click", () => { voileAgent.hidden = true; });
   voileAgent.addEventListener("click", (e) => { if (e.target === voileAgent) voileAgent.hidden = true; });
@@ -6092,9 +6100,9 @@ else verifierAcces();
 })();
 </script>
 <button type="button" id="jarvis-alerte-banniere" hidden style="position:fixed;right:18px;bottom:18px;z-index:99999;max-width:min(380px,calc(100vw - 36px));padding:12px 14px;border-radius:12px;background:#1c1a17;color:#f6f1e7;border:1px solid rgba(245,196,111,.45);box-shadow:0 10px 30px rgba(0,0,0,.28);font:14px/1.45 system-ui,sans-serif;text-align:left;cursor:pointer;"></button>
-<script src="espace.js?v=186"></script>
-<script src="coquille.js?v=186"></script>
-<script src="bureau.js?v=186"></script>
+<script src="espace.js?v=187"></script>
+<script src="coquille.js?v=187"></script>
+<script src="bureau.js?v=187"></script>
 <script>
 async function viderHistorique() {
   if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;

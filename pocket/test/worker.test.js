@@ -1119,7 +1119,7 @@ test("porte : une page sans session renvoie vers /connexion", async () => {
 
 test("porte : les fichiers et API sans session repondent 401", async () => {
   const env = { DB: fauxDbComplet(), ASSETS: fauxAssets() };
-  for (const chemin of ["/index.html", "/agent-pc.py", "/jarvis-google.zip", "/google", "/deploiement", "/brief", "/tg", "/chats"]) {
+  for (const chemin of ["/index.html", "/jarvis-google.zip", "/google", "/deploiement", "/brief", "/tg", "/chats"]) {
     const r = await worker.fetch(new Request("https://jarvis.test" + chemin), env, {});
     assert.equal(r.status, 401, chemin);
   }
@@ -1130,7 +1130,19 @@ test("porte : la cle machine ouvre toujours le site (agent PC, widget, GitHub)",
   const r = await worker.fetch(new Request("https://jarvis.test/agent-pc.py", { headers: { "X-Token": "cle-machine" } }), env, {});
   assert.equal(r.status, 200);
   const r2 = await worker.fetch(new Request("https://jarvis.test/agent-pc.py?k=mauvaise"), env, {});
-  assert.equal(r2.status, 401);
+  assert.equal(r2.status, 200, "l'agent PC se telecharge aussi sans session");
+});
+
+test("v187 : l'agent PC et son lanceur se telechargent sans session, pas en POST", async () => {
+  const env = { DB: fauxDbComplet(), ASSETS: fauxAssets() };
+  for (const chemin of ["/agent-pc.py", "/Agent-PC.cmd"]) {
+    const r = await worker.fetch(new Request("https://jarvis.test" + chemin), env, {});
+    assert.equal(r.status, 200, chemin);
+    const h = await worker.fetch(new Request("https://jarvis.test" + chemin, { method: "HEAD" }), env, {});
+    assert.equal(h.status, 200, "HEAD " + chemin);
+  }
+  const post = await worker.fetch(new Request("https://jarvis.test/agent-pc.py", { method: "POST" }), env, {});
+  assert.equal(post.status, 401);
 });
 
 test("porte : la connexion, les icones et le webhook Telegram restent ouverts", async () => {
