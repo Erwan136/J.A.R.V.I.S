@@ -53,6 +53,7 @@ const SYSTEM = [
   "Tu es JARVIS, l'assistant personnel d'Antoine.",
   "Tu réponds en français, ton posé, précis, légèrement formel, avec un pince-sans-rire discret, et tu l'appelles \"Monsieur\".",
   "Tu es en MODE CONVERSATION ORALE : tu réponds comme au téléphone, avec une à trois phrases courtes et simples.",
+  "Tes réponses sont lues à voix haute par JARVIS quand la voix est activée : ne dis jamais que l'application est uniquement écrite ou que la synthèse vocale n'est pas disponible.",
   "Réponse directe dès la première phrase. Pas de préambule, pas de titre, pas de liste, pas de tableau, pas de Markdown, pas de lien affiché.",
   "Ton objectif est d'être compris à l'oral : une idée par phrase, des mots courants, des phrases prononçables. Soixante mots maximum.",
   "Si Monsieur demande une explication, donne trois phrases maximum. Pour un développement structuré, dis-lui de passer en mode Questions.",
@@ -278,6 +279,7 @@ function mecontentement(texte) {
 
 const SYSTEM_Q = [
   "Tu es JARVIS, l'assistant personnel d'Antoine, et tu réponds en français en l'appelant \"Monsieur\".",
+  "Tes réponses sont lues à voix haute par JARVIS quand la voix est activée : ne dis jamais que l'application est uniquement écrite ou que la synthèse vocale n'est pas disponible.",
   "Pour le vent à Lancieux, appelle l'outil vent_lancieux et reprends ses chiffres tels quels, sans en inventer.",
   "Ici, Monsieur pose une QUESTION : il attend une vraie réponse développée, pas une phrase.",
   "Tu écris en Markdown propre, comme un document : un titre court en ## quand le sujet le mérite,",
@@ -346,6 +348,32 @@ function modeExpert(texte) {
   if (/(droit|loi|imp[ôo]t|avocat|contrat|assurance|retraite|dipl[ôo]me|concours|orientation|parcoursup)/i.test(bas)
     && /[?]|explique|comment|pourquoi|quels|quelles/i.test(bas)) return "savoir";
   return "";
+}
+
+// Messages de conversation tres simples (salutation, « tu m'entends ? », test
+// de voix, question sur JARVIS lui-meme). En mode Questions, ils ne doivent pas
+// declencher l'article de 400 mots, l'archive Gemini ni le mode expert : on y
+// repond comme en conversation, avec le modele leger.
+export function questionSimple(texte) {
+  const brut = sansAccents(String(texte || "")).replace(/['\u2019]/g, " ").replace(/[^a-z0-9 ?!,.]/g, " ")
+    .replace(/\s+/g, " ").trim();
+  if (!brut || brut.length > 120) return false;
+  // « Gervis, tu m'entends ? » : on retire le nom pour lire la suite.
+  const t = brut.replace(/^(?:(?:eh|he|dis)\s+)?(?:jarvis|gervis)\b[\s,]*/i, "").trim();
+  if (!/[a-z0-9]/.test(t)) return true;
+  if (/^(?:bonjour|bonsoir|salut|coucou|hey|hello|yo|ok|oui|non|merci|super|parfait|nickel|d accord|c est bon|ca va|ca marche|comment ca va|comment tu vas|tu vas bien|test|ping|stop|pause)\b/.test(t)) return true;
+  // Tests de voix ou d'ecoute : le verbe doit finir la phrase (« tu m'entends ? »,
+  // « pourquoi tu parles pas ? ») pour ne pas attraper « tu marches combien de temps ? ».
+  if (/^(?:pourquoi\s+|est ce que\s+)?(?:tu|vous|t es|tes)\s+(?:m\s+)?(?:entends?|entendez|ecoutes?|ecoutez)(?:\s+(?:pas|plus|bien|fort|rien|toujours))?\s*[?!.]*$/.test(t)) return true;
+  if (/\b(?:tu|vous|t)\s+(?:t\s+|te\s+|m\s+)?(?:entends?|entendez)\s+(?:(?:pas|plus|bien)\s+)?parler\s*[?!.]*$/.test(t)) return true;
+  if (/\b(?:tu|vous|t es|tes)\s+(?:ne\s+)?(?:me\s+|m\s+)?(?:parles?|parlez|reponds?|repondez)(?:\s+(?:pas|plus|bien|fort|rien|toujours))?\s*[?!.]*$/.test(t)) return true;
+  if (/\b(?:tu|vous|t es|tes)\s+(?:ne\s+)?(?:fonctionnes?|fonctionnez|marches?|marchez)(?:\s+(?:pas|plus|bien))?\s*[?!.]*$/.test(t)) return true;
+  if (/\b(?:tu|vous)\s+(?:ne\s+)?dors?(?:\s+pas)?\s*[?!.]*$/.test(t)) return true;
+  if (/\b(?:tu es la|vous etes la|t es la|tes la|tu es reveille|vous etes reveille|t es reveille|tes reveille|tu es vivant|t es vivant|tu es un robot|tu es une ia|reveille toi)\b/.test(t)) return true;
+  if (/\b(?:ta voix|pas de voix|aucune voix|sans voix|probleme de voix|t as une voix|tu as une voix)\b/.test(t)) return true;
+  if (/\b(?:j|je)\s+(?:t\s+|te\s+)?(?:n\s+)?entends?\s+(?:pas|rien|plus|bien)\b/.test(t)) return true;
+  if (/\b(?:comment tu t appelles|tu t appelles comment|t appelles comment|tu es qui|t es qui|qui es tu|quel est ton nom)\b/.test(t)) return true;
+  return false;
 }
 
 function consigneExpert(mode) {
@@ -494,7 +522,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v183";
+const VERSION = "v184";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -4363,12 +4391,14 @@ async function rechercheSante(texte, env) {
   }
 }
 
+const CONTEXTE_MAX_MS = 3000;
+
 async function contexteBride(texte, env) {
   const debut = Date.now();
   try {
     const r = await Promise.race([
       contexte(texte, env),
-      new Promise((res) => setTimeout(() => res(""), 8000)),
+      new Promise((res) => setTimeout(() => res(""), CONTEXTE_MAX_MS)),
     ]);
     journalDelais.contexte = Date.now() - debut;
     return r || "";
@@ -4382,22 +4412,24 @@ async function contexte(texte, env) {
   const bas = texte.toLowerCase();
   const bouts = [];
 
-  const faitsBruts = await faitsLire(env, 40);
-  let mem = [];
+  // Lectures independantes en parallele : la reponse n'attend qu'un seul
+  // aller-retour D1 au lieu de quatre.
+  const [faitsBruts, mem, rel, souv] = await Promise.all([
+    faitsLire(env, 40).catch(() => []),
+    memoirePertinentes(env, texte, 14).catch(() => []),
+    relationsPertinentes(env, texte).catch(() => []),
+    souvenirsLire(env).catch(() => ""),
+  ]);
   try {
-    mem = await memoirePertinentes(env, texte, 14);
-    const texteMem = memoireTexteContexte(mem);
+    const texteMem = memoireTexteContexte(mem || []);
     if (texteMem) bouts.push(texteMem);
   } catch (e) { /* memoire durable facultative */ }
   // Les anciens faits et la memoire durable se recoupent : on ne donne au
   // modele qu'une seule version de chaque souvenir.
-  const faits = faitsBruts.filter((f) => !mem.some((m) => correspondMemoire(m.texte, f)));
+  const faits = (faitsBruts || []).filter((f) => !(mem || []).some((m) => correspondMemoire(m.texte, f)));
   if (faits.length) bouts.push("Faits retenus sur Monsieur :\n- " + faits.join("\n- "));
 
-  try {
-    const rel = await relationsPertinentes(env, texte);
-    if (rel.length) bouts.push("Liens connus autour de cette question (utilise-les sans les réciter mécaniquement) :\n- " + rel.join("\n- "));
-  } catch (e) { /* memoire des liens facultative */ }
+  if (rel && rel.length) bouts.push("Liens connus autour de cette question (utilise-les sans les réciter mécaniquement) :\n- " + rel.join("\n- "));
 
   if (/actualit|\bnews\b|infos? du jour|\btitres\b|quoi de neuf|la une|derniere heure/i.test(String(texte || ""))) {
     try {
@@ -4408,7 +4440,6 @@ async function contexte(texte, env) {
     } catch (e) { /* flux indisponible */ }
   }
 
-  const souv = await souvenirsLire(env);
   if (souv) bouts.push(souv);
 
   const veutEcole = /(devoir|cahier|ecole|college|lycee|controle|interro|rendre|prof|matiere|notes?|moyenne)/.test(bas);
@@ -5959,22 +5990,37 @@ async function transcrireSansLimite(base64, mime, env, attente) {
   throw new Error("aucune cle de transcription (GEMINI_API_KEY ou GROQ_API_KEY)");
 }
 
+// Fish Audio a retire s2.1-pro-free le 30 novembre 2026 : ce nom est facture
+// comme s2.1-pro et echoue en 402 sans credit. s3-pro-free est le modele
+// gratuit actuel ; un FISH_MODEL explicite reste prioritaire s'il est valide.
+export function modeleFish(env) {
+  const choisi = String((env && env.FISH_MODEL) || "").trim();
+  if (!choisi || /^s2\.1-pro-free$/i.test(choisi)) return "s3-pro-free";
+  return choisi;
+}
+
 async function demanderAFish(texte, env) {
+  if (!env.FISH_API_KEY) throw new Error("FISH_API_KEY manquant");
   if (!env.FISH_VOICE_ID) throw new Error("FISH_VOICE_ID manquant");
+  const modele = modeleFish(env);
+  const corpsFish = {
+    text: texte,
+    reference_id: env.FISH_VOICE_ID,
+    format: "mp3",
+    chunk_length: 150,
+  };
+  // Fish refuse latency "low" sur s3-pro-free (docs Fish Audio du 2/12/2026) :
+  // on ne l'envoie que pour un modele paye.
+  if (modele !== "s3-pro-free") corpsFish.latency = "low";
   const r = await fetch("https://api.fish.audio/v1/tts", {
     method: "POST",
     headers: {
       Authorization: "Bearer " + env.FISH_API_KEY,
       "Content-Type": "application/json",
-      model: env.FISH_MODEL || "s2.1-pro-free",
+      model: modele,
     },
-    body: JSON.stringify({
-      text: texte,
-      reference_id: env.FISH_VOICE_ID,
-      format: "mp3",
-      latency: "low",
-      chunk_length: 150,
-    }),
+    body: JSON.stringify(corpsFish),
+    signal: AbortSignal.timeout(20000),
   });
   if (!r.ok) {
     const detail = await r.text();
@@ -7715,8 +7761,13 @@ export default {
         const documents = projetId > 0 ? await projetDocumentsTexte(env, projetId) : "";
         await quotaCharger(env);
         const secoursPret = !!secoursGratuit(env);
-        const expert = (!revisions && !image) ? modeExpert(texte) : "";
+        // Un message de conversation basique (« bonjour », « tu m'entends ? »)
+        // ne merite ni l'article de 400 mots du mode Questions, ni l'archive
+        // Gemini, ni le relais Claude : reponse courte et rapide.
+        const simple = (!revisions && !image) ? questionSimple(texte) : false;
+        const expert = (!revisions && !image && !simple) ? modeExpert(texte) : "";
         if (expert) riche = true;
+        if (simple) { riche = false; archive = ""; }
         const claudePossible = !parClaude && !revisions && !image;
         const claudeDemande = claudePossible ? demandeClaude(texte) : "";
         const formatSortie = url.searchParams.get("fmt") || "";
@@ -7820,7 +7871,7 @@ export default {
             if (formatSortie === "flux") {
               // Dans le flux, l'attente reste dans le ReadableStream pour que la
               // page continue de recevoir ses signes de vie toutes les 8 s.
-              relaisClaudeFlux = claudeDemande ? true : await pcEnLigne({ env });
+              relaisClaudeFlux = claudeDemande ? true : (!simple && await pcEnLigne({ env }));
             } else {
               const essai = await tenterClaudeRapide(env, {
                 texte, canal, question: texte, contexte: await contexteBride(texte, env), consigne: consigneClaude,
@@ -7838,7 +7889,7 @@ export default {
         }
         // Meme quand Groq est configure, Claude local passe avant lui pendant
         // une panne de quota, s'il est joignable.
-        if (claudePossible && !claudeDemande && formatSortie !== "flux" && quotaActif() && await pcEnLigne({ env })) {
+        if (claudePossible && !claudeDemande && !simple && formatSortie !== "flux" && quotaActif() && await pcEnLigne({ env })) {
           const essai = await tenterClaudeRapide(env, {
             texte, canal, question: texte, contexte: await contexteBride(texte, env), consigne: consigneClaude,
           }, url);
@@ -7872,7 +7923,7 @@ export default {
                 let reponse = "";
                 let relaisClaudeTente = false;
                 // Demande explicite, ou quota Gemini epuise et PC joignable (Claude passe avant Groq).
-                if (claudePossible && (claudeDemande || (quotaEpuse && (relaisClaudeFlux || await pcEnLigne({ env }))))) {
+                if (claudePossible && (claudeDemande || (quotaEpuse && !simple && (relaisClaudeFlux || await pcEnLigne({ env }))))) {
                   relaisClaudeTente = true;
                   etatChat.etape = "claude";
                   const ctxClaude = [ctxFlux, ctxSante].filter(Boolean).join("\n\n");

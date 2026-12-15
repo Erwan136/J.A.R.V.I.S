@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { ressemblance, mecontentement, modelePrincipal, clesGemini, detailsQuota, finJourParis, consigneMode, cleMemoire, categorieMemoire, doitMemoriserAuto, extraitMemoireLocale, memoireDirecte, correspondMemoire, memoireTroisieme, memoireSansConflit, relationMemoire, relationQuestionMemoire, estDouteTache, secoursGratuit, messagesSecours, secoursPossible, lireFluxSecours, appelGemini, envoyerAuSecours, discuterFlux, modeExpert, consigneExpert, besoinRechercheWeb, veutRechercheWeb, statutDemandeWeb, etatAgentCode, fusionEstPubliee, extraireIdentifiantsGoogle, gmailOuvrir, gmailBrouillon } from "../worker.js";
 import worker from "../worker.js";
 import { CATALOGUE as catalogue } from "../catalogue.js";
-import { demandeClaude, promptRelaisClaude, messageClaudeIndisponible } from "../worker.js";
+import { demandeClaude, promptRelaisClaude, messageClaudeIndisponible, questionSimple, modeleFish } from "../worker.js";
 import { normaliserHeure } from "../espace_serveur.js";
 
 const ICI = import.meta.dirname;
@@ -1352,6 +1352,79 @@ test("v180 : gmail_brouillon cree un brouillon sans envoyer, en MIME propre", as
     const brut2 = Buffer.from(corps.message.raw, "base64url").toString("utf8");
     assert.doesNotMatch(brut2, /^Bcc:/m);
     assert.doesNotMatch(brut2, /^X-Injecte:/m);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("v184 : les messages de conversation simples ne declenchent pas l'article du mode Questions", () => {
+  for (const t of ["Gervis, tu m'entends ?", "Pourquoi tu t'entends pas parler ?", "Bonjour", "Ça va ?", "tu es là ?", "T’es là ?", "T es la ?", "Vous m’entendez ?", "merci", "Jarvis ?", "comment tu t'appelles ?", "J'entends rien", "Pourquoi t'as pas de voix ?", "Tu me réponds ?", "Tu marches ?"]) {
+    assert.equal(questionSimple(t), true, t);
+  }
+  for (const t of ["Explique-moi les dérivées", "Quelle est la capitale de l'Australie ?", "Fais-moi le brief du jour : agenda, tâches et priorités.", "Tu peux me parler des dérivées ?", "Pourquoi le ciel est bleu ?", "Tu marches combien de temps par jour ?", "Pourquoi tu dors si peu ?", "Tu écoutes quoi comme musique ?", "Tu parles espagnol ?"]) {
+    assert.equal(questionSimple(t), false, t);
+  }
+});
+
+test("v184 : Fish Audio utilise le modele gratuit actuel s3-pro-free", async () => {
+  assert.equal(modeleFish({}), "s3-pro-free");
+  assert.equal(modeleFish({ FISH_MODEL: "s2.1-pro-free" }), "s3-pro-free", "l'ancien modele gratuit eteint est remplace");
+  assert.equal(modeleFish({ FISH_MODEL: "s3-pro" }), "s3-pro", "un modele explicite reste prioritaire");
+
+  const original = globalThis.fetch;
+  const vus = [];
+  globalThis.fetch = async (url, init) => {
+    vus.push({ url: String(url), headers: (init && init.headers) || {}, body: String((init && init.body) || "") });
+    return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { "Content-Type": "audio/mpeg" } });
+  };
+  try {
+    const base = { DB: fauxDbComplet(), APP_TOKEN: "jeton-test", FISH_API_KEY: "fish-test", FISH_VOICE_ID: "voix-test" };
+    const ctx = { waitUntil: () => {} };
+    const r = await worker.fetch(new Request("https://jarvis.test/tts?t=Bonjour", { headers: { "X-Token": "jeton-test" } }), base, ctx);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get("Content-Type"), "audio/mpeg");
+    assert.equal(vus.length, 1);
+    assert.match(vus[0].url, /api\.fish\.audio\/v1\/tts/);
+    assert.equal(vus[0].headers.model, "s3-pro-free");
+    const corps = JSON.parse(vus[0].body);
+    assert.equal(corps.text, "Bonjour");
+    assert.equal(corps.reference_id, "voix-test");
+    assert.equal(corps.format, "mp3");
+    assert.ok(!("latency" in corps), "latency low n'est pas disponible sur s3-pro-free");
+
+    const r2 = await worker.fetch(new Request("https://jarvis.test/tts?t=Bonjour", { headers: { "X-Token": "jeton-test" } }), { ...base, FISH_MODEL: "s3-pro" }, ctx);
+    assert.equal(r2.status, 200);
+    assert.equal(vus[1].headers.model, "s3-pro");
+    assert.equal(JSON.parse(vus[1].body).latency, "low", "un modele paye garde latency low");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("v184 : en mode Questions, « tu m'entends ? » part en réponse courte, sans archive Gemini", async () => {
+  const original = globalThis.fetch;
+  const vus = [];
+  globalThis.fetch = async (url, init) => {
+    vus.push({ url: String(url), body: String((init && init.body) || "") });
+    const sse = 'data: {"candidates":[{"content":{"parts":[{"text":"Oui, Monsieur."}]}}]}\n\n';
+    return new Response(sse, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+  };
+  try {
+    const env = { DB: fauxDbComplet(), GEMINI_API_KEY: "gem", APP_TOKEN: "jeton-test" };
+    const r = await worker.fetch(new Request("https://jarvis.test/ask?fmt=flux", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Token": "jeton-test" },
+      body: JSON.stringify({ text: "Gervis, tu m'entends ?", mode: "questions", archive: "ARCHIVE-INTERDITE" }),
+    }), env, { waitUntil: () => {} });
+    assert.equal(r.status, 200);
+    const brut = await r.text();
+    assert.match(brut, /Oui, Monsieur\./);
+    const appel = vus.find((v) => v.url.includes("generativelanguage.googleapis.com"));
+    assert.ok(appel, "Gemini doit repondre");
+    assert.match(appel.url, /gemini-3\.5-flash-lite:streamGenerateContent/, "le modele leger est utilise pour une question simple");
+    assert.match(appel.body, /MODE CONVERSATION ORALE/);
+    assert.doesNotMatch(appel.body, /Ici, Monsieur pose une QUESTION/, "pas l'article du mode Questions");
+    assert.doesNotMatch(appel.body, /ARCHIVE-INTERDITE/, "l'archive Gemini n'est pas envoyee pour un message simple");
   } finally {
     globalThis.fetch = original;
   }

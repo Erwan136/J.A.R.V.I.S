@@ -215,7 +215,7 @@ test("v180 : l'agent PC v2, la confirmation et les actions etendues sont branche
   assert.match(page, /Télécharger agent_pc\.py \(v5\)/);
   assert.match(worker, /name: "gmail_ouvrir"/);
   assert.match(worker, /name: "gmail_brouillon"/);
-  assert.match(sw, /jarvis-coquille-v70/);
+  assert.match(sw, /jarvis-coquille-v71/);
   assert.doesNotMatch(page, /v=179/);
 });
 
@@ -246,7 +246,7 @@ test("v181 : JARVIS pilote le navigateur (agent PC v3, outils, interface)", () =
   assert.match(page, /data-pc="nav_onglet" data-cible="nouveau"/);
   assert.match(page, /id="pilote-nav-form"/);
   assert.match(page, /id="pilote-clique-form"/);
-  assert.match(sw, /jarvis-coquille-v70/);
+  assert.match(sw, /jarvis-coquille-v71/);
 });
 
 test("v182 : routines automatiques, rappels au cron et lecture du presse-papiers", () => {
@@ -267,7 +267,7 @@ test("v182 : routines automatiques, rappels au cron et lecture du presse-papiers
   assert.match(serveur, /"lire_presse_papier"/);
   assert.match(worker, /routinesExecuter\(\{ env \}\)/);
   assert.match(worker, /action: "rappels"/);
-  assert.match(worker, /const VERSION = "v183"/);
+  assert.match(worker, /const VERSION = "v184"/);
   assert.match(espace, /function vueRoutines\(/);
   assert.match(espace, /data-vue="routines"/);
   assert.match(espace, /data-action="routine-preset"/);
@@ -275,7 +275,7 @@ test("v182 : routines automatiques, rappels au cron et lecture du presse-papiers
   assert.match(espace, /PRESETS_ROUTINES/);
   assert.match(css, /\.esp-routine /);
   assert.match(page, /Télécharger agent_pc\.py \(v5\)/);
-  assert.match(sw, /jarvis-coquille-v70/);
+  assert.match(sw, /jarvis-coquille-v71/);
   assert.doesNotMatch(page, /v=181/);
 });
 
@@ -299,7 +299,7 @@ test("v183 : relais Claude Code local (agent PC v5, worker, outils, interface)",
   assert.match(serveur, /statut NOT IN \('annulee', 'faite', 'erreur'\)/, "un resultat tardif n'ecrase pas un echec");
   assert.match(serveur, /export async function pcNoterVu\(/);
   assert.match(serveur, /export async function pcEnLigne\(/);
-  assert.match(worker, /const VERSION = "v183"/);
+  assert.match(worker, /const VERSION = "v184"/);
   assert.match(worker, /export function demandeClaude\(/);
   assert.match(worker, /export function promptRelaisClaude\(/);
   assert.match(worker, /async function demanderClaude\(/);
@@ -310,8 +310,34 @@ test("v183 : relais Claude Code local (agent PC v5, worker, outils, interface)",
   assert.match(page, /demande à Claude/);
   assert.match(page, /claude_question: "Question à Claude/);
   assert.match(page, /Télécharger agent_pc\.py \(v5\)/);
-  assert.match(sw, /jarvis-coquille-v70/);
+  assert.match(sw, /jarvis-coquille-v71/);
   assert.doesNotMatch(page, /v=182/);
+});
+
+test("v184 : voix rétablie (Fish s3-pro-free + secours navigateur) et messages simples rapides", () => {
+  const page = lire("../public/index.html");
+  const sw = lire("../public/sw.js");
+  const worker = lire("../worker.js");
+  assert.match(worker, /const VERSION = "v184"/);
+  assert.match(worker, /export function modeleFish\(env\)/);
+  assert.match(worker, /return "s3-pro-free"/);
+  assert.match(worker, /const modele = modeleFish\(env\);/, "le modele gratuit actuel part dans l'en-tete Fish");
+  assert.match(worker, /if \(modele !== "s3-pro-free"\) corpsFish\.latency = "low";/, "latency low n'est pas envoye sur s3-pro-free");
+  assert.doesNotMatch(worker, /env\.FISH_MODEL \|\| "s2\.1-pro-free"/, "l'ancien modele gratuit eteint n'est plus le defaut");
+  assert.match(worker, /export function questionSimple\(/);
+  assert.match(worker, /const simple = \(!revisions && !image\) \? questionSimple\(texte\) : false;/);
+  assert.match(worker, /if \(simple\) \{ riche = false; archive = ""; \}/);
+  assert.match(worker, /CONTEXTE_MAX_MS = 3000/);
+  assert.match(page, /function parlerNavigateur\(/);
+  assert.match(page, /window\.speechSynthesis\.speak\(u\)/);
+  assert.match(page, /else await parlerNavigateur\(cle\)/, "une phrase sans audio serveur est lue par le navigateur");
+  assert.match(page, /window\.speechSynthesis\.cancel\(\)/, "couper la voix coupe aussi la synthese navigateur");
+  assert.match(page, /clearTimeout\(minuteur\)/, "le minuteur de la voix navigateur est libere");
+  assert.match(page, /const t = brut\.replace\(\/\^\(\?:\(\?:eh\|he\|dis\)/, "memes motifs cote page que questionSimple") ;
+  assert.match(page, /messageSansArchive\(texte\) \? "" : await archiveBridee/, "les messages simples n'attendent pas l'archive Gemini");
+  assert.match(page, /new Promise\(\(res\) => setTimeout\(\(\) => res\(""\), 1200\)\)/, "l'archive ne bloque plus 3 s");
+  assert.match(sw, /jarvis-coquille-v71/);
+  assert.doesNotMatch(page, /v=183/);
 });
 
 test("v183 : l'agent PC interroge Claude Code par stdin et retente sans --permission-mode", (t) => {

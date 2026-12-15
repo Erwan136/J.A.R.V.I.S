@@ -545,9 +545,9 @@
     .md { font-size: 14.5px; }
   }
 </style>
-<link rel="stylesheet" href="espace.css?v=183" />
-<link rel="stylesheet" href="coquille.css?v=183" />
-<link rel="stylesheet" href="bureau.css?v=183" />
+<link rel="stylesheet" href="espace.css?v=184" />
+<link rel="stylesheet" href="coquille.css?v=184" />
+<link rel="stylesheet" href="bureau.css?v=184" />
 </head>
 <body>
 <button id="disposition-flottant" type="button" title="mise en page de l'accueil">☷</button>
@@ -564,13 +564,13 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v183 &middot; automatique</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v184 &middot; automatique</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="matiere-bouton" type="button" title="dossiers et mes chats Gemini">Dossiers</button>
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
     <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="demander une modification de JARVIS" style="display:none">✎<i id="nb-props" hidden></i></button>
-    <a class="hud-bouton" href="/atelier_page?v=183" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
+    <a class="hud-bouton" href="/atelier_page?v=184" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
     <button class="hud-bouton" id="questionnaire-bouton" type="button" title="questionnaire de configuration">📋</button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <a class="hud-bouton" href="/agents_page" title="agents IA" style="text-decoration:none">🤖</a>
@@ -853,7 +853,7 @@
   <div class="panneau">
     <div class="panneau-tete">
       <b>Modifications du code</b>
-      <a href="/atelier_page?v=183" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
+      <a href="/atelier_page?v=184" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
       <button id="fermer-propositions" type="button" title="fermer">✕</button>
     </div>
     <form class="demande-agent" id="demande-agent">
@@ -1974,6 +1974,8 @@ function debloquerAudio() {
       prechauffe = true;
       setTimeout(() => { chargerTts("Bonjour."); }, 250);
     }
+    // Charge la liste des voix du navigateur pour le secours de synthese.
+    try { if (window.speechSynthesis && window.speechSynthesis.getVoices) window.speechSynthesis.getVoices(); } catch (err) {}
   } catch (e) { /* tant pis */ }
 }
 document.addEventListener("touchstart", debloquerAudio, true);
@@ -1984,13 +1986,74 @@ document.addEventListener("keydown", debloquerAudio, true);
 const cacheTts = new Map();
 const AVANCE = 3;
 
+/* Voix de secours : si le serveur TTS (Fish Audio) ne repond pas, le
+   navigateur lit la phrase avec sa propre synthese francaise. La voix ne
+   reste jamais muette a cause d'un service externe. */
+let ttsServeurKo = 0;
+const TTS_PAUSE_MS = 60000;
+
+function voixNavigateurDispo() {
+  return typeof window !== "undefined" && !!window.speechSynthesis
+    && typeof window.SpeechSynthesisUtterance === "function";
+}
+
+let voixFrChoisie = null;
+function voixFrancaise() {
+  if (!voixNavigateurDispo()) return null;
+  try {
+    const voix = window.speechSynthesis.getVoices() || [];
+    if (voixFrChoisie && voix.indexOf(voixFrChoisie) >= 0) return voixFrChoisie;
+    voixFrChoisie = voix.find((v) => /^fr[-_]/i.test(String(v.lang || "")) && v.localService)
+      || voix.find((v) => /^fr/i.test(String(v.lang || ""))) || null;
+    return voixFrChoisie;
+  } catch (e) { return null; }
+}
+
+function parlerNavigateur(texte) {
+  return new Promise((fin) => {
+    const phrase = String(texte || "").trim();
+    if (!phrase || !voixNavigateurDispo()) { fin(); return; }
+    let fini = false;
+    let minuteur = null;
+    const terminer = () => { if (!fini) { fini = true; if (minuteur) clearTimeout(minuteur); fin(); } };
+    try {
+      const u = new SpeechSynthesisUtterance(phrase);
+      u.lang = "fr-FR";
+      const v = voixFrancaise();
+      if (v) u.voice = v;
+      u.rate = 1.03;
+      u.pitch = 1;
+      u.onend = terminer;
+      u.onerror = terminer;
+      minuteur = setTimeout(terminer, Math.min(90000, 2000 + phrase.length * 140));
+      if (window.speechSynthesis.paused) { try { window.speechSynthesis.resume(); } catch (e) {} }
+      window.speechSynthesis.speak(u);
+    } catch (e) { terminer(); }
+  });
+}
+
 function chargerTts(texte) {
   const cle = String(texte || "").trim();
   if (!cle) return Promise.resolve(null);
   if (cacheTts.has(cle)) return cacheTts.get(cle);
-  const p = fetch("tts?t=" + encodeURIComponent(cle))
-    .then((r) => (r.ok ? r.arrayBuffer() : null))
-    .catch(() => null);
+  if (ttsServeurKo && Date.now() - ttsServeurKo < TTS_PAUSE_MS) return Promise.resolve(null);
+  const options = {};
+  try { if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) options.signal = AbortSignal.timeout(8000); } catch (e) {}
+  const p = fetch("tts?t=" + encodeURIComponent(cle), options)
+    .then((r) => {
+      if (!r.ok) {
+        ttsServeurKo = Date.now();
+        cacheTts.delete(cle);
+        return null;
+      }
+      ttsServeurKo = 0;
+      return r.arrayBuffer();
+    })
+    .catch(() => {
+      ttsServeurKo = Date.now();
+      cacheTts.delete(cle);
+      return null;
+    });
   cacheTts.set(cle, p);
   if (cacheTts.size > 60) {
     const vieux = cacheTts.keys().next().value;
@@ -2043,7 +2106,9 @@ let phraseEnCours = "";
 async function jouer(texte) {
   phraseEnCours = String(texte || "");
   try {
-    await jouerBrut(await chargerTts(texte));
+    const brut = await chargerTts(texte);
+    if (brut) await jouerBrut(brut);
+    else await parlerNavigateur(texte);
   } finally {
     phraseEnCours = "";
   }
@@ -2062,6 +2127,7 @@ function echoDeLaVoix(dit) {
 
 function couper() {
   lectureId++;
+  try { if (voixNavigateurDispo()) window.speechSynthesis.cancel(); } catch (e) {}
   if (!lecteur) return;
   try { if (lecteur.stop) lecteur.stop(); else lecteur.pause(); } catch (e) {}
   lecteur = null;
@@ -2152,6 +2218,7 @@ async function lireVif(texte) {
     const suivante = i + AVANCE;
     if (suivante < morceaux.length) chargerTts(morceaux[suivante]);
     if (brut) await jouerBrut(brut);
+    else await parlerNavigateur(morceaux[i]);
   }
 }
 
@@ -2183,7 +2250,8 @@ function voixContinue() {
       if (mien !== lectureId) return;
       const brut = await chargerTts(cle);
       if (mien !== lectureId) return;
-      await jouerBrut(brut);
+      if (brut) await jouerBrut(brut);
+      else await parlerNavigateur(cle);
     }).catch(() => {});
   };
   const avaler = (morceau, force) => {
@@ -2295,7 +2363,7 @@ async function reponseFlux(texte, image, t0, dejaOuvert) {
   const corps = { text: texte, mode };
   corps.chat = chatCourant;
   if (projetCourant) corps.projet = projetCourant;
-  corps.archive = await archiveBridee(texte, null);
+  corps.archive = messageSansArchive(texte) ? "" : await archiveBridee(texte, null);
   if (image) corps.image = { mime: image.mime, data: image.base64, ecran: image.ecran ? 1 : 0 };
   tracer("envoi", (mode || "") + " " + String(texte || "").slice(0, 60));
   // Si le serveur ne repond rien en 20 s, on le dit : plus jamais de silence.
@@ -4890,13 +4958,35 @@ function gMotsDe(question) {
   }).slice(0, 24);
 }
 
+/* Salutations et questions sur JARVIS lui-meme : inutile d'attendre ni
+   d'envoyer l'archive Gemini (plusieurs milliers de caracteres) pour ca. */
+/* Meme regle que questionSimple() dans worker.js : garder les deux listes alignees. */
+function messageSansArchive(texte) {
+  const brut = gPlat(texte).replace(/['’]/g, " ").replace(/[^a-z0-9 ?!,.]/g, " ")
+    .replace(/\s+/g, " ").trim();
+  if (!brut || brut.length > 120) return false;
+  const t = brut.replace(/^(?:(?:eh|he|dis)\s+)?(?:jarvis|gervis)\b[\s,]*/i, "").trim();
+  if (!/[a-z0-9]/.test(t)) return true;
+  if (/^(?:bonjour|bonsoir|salut|coucou|hey|hello|yo|ok|oui|non|merci|super|parfait|nickel|d accord|c est bon|ca va|ca marche|comment ca va|comment tu vas|tu vas bien|test|ping|stop|pause)\b/.test(t)) return true;
+  if (/^(?:pourquoi\s+|est ce que\s+)?(?:tu|vous|t es|tes)\s+(?:m\s+)?(?:entends?|entendez|ecoutes?|ecoutez)(?:\s+(?:pas|plus|bien|fort|rien|toujours))?\s*[?!.]*$/.test(t)) return true;
+  if (/\b(?:tu|vous|t)\s+(?:t\s+|te\s+|m\s+)?(?:entends?|entendez)\s+(?:(?:pas|plus|bien)\s+)?parler\s*[?!.]*$/.test(t)) return true;
+  if (/\b(?:tu|vous|t es|tes)\s+(?:ne\s+)?(?:me\s+|m\s+)?(?:parles?|parlez|reponds?|repondez)(?:\s+(?:pas|plus|bien|fort|rien|toujours))?\s*[?!.]*$/.test(t)) return true;
+  if (/\b(?:tu|vous|t es|tes)\s+(?:ne\s+)?(?:fonctionnes?|fonctionnez|marches?|marchez)(?:\s+(?:pas|plus|bien))?\s*[?!.]*$/.test(t)) return true;
+  if (/\b(?:tu|vous)\s+(?:ne\s+)?dors?(?:\s+pas)?\s*[?!.]*$/.test(t)) return true;
+  if (/\b(?:tu es la|vous etes la|t es la|tes la|tu es reveille|vous etes reveille|t es reveille|tes reveille|tu es vivant|t es vivant|tu es un robot|tu es une ia|reveille toi)\b/.test(t)) return true;
+  if (/\b(?:ta voix|pas de voix|aucune voix|sans voix|probleme de voix|t as une voix|tu as une voix)\b/.test(t)) return true;
+  if (/\b(?:j|je)\s+(?:t\s+|te\s+)?(?:n\s+)?entends?\s+(?:pas|rien|plus|bien)\b/.test(t)) return true;
+  if (/\b(?:comment tu t appelles|tu t appelles comment|t appelles comment|tu es qui|t es qui|qui es tu|quel est ton nom)\b/.test(t)) return true;
+  return false;
+}
+
 /* L'archive Gemini est un bonus : si sa lecture traine (IndexedDB bloquee,
-   gros import), on envoie la question sans elle au bout de 3 s. */
+   gros import), on envoie la question sans elle au bout de 1,2 s. */
 async function archiveBridee(question, slug) {
   try {
     return await Promise.race([
       gArchiveContexte(question, slug),
-      new Promise((res) => setTimeout(() => res(""), 3000)),
+      new Promise((res) => setTimeout(() => res(""), 1200)),
     ]);
   } catch (e) {
     return "";
@@ -6001,9 +6091,9 @@ else verifierAcces();
   } catch (e) { /* navigation privee */ }
 })();
 </script>
-<script src="espace.js?v=183"></script>
-<script src="coquille.js?v=183"></script>
-<script src="bureau.js?v=183"></script>
+<script src="espace.js?v=184"></script>
+<script src="coquille.js?v=184"></script>
+<script src="bureau.js?v=184"></script>
 <script>
 async function viderHistorique() {
   if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;
