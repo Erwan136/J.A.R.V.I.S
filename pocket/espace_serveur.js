@@ -1546,7 +1546,7 @@ export function intentionLocale(entree) {
   if (/^(?:qui es tu|tu es qui|tu es qui toi|presente toi|comment tu t appelles|comment t appelles tu|c est quoi ton nom|ton nom)$/.test(nu)) return "identite";
   if (/^(?:que peux tu faire|qu est ce que tu peux faire|tu peux faire quoi|tes capacites|quelles sont tes capacites|mode d emploi)$/.test(nu)) return "capacites";
   if (/^(?:quelle heure|quelle heure est il|il est quelle heure|l heure|donne moi l heure|quelle heure il est)$/.test(nu)) return "heure";
-  if (/^(?:quel jour|quel jour sommes nous|on est quel jour|quelle date|quelle est la date|la date|donne moi la date|quel jour on est)$/.test(nu)) return "date";
+  if (/^(?:quel jour|quel jour sommes nous|on est quel jour|quelle date|quelle est la date|la date|donne moi la date|quel jour on est|on est le combien|le combien sommes nous|combien sommes nous)$/.test(nu)) return "date";
   return null;
 }
 
@@ -1597,7 +1597,7 @@ export function reponseLocale(intention, date) {
     "JARVIS, Monsieur : mémoire, école, agenda, documents et pilotage du PC, depuis ce téléphone.",
   ]);
   if (intention === "capacites") return varier([
-    "Je réponds sans modèle : ouvrir un site, un mail, l'agenda ou un dossier, la musique et le son, taper ou copier du texte, lire le presse-papiers, piloter le navigateur, verrouiller, éteindre ou redémarrer le PC. Je fais aussi les calculs et conversions, je note vos rappels, je résume votre journée, et je traduis, corrige, résume ou réécris un texte. Je programme aussi des routines à heure fixe depuis Mon espace. Pour réfléchir, chercher, me souvenir de vos échanges ou utiliser l'école, l'agenda et vos documents, j'ai besoin de Gemini ; et je peux poser la question à Claude Code sur votre PC quand il est allumé.",
+    "Je réponds sans modèle : ouvrir un site, un mail, l'agenda ou un dossier, la musique et le son, taper ou copier du texte, lire le presse-papiers, piloter le navigateur, verrouiller, éteindre ou redémarrer le PC. Je fais aussi les calculs et conversions, les jours fériés, les dates et le compte à rebours jusqu'à une date, pile ou face, les dés et les tirages au sort, je note vos rappels, je résume votre journée, et je traduis, corrige, résume ou réécris un texte. Je consulte aussi la qualité de l'air et les pollens, la mer au large de Lancieux, les prix des carburants, les itinéraires en voiture et les cryptomonnaies. Je programme aussi des routines à heure fixe depuis Mon espace. Pour réfléchir, chercher, me souvenir de vos échanges ou utiliser l'école, l'agenda et vos documents, j'ai besoin de Gemini ; et je peux poser la question à Claude Code sur votre PC quand il est allumé.",
   ]);
   if (intention === "salutation") {
     if (h < 6) return varier(["Bonsoir, Monsieur. Je veille.", "Il est tard, Monsieur, mais je suis là.", "Bonsoir, Monsieur. Je vous écoute."]);

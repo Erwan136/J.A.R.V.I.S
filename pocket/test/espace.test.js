@@ -284,9 +284,10 @@ test("un site inconnu ne part pas en recherche : on demande l'adresse", () => {
 });
 
 test("les salutations, l'heure et la date se repondent sans Gemini", () => {
-  for (const q of ["Salut Jarvis.", "bonjour", "Bonsoir, ça va ?", "Salut Jarvis, ça va ?", "Jarvis, tu es là ?", "Tu m'entends, Javis ?", "merci beaucoup", "au revoir"]) {
+  for (const q of ["Salut Jarvis.", "bonjour", "Bonsoir, ça va ?", "Salut Jarvis, ça va ?", "Jarvis, tu es là ?", "Tu m'entends, Javis ?", "merci beaucoup", "au revoir", "on est le combien", "le combien sommes-nous"]) {
     assert.ok(intentionLocale(q), q);
   }
+  assert.match(reponseLocale("capacites", new Date("2026-11-29T20:52:00+01:00")), /jours fériés/);
   for (const q of ["ouvre école directe", "explique Pythagore", "quel temps fait-il", "mon plan de la journée"]) {
     assert.equal(intentionLocale(q), null, q);
   }

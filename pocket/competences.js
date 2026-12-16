@@ -3,6 +3,8 @@
    Ce que JARVIS sait faire tout de suite, sans modele :
      - calculs exacts (calculatrice) ;
      - conversions d'unites et de temperatures ;
+     - jours feries, jour de la semaine et compte a rebours d'une date ;
+     - hasard : pile ou face, des, tirage au sort, nombre aleatoire ;
      - rappels (« rappelle-moi dans 10 minutes de ... ») ;
      - coup d'oeil sur la journee (taches + rendez-vous).
    Et les demandes de texte (traduction, correction, resume,
@@ -627,6 +629,270 @@ export function consigneCompetence(comp) {
       + (comp.consigne || "rends-le plus clair et naturel")
       + ". Rends uniquement le texte réécrit, sans commentaire, sans guillemets et sans explication."
       + " Garde les faits, les noms et les détails.";
+  }
+  return "";
+}
+
+/* ---------- jours fériés (calcul local, sans réseau) ---------- */
+
+function paques(annee) {
+  const a = annee % 19;
+  const b = Math.floor(annee / 100);
+  const c = annee % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const mois = Math.floor((h + l - 7 * m + 114) / 31);
+  const jour = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(Date.UTC(annee, mois - 1, jour));
+}
+
+function ajouterJours(date, jours) {
+  return new Date(date.getTime() + jours * 86400000);
+}
+
+function isoDate(d) {
+  return d.toISOString().slice(0, 10);
+}
+
+function jourSemaine(d) {
+  return new Intl.DateTimeFormat("fr-FR", { timeZone: "UTC", weekday: "long" }).format(d);
+}
+
+const MOIS_FR = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+
+function dateLongue(iso) {
+  const [a, m, j] = String(iso).split("-").map(Number);
+  return j + (j === 1 ? "er" : "") + " " + MOIS_FR[m - 1] + " " + a;
+}
+
+// Jours fériés de métropole, triés par date.
+export function joursFeries(annee) {
+  const an = Number(annee);
+  if (!Number.isInteger(an) || an < 1900 || an > 2200) return [];
+  const paq = paques(an);
+  const liste = [
+    [new Date(Date.UTC(an, 0, 1)), "Jour de l'an"],
+    [ajouterJours(paq, 1), "Lundi de Pâques"],
+    [new Date(Date.UTC(an, 4, 1)), "Fête du Travail"],
+    [new Date(Date.UTC(an, 4, 8)), "Victoire 1945"],
+    [ajouterJours(paq, 39), "Ascension"],
+    [ajouterJours(paq, 50), "Lundi de Pentecôte"],
+    [new Date(Date.UTC(an, 6, 14)), "Fête nationale"],
+    [new Date(Date.UTC(an, 7, 15)), "Assomption"],
+    [new Date(Date.UTC(an, 10, 1)), "Toussaint"],
+    [new Date(Date.UTC(an, 10, 11)), "Armistice 1918"],
+    [new Date(Date.UTC(an, 11, 25)), "Noël"],
+  ];
+  return liste.map(([d, nom]) => ({ date: isoDate(d), nom, jour: jourSemaine(d) }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+const MOIS_NORM = {
+  janvier: 1, fevrier: 2, mars: 3, avril: 4, mai: 5, juin: 6,
+  juillet: 7, aout: 8, septembre: 9, octobre: 10, novembre: 11, decembre: 12,
+};
+
+// t doit être normalisé (sans accents, en minuscules).
+function dateDansTexte(t) {
+  let m = /\b(\d{1,2})(?:er)?\s+(janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)(?:\s+(\d{4}))?\b/.exec(t);
+  if (m) return { jour: Number(m[1]), mois: MOIS_NORM[m[2]], annee: m[3] ? Number(m[3]) : null };
+  m = /\b(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?\b/.exec(t);
+  if (m) {
+    let annee = m[3] ? Number(m[3]) : null;
+    if (annee != null && annee < 100) annee += 2000;
+    return { jour: Number(m[1]), mois: Number(m[2]), annee };
+  }
+  const noms = [
+    [/\bnoel\b/, 25, 12, "Noël"],
+    [/\b(?:nouvel an|nouvelle annee)\b/, 1, 1, "le Nouvel An"],
+    [/\bsaint[- ]?sylvestre\b/, 31, 12, "la Saint-Sylvestre"],
+    [/\btoussaint\b/, 1, 11, "la Toussaint"],
+    [/\b(?:fete nationale|14 juillet)\b/, 14, 7, "la Fête nationale"],
+    [/\bepiphanie\b/, 6, 1, "l'Épiphanie"],
+  ];
+  for (const [re, jour, mois, nom] of noms) {
+    if (re.test(t)) return { jour, mois, annee: null, nom };
+  }
+  return null;
+}
+
+function dateValide(jour, mois, annee) {
+  if (!(jour >= 1 && jour <= 31 && mois >= 1 && mois <= 12)) return false;
+  const d = new Date(Date.UTC(annee, mois - 1, jour));
+  return d.getUTCFullYear() === annee && d.getUTCMonth() === mois - 1 && d.getUTCDate() === jour;
+}
+
+function isoTrois(jour, mois, annee) {
+  return String(annee).padStart(4, "0") + "-" + String(mois).padStart(2, "0") + "-" + String(jour).padStart(2, "0");
+}
+
+// Jours fériés : prochains, liste d'une année, ou une date précise.
+export function resoudreFeries(entree, maintenant) {
+  const brut = String(entree || "").trim();
+  if (!brut || brut.length > 200) return "";
+  const t = normaliser(brut).replace(/\s+/g, " ").trim();
+  if (!/\bferie(?:s)?\b/.test(t)) return "";
+  // Une question d'explication ou de culture generale reste au modele.
+  if (/\b(?:pourquoi|explique|expliquer|expliques|histoire|origine|origines|raconte|combien|depuis quand|qui a|comment|definition|signification|c est quoi|qu est ce que|sais tu|connais tu)\b/.test(t)) return "";
+  const now = maintenant instanceof Date ? maintenant : new Date();
+  const aujourdhui = jourParisDate(now);
+  const anneeCourante = Number(aujourdhui.slice(0, 4));
+  const date = dateDansTexte(t);
+
+  if (date && !/\b(?:prochain|prochains|quels|quelles|liste|quand)\b/.test(t)) {
+    const annee = date.annee || Number((/\b(20\d{2}|21\d{2})\b/.exec(t) || [])[1]) || anneeCourante;
+    if (!dateValide(date.jour, date.mois, annee)) return "";
+    const iso = isoTrois(date.jour, date.mois, annee);
+    const ferie = joursFeries(annee).find((x) => x.date === iso);
+    return ferie
+      ? "Oui, Monsieur : le " + dateLongue(iso) + " est férié (" + ferie.nom + ")."
+      : "Non, Monsieur : le " + dateLongue(iso) + " n'est pas férié.";
+  }
+
+  const mAnnee = /\b(?:en|pour|de)\s+(\d{4})\b/.exec(t) || /\b(20\d{2}|21\d{2})\b/.exec(t);
+  if (mAnnee && /\b(?:quels|quelles|liste|jours?|donne|sont|connais)\b/.test(t)) {
+    const an = Number(mAnnee[1]);
+    const liste = joursFeries(an);
+    if (!liste.length) return "";
+    return "Jours fériés en " + an + " : "
+      + liste.map((x) => dateLongue(x.date) + " (" + x.jour + ") " + x.nom).join(" ; ") + ".";
+  }
+
+  // Prochains jours fériés : seulement si la question le demande.
+  const veutSuivants = /\b(?:prochain|prochains|prochaine|a venir|quand est|quand tombe|quand aura|quand a lieu|c est quand)\b/.test(t);
+  if (!veutSuivants) return "";
+  let suivants = [];
+  for (const an of [anneeCourante, anneeCourante + 1]) {
+    suivants = suivants.concat(joursFeries(an).filter((x) => x.date >= aujourdhui));
+  }
+  suivants = suivants.slice(0, 3);
+  if (!suivants.length) return "";
+  return "Prochains jours fériés : "
+    + suivants.map((x) => dateLongue(x.date) + " (" + x.jour + "), " + x.nom).join(" ; ") + ".";
+}
+
+/* ---------- jour d'une date et compte à rebours ---------- */
+
+export function resoudreDate(entree, maintenant) {
+  const brut = String(entree || "").trim();
+  if (!brut || brut.length > 200) return "";
+  const t = normaliser(brut).replace(/\s+/g, " ").trim();
+  const date = dateDansTexte(t);
+  if (!date) return "";
+  const now = maintenant instanceof Date ? maintenant : new Date();
+  const aujourdhui = jourParisDate(now);
+  const anneeCourante = Number(aujourdhui.slice(0, 4));
+  let annee = date.annee || anneeCourante;
+  // Sans annee, le 29 fevrier vise la prochaine annee bissextile.
+  const prochaineValide = (depart) => {
+    for (let an = depart; an <= depart + 8; an++) {
+      if (dateValide(date.jour, date.mois, an)) return an;
+    }
+    return null;
+  };
+  if (!dateValide(date.jour, date.mois, annee)) {
+    if (date.annee) return "";
+    const suivante = prochaineValide(annee);
+    if (suivante === null) return "";
+    annee = suivante;
+  }
+
+  const demandeCompte = /\b(?:dans combien de (?:jours|dodos)|combien de (?:jours|dodos) (?:avant|jusqu|reste)|il reste combien de (?:jours|dodos)|combien de jours d ici)\b/.test(t);
+  const demandeJour = /\bquel jour\b/.test(t);
+  if (!demandeCompte && !demandeJour) return "";
+
+  if (demandeCompte) {
+    let cible = isoTrois(date.jour, date.mois, annee);
+    if (!date.annee && cible < aujourdhui) {
+      const suivante = prochaineValide(annee + 1);
+      if (suivante === null) return "";
+      annee = suivante;
+      cible = isoTrois(date.jour, date.mois, annee);
+    }
+    const [ja, ma, jj] = aujourdhui.split("-").map(Number);
+    const jours = Math.round((Date.UTC(annee, date.mois - 1, date.jour) - Date.UTC(ja, ma - 1, jj)) / 86400000);
+    if (jours < 0) return "";
+    if (jours === 0) return "C'est aujourd'hui, Monsieur.";
+    if (jours === 1) return "C'est demain, Monsieur.";
+    const nomDate = date.nom ? date.nom : "le " + dateLongue(cible);
+    return "Dans " + jours + " jours, Monsieur (" + nomDate + ").";
+  }
+
+  if (!date.annee && isoTrois(date.jour, date.mois, annee) < aujourdhui) {
+    const suivante = prochaineValide(annee + 1);
+    if (suivante === null) return "";
+    annee = suivante;
+  }
+  const cible = isoTrois(date.jour, date.mois, annee);
+  const d = new Date(Date.UTC(annee, date.mois - 1, date.jour));
+  return "Le " + dateLongue(cible) + " est un " + jourSemaine(d) + ", Monsieur.";
+}
+
+/* ---------- hasard : pile ou face, dés, tirage au sort, nombre ---------- */
+
+function tirage(alea) {
+  const x = typeof alea === "function" ? Number(alea()) : Math.random();
+  return Number.isFinite(x) ? Math.min(0.999999, Math.max(0, x)) : 0;
+}
+
+export function resoudreHasard(entree, alea) {
+  const brut = String(entree || "").trim();
+  if (!brut || brut.length > 180) return "";
+  let t = normaliser(brut).replace(/[.?!;'’]/g, " ").replace(/\s+/g, " ").trim();
+  t = t.replace(/^(?:(?:bonjour|bonsoir|salut|coucou|hello|hey|ok|alors|eh|he|dis|bon)\b[\s,]*)+/i, "");
+  t = t.replace(/^(?:jarvis|buffy)\b[\s,]*/i, "").replace(/^(?:(?:s'?il te plait|stp|svp)\s+)+/i, "")
+    .replace(/\s+(?:merci|stp|svp|jarvis)$/i, "").trim();
+  t = t.replace(/^[,\s]+|[,\s]+$/g, "");
+  if (!t) return "";
+
+  if (/^(?:(?:fais|fait|on fait|faisons|lance|jette|donne|dis)[ -]?moi\s+)?(?:un\s+)?pile ou face$/.test(t)
+    || /^(?:on fait|faisons)\s+(?:un\s+)?pile ou face$/.test(t)) {
+    return tirage(alea) < 0.5 ? "Pile, Monsieur." : "Face, Monsieur.";
+  }
+  if (/^(?:lance|jette|fais tourner|tire)\s+(?:une|la|ma)\s+piece(?:\s+de\s+monnaie)?(?:\s+en l air)?$/.test(t)) {
+    return tirage(alea) < 0.5 ? "Pile, Monsieur." : "Face, Monsieur.";
+  }
+
+  const md = /\b(?:fais\s+rouler|lance|jette|roule|tire)(?:\s+moi)?\s+(?:(un|une|le|la|deux|trois|quatre|cinq|six|\d+)\s+)?(?:de|des)\b(?:\s*(?:a|avec|de)\s+(\d+)\s*faces?)?\s*$/.exec(t);
+  if (md) {
+    const mots = { un: 1, une: 1, le: 1, la: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6 };
+    const brutN = md[1] ? (/^\d+$/.test(md[1]) ? Number(md[1]) : (mots[md[1]] || 1)) : 1;
+    const nb = Math.min(6, Math.max(1, brutN));
+    const faces = Math.min(1000, Math.max(2, Number(md[2]) || 6));
+    const lancers = [];
+    for (let i = 0; i < nb; i++) lancers.push(1 + Math.floor(tirage(alea) * faces));
+    const total = lancers.reduce((a, b) => a + b, 0);
+    if (nb === 1) return "Le dé fait " + total + ", Monsieur.";
+    return "Les " + nb + " dés font " + total + " (" + lancers.join(" + ") + "), Monsieur.";
+  }
+
+  const mt = /\b(?:tire au sort|tirage au sort|choisis|choisit|selectionne|tire)\s+(?:parmi|entre)\s+(.+)$/.exec(t);
+  if (mt) {
+    const options = mt[1].trim().split(/\s*(?:,|\bou\b|\bet\b)\s*/)
+      .map((x) => x.trim()).filter((x) => x.length >= 1 && x.length <= 60);
+    if (options.length >= 2 && options.length <= 12) {
+      const choix = options[Math.floor(tirage(alea) * options.length)];
+      return "Je tire au sort : " + choix.charAt(0).toUpperCase() + choix.slice(1) + ", Monsieur.";
+    }
+    return "";
+  }
+
+  const mn = /\b(?:un\s+)?nombre\s+(?:aleatoire|au hasard)\s+entre\s+(-?\d+)\s+et\s+(-?\d+)\b/.exec(t)
+    || /\b(?:tire|choisis|donne(?: moi)?)\s+un\s+nombre\s+(?:au hasard|aleatoire)\s+entre\s+(-?\d+)\s+et\s+(-?\d+)\b/.exec(t);
+  if (mn) {
+    let a = Number(mn[1]);
+    let b = Number(mn[2]);
+    if (a > b) { const x = a; a = b; b = x; }
+    if (b - a > 1000000) return "";
+    const valeur = a + Math.floor(tirage(alea) * (b - a + 1));
+    return "Nombre tiré au hasard entre " + a + " et " + b + " : " + valeur + ", Monsieur.";
   }
   return "";
 }

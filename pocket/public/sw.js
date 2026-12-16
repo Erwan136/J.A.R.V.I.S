@@ -1,6 +1,6 @@
 /* JARVIS — coquille hors ligne : le reseau d'abord, le cache en secours. */
-const CACHE = "jarvis-coquille-v77";
-const STATIQUES = ["/", "/cockpit", "/agents_page", "/atelier_page?v=190", "/espace.js?v=190", "/espace.css?v=190", "/coquille.css?v=190", "/coquille.js?v=190", "/bureau.css?v=190", "/bureau.js?v=190", "/polices/inter.woff2", "/polices/newsreader.woff2", "/icons/logo-jarvis-192.png", "/icons/logo-jarvis-512.png", "/icons/logo-jarvis-180.png", "/icons/logo-jarvis-64.png"];
+const CACHE = "jarvis-coquille-v78";
+const STATIQUES = ["/", "/cockpit", "/agents_page", "/atelier_page?v=191", "/espace.js?v=191", "/espace.css?v=191", "/coquille.css?v=191", "/coquille.js?v=191", "/bureau.css?v=191", "/bureau.js?v=191", "/polices/inter.woff2", "/polices/newsreader.woff2", "/icons/logo-jarvis-192.png", "/icons/logo-jarvis-512.png", "/icons/logo-jarvis-180.png", "/icons/logo-jarvis-64.png"];
 
 function gardable(r) {
   return !!r && r.ok && !r.redirected && r.type !== "opaqueredirect";

@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { ressemblance, mecontentement, modelePrincipal, clesGemini, detailsQuota, finJourParis, consigneMode, cleMemoire, categorieMemoire, doitMemoriserAuto, extraitMemoireLocale, memoireDirecte, correspondMemoire, memoireTroisieme, memoireSansConflit, relationMemoire, relationQuestionMemoire, estDouteTache, secoursGratuit, messagesSecours, secoursPossible, lireFluxSecours, appelGemini, envoyerAuSecours, discuterFlux, modeExpert, consigneExpert, besoinRechercheWeb, veutRechercheWeb, statutDemandeWeb, etatAgentCode, fusionEstPubliee, extraireIdentifiantsGoogle, gmailOuvrir, gmailBrouillon } from "../worker.js";
 import worker from "../worker.js";
 import { CATALOGUE as catalogue } from "../catalogue.js";
-import { demandeClaude, promptRelaisClaude, messageClaudeIndisponible, questionSimple, modeleFish } from "../worker.js";
+import { demandeClaude, promptRelaisClaude, messageClaudeIndisponible, questionSimple, modeleFish, meteo, qualiteAir, merLancieux, carburants, itineraire, actualites, change } from "../worker.js";
 import { normaliserHeure } from "../espace_serveur.js";
 
 const ICI = import.meta.dirname;
@@ -1833,6 +1833,113 @@ test("v188 : traduction, correction et resume partent en un appel modele direct,
     assert.match(vus[0].body, /bonjour, comment ça va \?/);
     assert.doesNotMatch(vus[0].body, /functionDeclarations/, "aucun outil");
     assert.doesNotMatch(vus[0].body, /CONVERSATION ORALE|MODE EXPERT/, "aucun prompt de conversation");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("v191 : qualite de l'air, mer, carburants, meteo UV et crypto sans cle", async () => {
+  const original = globalThis.fetch;
+  const urls = [];
+  const rep = (obj) => new Response(JSON.stringify(obj), { status: 200, headers: { "Content-Type": "application/json" } });
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    urls.push(u);
+    if (u.includes("geocoding-api.open-meteo.com")) {
+      const nom = new URL(u).searchParams.get("name") || "";
+      if (/rennes/i.test(nom)) return rep({ results: [{ name: "Rennes", latitude: 48.11109, longitude: -1.67431 }] });
+      return rep({ results: [{ name: "Lancieux", latitude: 48.57, longitude: -2.15 }] });
+    }
+    if (u.includes("router.project-osrm.org")) return rep({ code: "Ok", routes: [{ distance: 75567.3, duration: 3914.5 }] });
+    if (/francetvinfo|20minutes|lefigaro|ouest-france|lemonde|numerama/.test(u)) {
+      const titre = u.includes("numerama") ? "Titre tech" : u.includes("ouest-france") ? "Titre ouest" : u.includes("lemonde") ? "Titre monde" : u.includes("lefigaro") ? "Titre figaro" : "Titre info";
+      return new Response("<rss><channel><item><title>" + titre + "</title><description>" + "x".repeat(240) + "</description></item></channel></rss>", { status: 200 });
+    }
+    if (u.includes("air-quality-api.open-meteo.com")) return rep({ current: { european_aqi: 20, pm2_5: 4.7, pm10: 8.3, ozone: 59, nitrogen_dioxide: 2.2, birch_pollen: 12.4, grass_pollen: 0 } });
+    if (u.includes("marine-api.open-meteo.com")) return rep({ current: { wave_height: 0.9, wave_direction: 235, wave_period: 6.3, swell_wave_height: 0.54, swell_wave_period: 8.1, sea_surface_temperature: 12.2 }, daily: { time: ["2026-12-16", "2026-12-17"], wave_height_max: [1.2, 0.8], wave_direction_dominant: [225, 270] } });
+    if (u.includes("data.economie.gouv.fr")) return rep({ results: [
+      { ville: "Pleurtuit", cp: "35730", adresse: "2 rue des Terres Neuvas", gazole_prix: 1.829, e10_prix: 1.799, sp98_prix: 1.909, geom: { lon: -2.063, lat: 48.585 }, horaires_automate_24_24: "Oui" },
+      { ville: "Dinan", cp: "22100", adresse: "52 rue de Brest", gazole_prix: 1.816, e10_prix: 1.819, sp98_prix: null, geom: { lon: -2.057, lat: 48.453 }, horaires_automate_24_24: "Non" },
+    ] });
+    if (u.includes("api.open-meteo.com/v1/forecast")) return rep({ current: { temperature_2m: 12, apparent_temperature: 6.8, weather_code: 3 }, daily: { time: ["2026-12-16", "2026-12-17"], weather_code: [3, 61], temperature_2m_max: [12, 11.1], temperature_2m_min: [9.7, 6.4], precipitation_probability_max: [20, 60], uv_index_max: [1, 0], sunrise: ["2026-12-16T08:58", "2026-12-17T08:59"], sunset: ["2026-12-16T17:12", "2026-12-17T17:13"] } });
+    if (u.includes("api.coingecko.com")) return rep({ bitcoin: { eur: 41097, eur_24h_change: -3.7, usd: 44002, usd_24h_change: -3.9 } });
+    if (u.includes("api.frankfurter.dev")) return rep({ date: "2026-12-16", rates: { USD: 1.085 } });
+    return new Response("{}", { status: 404 });
+  };
+  try {
+    const air = await qualiteAir("Lancieux");
+    assert.match(air, /indice europeen 20 \(bon\)/);
+    assert.match(air, /PM2,5 5 ug\/m3/);
+    assert.match(air, /bouleau 12/);
+    assert.doesNotMatch(air, /graminees/);
+
+    const mer = await merLancieux(2);
+    assert.match(mer, /eau a 12,2 degres/);
+    assert.match(mer, /vagues 0,9 m \(periode 6,3 s, direction SO\)/);
+    assert.match(mer, /houle 0,5 m \(8,1 s\)/);
+    assert.match(mer, /Aujourd'hui : vagues jusqu'a 1,2 m, secteur SO/);
+    assert.match(mer, /Demain : vagues jusqu'a 0,8 m, secteur O/);
+
+    const carb = await carburants("Lancieux", "gazole");
+    assert.match(carb, /Prix Gazole les moins chers autour de Lancieux/);
+    const lignes = carb.split("\n");
+    assert.match(lignes[1], /52 rue de Brest.*Dinan.*Gazole 1,816 EUR\/L/);
+    assert.match(lignes[2], /Pleurtuit.*Gazole 1,829 EUR\/L.*E10 1,799.*SP98 1,909.*24 h\/24/);
+    const requeteCarb = urls.find((u) => u.includes("data.economie.gouv.fr"));
+    assert.match(decodeURIComponent(String(requeteCarb)).replace(/\+/g, " "), /within_distance\(geom, geom'POINT\(-2.15 48.57\)', 20km\)/);
+
+    const m = await meteo("Lancieux");
+    assert.match(m, /UV max : aujourd'hui 1, demain 0\./);
+    assert.match(m, /Soleil : lever 08 h 58, coucher 17 h 12\./);
+
+    const trajet = await itineraire("Lancieux", "Rennes");
+    assert.equal(trajet, "Trajet en voiture de Lancieux a Rennes : 75,6 km, environ 1 h 05 (sans trafic).");
+
+    const news = await actualites("");
+    assert.match(news, /- Titre tech/);
+    assert.equal(news.split("\n").filter((l) => l === "- Titre info").length, 1, "les titres en double sont retires");
+    assert.ok(news.split("\n").length >= 5, "les six flux sont lus");
+    const tech = await actualites("tech");
+    assert.match(tech, /Titre tech/);
+    assert.doesNotMatch(tech, /Titre info/);
+
+    const btc = await change(1, "BTC", "EUR");
+    assert.match(btc, /1 BTC = 41 097,00 EUR \(CoinGecko, variation 24 h : -3,7 %\)\./);
+    const euroBtc = await change(100, "EUR", "BTC");
+    assert.match(euroBtc, /100,00 EUR = 0,002433 BTC \(CoinGecko\)\./);
+    const fiat = await change(100, "EUR", "USD");
+    assert.match(fiat, /100 EUR = 108\.50 USD/);
+    assert.equal(urls.filter((u) => u.includes("api.coingecko.com")).length, 2);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("v191 : valeurs nulles des API et panne de geocodage", async () => {
+  const original = globalThis.fetch;
+  const rep = (obj) => new Response(JSON.stringify(obj), { status: 200, headers: { "Content-Type": "application/json" } });
+  try {
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.includes("geocoding-api.open-meteo.com")) return rep({ results: [{ name: "Lancieux", latitude: 48.57, longitude: -2.15 }] });
+      if (u.includes("air-quality-api.open-meteo.com")) return rep({ current: { european_aqi: null, pm2_5: null, pm10: null, ozone: null, nitrogen_dioxide: null, birch_pollen: null } });
+      if (u.includes("marine-api.open-meteo.com")) return rep({ current: { sea_surface_temperature: null, wave_height: null, wave_period: null, swell_wave_height: null, swell_wave_period: null }, daily: { time: ["2026-12-16"], wave_height_max: [null], wave_direction_dominant: [null] } });
+      if (u.includes("router.project-osrm.org")) return rep({ code: "Ok", routes: [{ distance: null, duration: null }] });
+      return new Response("{}", { status: 404 });
+    };
+    const air = await qualiteAir("Lancieux");
+    assert.match(air, /indice europeen \? \(inconnu\)/);
+    assert.match(air, /PM2,5 \? ug\/m3/);
+    assert.doesNotMatch(air, /\(bon\)|PM2,5 0/);
+    const mer = await merLancieux(1);
+    assert.match(mer, /temperature de l'eau inconnue/);
+    assert.doesNotMatch(mer, /0,0 m|0,0 degres|jusqu'a 0,0/);
+    assert.equal(await itineraire("Lancieux", "Rennes"), "itineraire illisible.");
+
+    globalThis.fetch = async () => new Response("panne", { status: 500 });
+    assert.equal(await qualiteAir("Lancieux"), "geocodage indisponible pour le moment.");
+    assert.equal(await meteo("Lancieux"), "geocodage indisponible pour le moment.");
+    assert.equal(await carburants("Lancieux", "gazole"), "geocodage indisponible pour le moment.");
   } finally {
     globalThis.fetch = original;
   }

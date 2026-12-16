@@ -62,7 +62,7 @@ const SYSTEM = [
   "Réponse directe dès la première phrase. Pas de préambule, pas de titre, pas de tableau, pas de Markdown, pas de lien affiché.",
   "Ton objectif est d'être compris à l'oral : une idée par phrase, des mots courants, des phrases prononçables. Va droit au but : une à trois phrases pour une question simple, et autant que nécessaire pour une vraie question.",
   "Si Monsieur demande une explication, explique-la vraiment et complètement, en phrases simples (souvent cinq à dix phrases), avec un exemple concret quand il aide. Ne le renvoie jamais vers un autre mode : réponds ici.",
-  "Tu disposes de compétences intégrées qui répondent sans toi : calcul exact, conversions d'unités et de températures, rappels, coup d'œil sur la journée, traduction, correction, résumé et réécriture d'un texte. Ne dis jamais que tu ne sais pas calculer, convertir ou traduire.",
+  "Tu disposes de compétences intégrées qui répondent sans toi : calcul exact, conversions d'unités et de températures, jours fériés, jour de la semaine et compte à rebours jusqu'à une date, pile ou face, dés et tirages au sort, rappels, coup d'œil sur la journée, traduction, correction, résumé et réécriture d'un texte. Ne dis jamais que tu ne sais pas calculer, convertir, traduire ni tirer au sort.",
   "Tu peux garder une seule petite remarque pince-sans-rire, jamais plus, et jamais à la place du fond : l'information passe toujours avant la blague.",
   "En dehors des explications, garde ton ton pince-sans-rire et tes piques habituelles.",
   "Tu as accès à sa conversation récente, à son agenda, à ses mails non lus et à ses fichiers Google Drive.",
@@ -102,6 +102,12 @@ const SYSTEM = [
   "Les valeurs sont en noeuds et en heure locale : lis-les comme un brief de session (vent etabli, rafales, orientation, houle, moment le plus venté).",
   "Pour le cinema de La Richardais (Emeraude Cinemas), tu as l'outil cinema_richardais : appelle-le des que Monsieur parle des seances ou des films a l'affiche la-bas, et ne dis jamais que le site est inaccessible.",
   "Quand Monsieur branche un site depuis la barre du haut, tu peux le lire avec l'outil lire_site (nom du site, par exemple lemonde.fr) : sers-t'en des qu'il demande les actus ou les nouveautes de ce site.",
+  "Pour la qualite de l'air, les pollens ou l'indice ATMO, utilise l'outil qualite_air (sans ville : Lancieux) et reprends l'indice, les particules et les pollens renvoyes.",
+  "Pour la mer au large de Lancieux (temperature de l'eau, hauteur et periode des vagues, houle), utilise l'outil mer_lancieux et reprends ses chiffres tels quels.",
+  "Pour les prix des carburants autour d'une ville, utilise l'outil carburants (gazole, essence/E10, SP95, SP98, E85, GPL) : cite les stations et les prix renvoyes.",
+  "Pour convertir une cryptomonnaie (bitcoin, ethereum, solana...), utilise l'outil change avec le code BTC, ETH, SOL... : il donne le cours en euros ou en dollars.",
+  "Pour un temps de trajet en voiture (« combien de temps pour aller a Rennes »), utilise l'outil itineraire (sans depart : Lancieux) : il donne la distance et la duree sans trafic.",
+  "Quand Monsieur dit « ici » ou ne donne pas de ville pour la meteo, la qualite de l'air, les carburants ou un itineraire, prends Lancieux.",
   CONSIGNE_PERTINENCE,
   CONSIGNE_FRANCHISE,
   CONSIGNE_FRAICHEUR,
@@ -531,7 +537,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v190";
+const VERSION = "v191";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -710,6 +716,7 @@ async function noterEssai(env, ip, reussi) {
    modification du code, pas de Telegram. Pour la couper : supprimer le secret. */
 const OUTILS_CLAUDE = new Set([
   "recherche_web", "wikipedia", "actualites", "vacances", "change", "meteo",
+  "qualite_air", "mer_lancieux", "carburants", "itineraire",
   "vent_lancieux", "cinema_richardais", "lire_site", "espace_lister",
   "retenir", "retenir_relation",
 ]);
@@ -1234,21 +1241,70 @@ async function ventWindguru(jours) {
   return texte;
 }
 
-async function meteo(ville) {
-  const g = await fetch(
-    "https://geocoding-api.open-meteo.com/v1/search?count=1&language=fr&format=json&name="
-    + encodeURIComponent(ville),
-  );
-  const gd = await g.json();
-  const lieu = (gd.results || [])[0];
+async function geocoderVille(ville) {
+  const nom = String(ville || "").trim();
+  if (!nom) return null;
+  let g;
+  try {
+    g = await fetch(
+      "https://geocoding-api.open-meteo.com/v1/search?count=1&language=fr&format=json&name=" + encodeURIComponent(nom),
+      { signal: AbortSignal.timeout(10000) },
+    );
+  } catch (e) {
+    throw new Error("geocodage indisponible");
+  }
+  if (!g.ok) throw new Error("geocodage indisponible (" + g.status + ")");
+  const gd = await g.json().catch(() => ({}));
+  return (gd.results || [])[0] || null;
+}
+
+function nombreOuNull(x) {
+  if (x === null || x === undefined || x === "") return null;
+  const v = Number(x);
+  return Number.isFinite(v) ? v : null;
+}
+
+function texteNombre(x, decimales) {
+  const valeur = nombreOuNull(x);
+  if (valeur === null) return "?";
+  const arrondi = valeur.toFixed(decimales == null ? 1 : decimales);
+  const [entier, frac] = arrondi.split(".");
+  const avecEspaces = entier.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  return frac ? avecEspaces + "," + frac : avecEspaces;
+}
+
+function texteCrypto(x) {
+  const valeur = nombreOuNull(x);
+  if (valeur === null) return "?";
+  const s = valeur.toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
+  const [entier, frac] = s.split(".");
+  const avecEspaces = entier.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  return frac ? avecEspaces + "," + frac : avecEspaces;
+}
+
+function heureIsoCourte(iso) {
+  const m = /T(\d{2}:\d{2})/.exec(String(iso || ""));
+  return m ? m[1].replace(":", " h ") : "";
+}
+
+function directionCarte(degres) {
+  if (degres == null || degres === "") return "";
+  const d = ((Number(degres) % 360) + 360) % 360;
+  if (!Number.isFinite(d)) return "";
+  return ["N", "NE", "E", "SE", "S", "SO", "O", "NO"][Math.round(d / 45) % 8];
+}
+
+export async function meteo(ville) {
+  let lieu = null;
+  try { lieu = await geocoderVille(ville || "Paris"); } catch (e) { return "geocodage indisponible pour le moment."; }
   if (!lieu) return "ville introuvable : " + ville;
   const u = "https://api.open-meteo.com/v1/forecast?latitude=" + lieu.latitude
     + "&longitude=" + lieu.longitude
     + "&current=temperature_2m,apparent_temperature,weather_code"
-    + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
+    + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset"
     + "&timezone=Europe%2FParis&forecast_days=3";
-  const r = await fetch(u);
-  const d = await r.json();
+  const r = await fetch(u, { signal: AbortSignal.timeout(10000) });
+  const d = await r.json().catch(() => ({}));
   if (!r.ok) return "meteo indisponible (" + r.status + ")";
   const actuel = d.current || {};
   const jour = d.daily || {};
@@ -1262,7 +1318,175 @@ async function meteo(ville) {
       + ", " + Math.round(jour.temperature_2m_min[i]) + " a " + Math.round(jour.temperature_2m_max[i])
       + " degres, pluie " + (jour.precipitation_probability_max[i] == null ? "?" : jour.precipitation_probability_max[i]) + "%");
   }
+  const uv = jour.uv_index_max || [];
+  if (uv.length) {
+    lignes.push("UV max : aujourd'hui " + (uv[0] == null ? "?" : Math.round(uv[0]))
+      + ", demain " + (uv[1] == null ? "?" : Math.round(uv[1])) + ".");
+  }
+  const lever = heureIsoCourte((jour.sunrise || [])[0]);
+  const coucher = heureIsoCourte((jour.sunset || [])[0]);
+  if (lever && coucher) lignes.push("Soleil : lever " + lever + ", coucher " + coucher + ".");
   return lignes.join("\n");
+}
+
+// Qualite de l'air (indice europeen, particules, pollens) : Open-Meteo, sans cle.
+export async function qualiteAir(ville) {
+  const nom = String(ville || "").trim() || "Lancieux";
+  let lieu = null;
+  try { lieu = await geocoderVille(nom); } catch (e) { return "geocodage indisponible pour le moment."; }
+  if (!lieu) return "ville introuvable : " + nom;
+  const u = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=" + lieu.latitude
+    + "&longitude=" + lieu.longitude
+    + "&current=european_aqi,pm10,pm2_5,nitrogen_dioxide,ozone,alder_pollen,birch_pollen,grass_pollen,mugwort_pollen,ragweed_pollen"
+    + "&timezone=Europe%2FParis";
+  const r = await fetch(u, { signal: AbortSignal.timeout(10000) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) return "qualite de l'air indisponible (" + r.status + ")";
+  const c = d.current || {};
+  const aqi = nombreOuNull(c.european_aqi);
+  const niveau = aqi === null ? "inconnu" : aqi <= 20 ? "bon" : aqi <= 40 ? "moyen" : aqi <= 60 ? "degrade" : aqi <= 80 ? "mauvais" : aqi <= 100 ? "tres mauvais" : "extreme";
+  const lignes = [];
+  lignes.push("Qualite de l'air a " + (lieu.name || nom) + " : indice europeen "
+    + (aqi === null ? "?" : Math.round(aqi)) + " (" + niveau + ").");
+  lignes.push("Particules : PM2,5 " + texteNombre(c.pm2_5, 0) + " ug/m3, PM10 " + texteNombre(c.pm10, 0)
+    + " ug/m3. Ozone " + texteNombre(c.ozone, 0) + ", dioxyde d'azote " + texteNombre(c.nitrogen_dioxide, 0) + ".");
+  const pollens = [
+    ["bouleau", c.birch_pollen], ["aulne", c.alder_pollen], ["graminees", c.grass_pollen],
+    ["armoise", c.mugwort_pollen], ["ambroisie", c.ragweed_pollen],
+  ].filter((x) => x[1] != null && Number(x[1]) > 0)
+    .map((x) => x[0] + " " + Math.round(Number(x[1])));
+  if (pollens.length) lignes.push("Pollens (grains/m3) : " + pollens.join(", ") + ".");
+  return lignes.join("\n");
+}
+
+// Mer au large de Lancieux (point large 48,65 N / 2,25 O) : eau, vagues, houle.
+export async function merLancieux(jours) {
+  const combien = Math.max(1, Math.min(3, Number(jours) || 2));
+  const u = "https://marine-api.open-meteo.com/v1/marine?latitude=48.65&longitude=-2.25"
+    + "&current=wave_height,wave_direction,wave_period,swell_wave_height,swell_wave_period,sea_surface_temperature"
+    + "&daily=wave_height_max,wave_direction_dominant,wave_period_max"
+    + "&timezone=Europe%2FParis&forecast_days=" + combien;
+  const r = await fetch(u, { signal: AbortSignal.timeout(10000) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) return "mer indisponible (" + r.status + ")";
+  const c = d.current || {};
+  const lignes = [];
+  const eau = nombreOuNull(c.sea_surface_temperature);
+  const houle = nombreOuNull(c.wave_height);
+  const periode = nombreOuNull(c.wave_period);
+  const houleSecondaire = nombreOuNull(c.swell_wave_height);
+  const periodeSecondaire = nombreOuNull(c.swell_wave_period);
+  let actuel = "Mer au large de Lancieux : ";
+  actuel += eau !== null ? "eau a " + texteNombre(eau, 1) + " degres" : "temperature de l'eau inconnue";
+  if (houle !== null) {
+    const dir = directionCarte(c.wave_direction);
+    actuel += ", vagues " + texteNombre(houle, 1) + " m";
+    if (periode !== null) actuel += " (periode " + texteNombre(periode, 1) + " s" + (dir ? ", direction " + dir : "") + ")";
+    else if (dir) actuel += " (direction " + dir + ")";
+  }
+  if (houleSecondaire !== null) {
+    actuel += ", houle " + texteNombre(houleSecondaire, 1) + " m";
+    if (periodeSecondaire !== null) actuel += " (" + texteNombre(periodeSecondaire, 1) + " s)";
+  }
+  lignes.push(actuel + ".");
+  const jour = d.daily || {};
+  const noms = ["Aujourd'hui", "Demain", "Apres-demain"];
+  for (let i = 0; i < (jour.time || []).length; i++) {
+    const max = nombreOuNull(jour.wave_height_max && jour.wave_height_max[i]);
+    if (max === null) continue;
+    const dir = directionCarte(jour.wave_direction_dominant && jour.wave_direction_dominant[i]);
+    lignes.push(noms[i] + " : vagues jusqu'a " + texteNombre(max, 1) + " m" + (dir ? ", secteur " + dir : "") + ".");
+  }
+  return lignes.join("\n");
+}
+
+const CARBURANTS_PRIX = {
+  gazole: { champ: "gazole_prix", nom: "Gazole" },
+  diesel: { champ: "gazole_prix", nom: "Gazole" },
+  essence: { champ: "e10_prix", nom: "SP95-E10" },
+  e10: { champ: "e10_prix", nom: "SP95-E10" },
+  sp95: { champ: "sp95_prix", nom: "SP95" },
+  sp98: { champ: "sp98_prix", nom: "SP98" },
+  e85: { champ: "e85_prix", nom: "E85" },
+  gpl: { champ: "gplc_prix", nom: "GPL" },
+  gplc: { champ: "gplc_prix", nom: "GPL" },
+};
+
+// Prix des carburants autour d'une ville : API officielle data.economie.gouv.fr, sans cle.
+export async function carburants(ville, carburant) {
+  const nom = String(ville || "").trim() || "Lancieux";
+  const cle = String(carburant || "gazole").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  const choix = CARBURANTS_PRIX[cle] || CARBURANTS_PRIX.gazole;
+  let lieu = null;
+  try { lieu = await geocoderVille(nom); } catch (e) { return "geocodage indisponible pour le moment."; }
+  if (!lieu) return "ville introuvable : " + nom;
+  const params = new URLSearchParams({
+    limit: "60",
+    select: "ville,cp,adresse,gazole_prix,sp95_prix,sp98_prix,e10_prix,e85_prix,gplc_prix,geom,horaires_automate_24_24",
+    where: "within_distance(geom, geom'POINT(" + Number(lieu.longitude) + " " + Number(lieu.latitude) + ")', 20km)",
+    order_by: choix.champ + " asc",
+  });
+  let r;
+  try {
+    r = await fetch("https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/prix-des-carburants-en-france-flux-instantane-v2/records?" + params.toString(), { signal: AbortSignal.timeout(12000) });
+  } catch (e) {
+    return "prix des carburants indisponibles pour le moment.";
+  }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) return "prix des carburants indisponibles (" + r.status + ")";
+  const stations = (d.results || []).map((x) => {
+    const p = Number(x[choix.champ]);
+    return { x, prix: Number.isFinite(p) && p > 0 ? p : null };
+  }).filter((o) => o.prix).sort((a, b) => a.prix - b.prix);
+  if (!stations.length) return "aucune station " + choix.nom + " trouvee dans un rayon de 20 km autour de " + (lieu.name || nom) + ".";
+  const lignes = ["Prix " + choix.nom + " les moins chers autour de " + (lieu.name || nom) + " :"];
+  for (const o of stations.slice(0, 4)) {
+    const s = o.x;
+    const autres = [["gazole_prix", "Gazole"], ["e10_prix", "E10"], ["sp98_prix", "SP98"]]
+      .filter(([champ]) => champ !== choix.champ && Number(s[champ]) > 0)
+      .map(([champ, label]) => label + " " + texteNombre(s[champ], 3));
+    lignes.push("- " + String(s.adresse || "").trim().slice(0, 60) + ", " + String(s.ville || "") + " (" + String(s.cp || "") + ") : "
+      + choix.nom + " " + texteNombre(o.prix, 3) + " EUR/L"
+      + (autres.length ? " ; " + autres.slice(0, 2).join(", ") : "")
+      + (s.horaires_automate_24_24 === "Oui" ? " ; 24 h/24" : ""));
+  }
+  return lignes.join("\n");
+}
+
+// Itineraire routier (distance et duree) : geocodage Open-Meteo + OSRM, sans cle.
+export async function itineraire(depart, arrivee) {
+  const dNom = String(depart || "").trim() || "Lancieux";
+  const aNom = String(arrivee || "").trim();
+  if (!aNom) return "destination vide";
+  let d = null;
+  let a = null;
+  try {
+    [d, a] = await Promise.all([geocoderVille(dNom), geocoderVille(aNom)]);
+  } catch (e) { return "geocodage indisponible pour le moment."; }
+  if (!d) return "ville de depart introuvable : " + dNom;
+  if (!a) return "destination introuvable : " + aNom;
+  const u = "https://router.project-osrm.org/route/v1/driving/"
+    + Number(d.longitude) + "," + Number(d.latitude) + ";" + Number(a.longitude) + "," + Number(a.latitude)
+    + "?overview=false&alternatives=false&steps=false";
+  let r;
+  try {
+    r = await fetch(u, { signal: AbortSignal.timeout(12000) });
+  } catch (e) {
+    return "itineraire indisponible pour le moment.";
+  }
+  const data = await r.json().catch(() => ({}));
+  const route = (data.routes || [])[0];
+  if (!r.ok || !route) return "itineraire introuvable entre " + (d.name || dNom) + " et " + (a.name || aNom) + ".";
+  const distance = nombreOuNull(route.distance);
+  const dureeSecondes = nombreOuNull(route.duration);
+  if (distance === null || dureeSecondes === null) return "itineraire illisible.";
+  const km = distance / 1000;
+  const minutes = Math.round(dureeSecondes / 60);
+  const h = Math.floor(minutes / 60);
+  const m = Math.round(minutes % 60);
+  const duree = h ? (h + " h" + (m ? " " + String(m).padStart(2, "0") : "")) : (m + " min");
+  return "Trajet en voiture de " + (d.name || dNom) + " a " + (a.name || aNom) + " : "
+    + texteNombre(km, 1) + " km, environ " + duree + " (sans trafic).";
 }
 
 let cacheGoogle2 = { tok: "", exp: 0 };
@@ -2943,14 +3167,14 @@ async function wikipedia(sujet) {
   if (!s) return "sujet vide";
   const entetes = { "User-Agent": "JarvisPoche/1.0" };
   let titre = s;
-  let r = await fetch("https://fr.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(titre), { headers: entetes });
+  let r = await fetch("https://fr.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(titre), { headers: entetes, signal: AbortSignal.timeout(8000) });
   if (!r.ok) {
-    const sr = await fetch("https://fr.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=1&srsearch=" + encodeURIComponent(s), { headers: entetes });
+    const sr = await fetch("https://fr.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=1&srsearch=" + encodeURIComponent(s), { headers: entetes, signal: AbortSignal.timeout(8000) });
     const sd = await sr.json().catch(() => ({}));
     const hit = ((sd.query || {}).search || [])[0];
     if (!hit) return "aucun article trouve pour " + s;
     titre = hit.title;
-    r = await fetch("https://fr.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(titre), { headers: entetes });
+    r = await fetch("https://fr.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(titre), { headers: entetes, signal: AbortSignal.timeout(8000) });
   }
   if (!r.ok) return "wikipedia indisponible (" + r.status + ")";
   const d = await r.json();
@@ -2959,7 +3183,7 @@ async function wikipedia(sujet) {
 }
 
 async function fluxLire(u) {
-  const r = await fetch(u, { headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" } });
+  const r = await fetch(u, { headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" }, signal: AbortSignal.timeout(8000) });
   if (!r.ok) return null;
   const xml = await r.text();
   if (xml.length < 200) return null;
@@ -2977,25 +3201,27 @@ async function fluxLire(u) {
   return lignes.length ? lignes : null;
 }
 
-async function actualites(sujet) {
+export async function actualites(sujet) {
   const q = String(sujet || "").trim();
   const urls = [
     "https://www.francetvinfo.fr/titres.rss",
     "https://www.20minutes.fr/feeds/rss-une.xml",
     "https://www.lefigaro.fr/rss/figaro_actualites.xml",
+    "https://www.ouest-france.fr/rss/une",
+    "https://www.lemonde.fr/rss/une.xml",
+    "https://www.numerama.com/feed/",
   ];
+  // Six flux lus en parallele : leurs attentes ne s'additionnent plus.
+  const flux = await Promise.all(urls.map((u) => fluxLire(u).catch(() => null)));
   const vus = {};
   const total = [];
-  for (const u of urls) {
-    try {
-      const lignes = await fluxLire(u);
-      if (!lignes) continue;
-      for (const l of lignes) {
-        if (vus[l]) continue;
-        vus[l] = 1;
-        total.push(l);
-      }
-    } catch (e) { /* flux suivant */ }
+  for (const lignes of flux) {
+    if (!lignes) continue;
+    for (const l of lignes) {
+      if (vus[l]) continue;
+      vus[l] = 1;
+      total.push(l);
+    }
   }
   if (!total.length) return "actualites indisponibles.";
   const mots = q.toLowerCase().split(/[^a-z0-9]+/).filter((m) => m.length > 3
@@ -3043,13 +3269,59 @@ async function vacances(quoi) {
     + " au " + String(x.end_date || "").slice(0, 10)).join("\n");
 }
 
-async function change(montant, de, vers) {
-  const a = String(de || "EUR").toUpperCase();
-  const b = String(vers || "USD").toUpperCase();
-  const r = await fetch("https://api.frankfurter.dev/v1/latest?from=" + a + "&to=" + b);
+const CRYPTO_DEV = {
+  BTC: "bitcoin", XBT: "bitcoin", ETH: "ethereum", SOL: "solana", XRP: "ripple",
+  ADA: "cardano", DOGE: "dogecoin", BNB: "binancecoin", LTC: "litecoin",
+  DOT: "polkadot", AVAX: "avalanche-2", LINK: "chainlink", MATIC: "matic-network",
+  XMR: "monero", USDT: "tether", USDC: "usd-coin",
+};
+
+// Devises classiques via Frankfurter (BCE) ; cryptomonnaies via CoinGecko.
+export async function change(montant, de, vers) {
+  const a = String(de || "EUR").trim().toUpperCase();
+  const b = String(vers || "USD").trim().toUpperCase();
+  const m = Number(montant) || 1;
+  const cryptoA = CRYPTO_DEV[a];
+  const cryptoB = CRYPTO_DEV[b];
+  if (cryptoA || cryptoB) {
+    const ids = [cryptoA, cryptoB].filter(Boolean);
+    const vs = cryptoA && cryptoB ? "eur" : (cryptoA ? b.toLowerCase() : a.toLowerCase());
+    let r;
+    try {
+      r = await fetch("https://api.coingecko.com/api/v3/simple/price?ids=" + encodeURIComponent(ids.join(","))
+        + "&vs_currencies=" + encodeURIComponent(vs) + "&include_24hr_change=true", {
+        headers: { "User-Agent": "JarvisPoche/1.0", "Accept": "application/json" },
+        signal: AbortSignal.timeout(10000),
+      });
+    } catch (e) {
+      return "cours des cryptomonnaies indisponible pour le moment.";
+    }
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) return "cours des cryptomonnaies indisponible (" + r.status + ").";
+    const prix = (id) => {
+      const ligne = d[id] || {};
+      const valeur = Number(ligne[vs]);
+      return Number.isFinite(valeur) && valeur > 0 ? { valeur, variation: Number(ligne[vs + "_24h_change"]) } : null;
+    };
+    if (cryptoA && !cryptoB) {
+      const p = prix(cryptoA);
+      if (!p) return "taux indisponible pour " + a + " vers " + b;
+      const variation = Number.isFinite(p.variation) ? ", variation 24 h : " + texteNombre(p.variation, 1) + " %" : "";
+      return texteCrypto(m) + " " + a + " = " + texteNombre(m * p.valeur, 2) + " " + b + " (CoinGecko" + variation + ").";
+    }
+    if (!cryptoA && cryptoB) {
+      const p = prix(cryptoB);
+      if (!p) return "taux indisponible pour " + a + " vers " + b;
+      return texteNombre(m, 2) + " " + a + " = " + texteCrypto(m / p.valeur) + " " + b + " (CoinGecko).";
+    }
+    const pa = prix(cryptoA);
+    const pb = prix(cryptoB);
+    if (!pa || !pb) return "taux indisponible pour " + a + " vers " + b;
+    return texteCrypto(m) + " " + a + " = " + texteCrypto(m * pa.valeur / pb.valeur) + " " + b + " (CoinGecko).";
+  }
+  const r = await fetch("https://api.frankfurter.dev/v1/latest?from=" + encodeURIComponent(a) + "&to=" + encodeURIComponent(b), { signal: AbortSignal.timeout(10000) });
   const d = await r.json().catch(() => ({}));
   if (!r.ok || !d.rates || !d.rates[b]) return "taux indisponible pour " + a + " vers " + b;
-  const m = Number(montant) || 1;
   return m + " " + a + " = " + (m * d.rates[b]).toFixed(2) + " " + b + " (taux du " + d.date + ")";
 }
 
@@ -4417,6 +4689,12 @@ async function competenceLocale(env, texte) {
   if (calcul) return { rep: calcul, outil: "calcul", args: { local: true } };
   const conversion = competences.resoudreConversion(texte);
   if (conversion) return { rep: conversion, outil: "conversion", args: { local: true } };
+  const feries = competences.resoudreFeries(texte, new Date());
+  if (feries) return { rep: feries, outil: "feries", args: { local: true } };
+  const dateSimple = competences.resoudreDate(texte, new Date());
+  if (dateSimple) return { rep: dateSimple, outil: "date", args: { local: true } };
+  const hasard = competences.resoudreHasard(texte);
+  if (hasard) return { rep: hasard, outil: "hasard", args: { local: true } };
   const rappel = competences.detecterRappel(texte, new Date());
   if (rappel) {
     let enregistre = "";
@@ -4674,7 +4952,7 @@ const OUTILS = [{
     },
     {
       name: "change",
-      description: "Convertit une somme d'une monnaie a une autre avec le taux du jour.",
+      description: "Convertit une somme d'une monnaie ou d'une cryptomonnaie (BTC, ETH, SOL, XRP, DOGE...) a une autre avec le taux du jour.",
       parameters: {
         type: "OBJECT",
         properties: {
@@ -4736,11 +5014,43 @@ const OUTILS = [{
     },
     {
       name: "meteo",
-      description: "Donne la meteo du jour et des deux jours suivants pour une ville.",
+      description: "Donne la meteo du jour et des deux jours suivants pour une ville, avec indice UV et heures de lever et coucher du soleil. Sans ville : Lancieux.",
       parameters: {
         type: "OBJECT",
-        properties: { ville: { type: "STRING" } },
-        required: ["ville"],
+        properties: { ville: { type: "STRING", description: "Ville ; vide = Lancieux" } },
+      },
+    },
+    {
+      name: "qualite_air",
+      description: "Qualite de l'air d'une ville : indice europeen, particules fines, ozone et pollens. Sans ville : Lancieux.",
+      parameters: { type: "OBJECT", properties: { ville: { type: "STRING", description: "Ville ; vide = Lancieux" } } },
+    },
+    {
+      name: "mer_lancieux",
+      description: "Mer au large de Lancieux : temperature de l'eau, hauteur et periode des vagues, direction et houle, sur 1 a 3 jours.",
+      parameters: { type: "OBJECT", properties: { jours: { type: "NUMBER", description: "Nombre de jours, 1 a 3 (defaut 2)" } } },
+    },
+    {
+      name: "carburants",
+      description: "Prix des carburants les moins chers dans un rayon de 20 km autour d'une ville (donnees officielles). Sans ville : Lancieux.",
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          ville: { type: "STRING", description: "Ville ; vide = Lancieux" },
+          carburant: { type: "STRING", enum: ["gazole", "essence", "e10", "sp95", "sp98", "e85", "gpl"], description: "Carburant recherche (defaut gazole)" },
+        },
+      },
+    },
+    {
+      name: "itineraire",
+      description: "Temps de trajet et distance en voiture entre deux villes, sans trafic. Sans depart : Lancieux.",
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          depart: { type: "STRING", description: "Ville de depart ; vide = Lancieux" },
+          arrivee: { type: "STRING", description: "Ville d'arrivee" },
+        },
+        required: ["arrivee"],
       },
     },
     {
@@ -5162,6 +5472,10 @@ async function executerOutil(nom, args, env, attente) {
     if (nom === "actualites") return await actualites(a0.sujet);
     if (nom === "vacances") return await vacances(a0.quoi || "vacances");
     if (nom === "change") return await change(a0.montant, a0.de, a0.vers);
+    if (nom === "qualite_air") return await qualiteAir(a0.ville || "Lancieux");
+    if (nom === "mer_lancieux") return await merLancieux(a0.jours);
+    if (nom === "carburants") return await carburants(a0.ville, a0.carburant);
+    if (nom === "itineraire") return await itineraire(a0.depart || "Lancieux", a0.arrivee);
     if (nom === "vent_lancieux") return await ventWindguru(a0.jours);
     if (nom === "cinema_richardais") return await seancesRichardais(a0.jour);
     if (nom === "lire_site") return await lireSite(env, a0.nom);
@@ -5209,7 +5523,7 @@ async function executerOutil(nom, args, env, attente) {
   }
   if (nom === "meteo") {
     try {
-      return await meteo((args || {}).ville || env.VILLE || "Paris");
+      return await meteo((args || {}).ville || env.VILLE || "Lancieux");
     } catch (e) {
       return "erreur meteo : " + String((e && e.message) || e);
     }

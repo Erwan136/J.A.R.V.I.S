@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   resoudreCalcul, resoudreConversion, detecterRappel, reponseRappel,
   estDemandeJournee, formaterJournee, detecterCompetence, consigneCompetence,
+  resoudreHasard, joursFeries, resoudreFeries, resoudreDate,
 } from "../competences.js";
 
 test("calcul : les operations courantes donnent un resultat exact", () => {
@@ -176,4 +177,55 @@ test("competences texte : les demandes qui ont besoin du contexte ou d'outils re
   assert.equal(detecterCompetence("corrige : 2+2=5"), null);
   assert.equal(detecterCompetence("ouvre ma journée"), null);
   assert.equal(detecterCompetence("Quelle est la météo demain ?"), null);
+});
+
+test("hasard : pile ou face, dés, tirage au sort et nombre", () => {
+  assert.equal(resoudreHasard("pile ou face", () => 0.2), "Pile, Monsieur.");
+  assert.equal(resoudreHasard("Pile ou face ?", () => 0.8), "Face, Monsieur.");
+  assert.equal(resoudreHasard("Jarvis, lance un dé", () => 0), "Le dé fait 1, Monsieur.");
+  assert.equal(resoudreHasard("lance un dé à 20 faces", () => 0.999), "Le dé fait 20, Monsieur.");
+  assert.equal(resoudreHasard("jette deux dés", () => 0.5), "Les 2 dés font 8 (4 + 4), Monsieur.");
+  assert.equal(resoudreHasard("tire au sort entre pizza, pâtes ou sushi", () => 0), "Je tire au sort : Pizza, Monsieur.");
+  assert.equal(resoudreHasard("nombre aléatoire entre 1 et 10", () => 0.95), "Nombre tiré au hasard entre 1 et 10 : 10, Monsieur.");
+  assert.equal(resoudreHasard("Explique le théorème de Pythagore"), "");
+  assert.equal(resoudreHasard("J'ai lancé un défi à mon frère"), "");
+  assert.equal(resoudreHasard("Je dois choisir entre le rouge et le bleu"), "");
+});
+
+test("jours fériés : calcul local exact et prochains jours", () => {
+  const f2027 = joursFeries(2027);
+  assert.equal(f2027.length, 11);
+  const parDate = Object.fromEntries(f2027.map((x) => [x.date, x.nom]));
+  assert.equal(parDate["2027-03-29"], "Lundi de Pâques");
+  assert.equal(parDate["2027-05-06"], "Ascension");
+  assert.equal(parDate["2027-05-17"], "Lundi de Pentecôte");
+  assert.equal(parDate["2027-12-25"], "Noël");
+  const maintenant = new Date("2026-12-16T10:00:00Z");
+  assert.match(resoudreFeries("le 25 décembre est-il férié ?", maintenant), /Oui, Monsieur : le 25 décembre 2026 est férié \(Noël\)\./);
+  assert.match(resoudreFeries("est-ce que le 15 août est férié", maintenant), /Oui, Monsieur : le 15 août 2026 est férié \(Assomption\)\./);
+  assert.match(resoudreFeries("le 3 mai est-il férié ?", maintenant), /Non, Monsieur : le 3 mai 2026 n'est pas férié\./);
+  assert.match(resoudreFeries("quels sont les jours fériés en 2027 ?", maintenant), /Jours fériés en 2027 : 1er janvier/);
+  assert.match(resoudreFeries("prochain jour férié", maintenant), /Prochains jours fériés : 25 décembre 2026 \(vendredi\), Noël ; 1er janvier 2027 \(vendredi\), Jour de l'an/);
+  assert.match(resoudreFeries("quand est le prochain jour férié ?", new Date("2026-12-20T10:00:00Z")), /25 décembre 2026 \(vendredi\), Noël/);
+  assert.equal(resoudreFeries("Explique la fête nationale", maintenant), "");
+  assert.equal(resoudreFeries("pourquoi le 1er mai est-il férié ?", maintenant), "");
+  assert.equal(resoudreFeries("Explique-moi l'histoire des jours fériés", maintenant), "");
+  assert.equal(resoudreFeries("Combien de jours fériés en France ?", maintenant), "");
+  assert.equal(resoudreFeries("Quels sont les jours fériés en France ?", maintenant), "");
+});
+
+test("date : jour de la semaine et compte à rebours", () => {
+  const maintenant = new Date("2026-12-16T10:00:00Z");
+  assert.equal(resoudreDate("Quel jour sera le 25 décembre 2027 ?", maintenant), "Le 25 décembre 2027 est un samedi, Monsieur.");
+  assert.equal(resoudreDate("quel jour tombe le 1er janvier 2027 ?", maintenant), "Le 1er janvier 2027 est un vendredi, Monsieur.");
+  assert.equal(resoudreDate("dans combien de jours c'est Noël ?", maintenant), "Dans 9 jours, Monsieur (Noël).");
+  assert.equal(resoudreDate("combien de jours avant le 25 décembre ?", maintenant), "Dans 9 jours, Monsieur (le 25 décembre 2026).");
+  assert.equal(resoudreDate("dans combien de jours le 25 décembre ?", maintenant), "Dans 9 jours, Monsieur (le 25 décembre 2026).");
+  assert.equal(resoudreDate("quel jour sommes-nous ?", maintenant), "");
+  assert.equal(resoudreDate("Explique le théorème de Pythagore", maintenant), "");
+  assert.equal(resoudreDate("combien de temps pour aller à Paris ?", maintenant), "");
+  assert.equal(resoudreDate("combien de jours avant le 25 décembre 2026 ?", new Date("2026-12-26T10:00:00Z")), "");
+  assert.equal(resoudreDate("dans combien de jours le 1er janvier 2026 ?", maintenant), "");
+  const attendu29 = Math.round((Date.UTC(2028, 1, 29) - Date.UTC(2026, 11, 16)) / 86400000);
+  assert.equal(resoudreDate("dans combien de jours le 29 février ?", maintenant), "Dans " + attendu29 + " jours, Monsieur (le 29 février 2028).");
 });
