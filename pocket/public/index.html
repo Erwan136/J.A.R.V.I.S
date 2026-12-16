@@ -545,9 +545,9 @@
     .md { font-size: 14.5px; }
   }
 </style>
-<link rel="stylesheet" href="espace.css?v=193" />
-<link rel="stylesheet" href="coquille.css?v=193" />
-<link rel="stylesheet" href="bureau.css?v=193" />
+<link rel="stylesheet" href="espace.css?v=194" />
+<link rel="stylesheet" href="coquille.css?v=194" />
+<link rel="stylesheet" href="bureau.css?v=194" />
 </head>
 <body>
 <button id="disposition-flottant" type="button" title="mise en page de l'accueil">☷</button>
@@ -564,13 +564,13 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v193 &middot; automatique</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v194 &middot; automatique</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="matiere-bouton" type="button" title="dossiers et mes chats Gemini">Dossiers</button>
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
     <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="demander une modification de JARVIS" style="display:none">✎<i id="nb-props" hidden></i></button>
-    <a class="hud-bouton" href="/atelier_page?v=193" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
+    <a class="hud-bouton" href="/atelier_page?v=194" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
     <button class="hud-bouton" id="questionnaire-bouton" type="button" title="questionnaire de configuration">📋</button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <a class="hud-bouton" href="/agents_page" title="agents IA" style="text-decoration:none">🤖</a>
@@ -855,7 +855,7 @@
   <div class="panneau">
     <div class="panneau-tete">
       <b>Modifications du code</b>
-      <a href="/atelier_page?v=193" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
+      <a href="/atelier_page?v=194" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
       <button id="fermer-propositions" type="button" title="fermer">✕</button>
     </div>
     <form class="demande-agent" id="demande-agent">
@@ -2080,13 +2080,23 @@ function chargerTts(texte) {
   if (cacheTts.has(cle)) return cacheTts.get(cle);
   if (ttsServeurKo && Date.now() - ttsServeurKo < ttsPauseMs) return Promise.resolve(null);
   const p = dansFileTts(async () => {
-    if (ttsServeurKo && Date.now() - ttsServeurKo < ttsPauseMs) return null;
-    const options = {};
-    try { if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) options.signal = AbortSignal.timeout(9000); } catch (e) {}
-    const r = await fetch("tts?t=" + encodeURIComponent(cle), options);
-    if (!r.ok) { ttsServeurKo = Date.now(); ttsPauseMs = TTS_PAUSE_HTTP_MS; return null; }
-    ttsServeurKo = 0;
-    return r.arrayBuffer();
+    // Deux essais rapides pour un hoquet passager (429 du modele gratuit,
+    // 503 reseau) : la voix ne doit pas s'arreter au milieu d'une phrase.
+    for (let essai = 0; essai < 2; essai += 1) {
+      if (ttsServeurKo && Date.now() - ttsServeurKo < ttsPauseMs) return null;
+      const options = {};
+      try { if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) options.signal = AbortSignal.timeout(9000); } catch (e) {}
+      const r = await fetch("tts?t=" + encodeURIComponent(cle), options);
+      if (r.ok) { ttsServeurKo = 0; return r.arrayBuffer(); }
+      if (essai === 0 && (r.status === 429 || r.status >= 500)) {
+        await new Promise((ok) => setTimeout(ok, 350));
+        continue;
+      }
+      ttsServeurKo = Date.now();
+      ttsPauseMs = TTS_PAUSE_HTTP_MS;
+      return null;
+    }
+    return null;
   })
     .catch(() => {
       ttsServeurKo = Date.now();
@@ -2159,17 +2169,18 @@ async function jouer(texte) {
 
 // Vrai si ce que le micro entend ressemble a la voix de Jarvis elle-meme.
 function echoDeLaVoix(dit) {
-  const sien = sansAccents(phraseEnCours).replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((m) => m.length > 3);
+  const sien = sansAccents(phraseEnCours).replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((m) => m.length >= 3);
   if (!sien.length) return false;
   const mots = sansAccents(dit).replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
   if (!mots.length) return false;
   if (mots.length < 2) return true;
   const communs = mots.filter((m) => sien.includes(m)).length;
-  return communs / mots.length > 0.5;
+  return communs / mots.length >= 0.5;
 }
 
 function couper() {
   lectureId++;
+  phraseEnCours = "";
   // Les syntheses en attente pour l'ancienne reponse ne doivent pas occuper
   // les places de la nouvelle.
   const enAttente = ttsFile.splice(0);
@@ -2213,7 +2224,7 @@ function demarrerEcouteStop() {
       }
       // Barge-in : Monsieur parle, Jarvis se tait et ecoute (l'echo de sa propre
       // voix est ignore pour ne pas se couper tout seul).
-      if (mode === "fluide" && mots.length >= 2 && !echoDeLaVoix(t)) {
+      if (mode === "fluide" && mots.length >= 3 && !echoDeLaVoix(t)) {
         stopperVoix();
         return;
       }
@@ -2288,6 +2299,7 @@ async function lireLong(texte) {
 function voixContinue() {
   const mien = ++lectureId;
   let reste = "";
+  let paroles = "";
   let chaine = Promise.resolve();
   const dire = (phrase) => {
     const cle = String(phrase || "").trim();
@@ -2303,13 +2315,18 @@ function voixContinue() {
         return;
       }
     }
+    // Ce qui est dit sert a reconnaitre l'echo de sa propre voix au micro :
+    // sans ca, la detection de parole coupait JARVIS au bout de trois mots.
+    paroles = (paroles + " " + cle).slice(-700);
     chargerTts(cle);
     chaine = chaine.then(async () => {
       if (mien !== lectureId) return;
+      phraseEnCours = paroles;
       const brut = await chargerTts(cle);
       if (mien !== lectureId) return;
       if (brut) await jouerBrut(brut);
       else await parlerNavigateur(cle);
+      if (mien === lectureId) phraseEnCours = paroles;
     }).catch(() => {});
   };
   const avaler = (morceau, force) => {
@@ -2337,7 +2354,7 @@ function voixContinue() {
   };
   return {
     pousser: (t) => avaler(t, false),
-    finir: async () => { avaler("", true); await chaine; },
+    finir: async () => { avaler("", true); await chaine; if (mien === lectureId) phraseEnCours = ""; },
   };
 }
 
@@ -2424,7 +2441,9 @@ async function reponseFlux(texte, image, t0, dejaOuvert) {
   const corps = { text: texte, mode };
   corps.chat = chatCourant;
   if (projetCourant) corps.projet = projetCourant;
-  corps.archive = messageSansArchive(texte) ? "" : await archiveBridee(texte, null);
+  // L'archive Gemini n'est utile qu'en mode Questions : en conversation, elle
+  // ajoutait jusqu'a 300 ms et des milliers de jetons avant le premier mot.
+  if (enQuestion() && !messageSansArchive(texte)) corps.archive = await archiveBridee(texte, null);
   if (image) corps.image = { mime: image.mime, data: image.base64, ecran: image.ecran ? 1 : 0 };
   tracer("envoi", (mode || "") + " " + String(texte || "").slice(0, 60));
   // Si le serveur ne repond rien en 20 s, on le dit : plus jamais de silence.
@@ -2451,6 +2470,8 @@ async function reponseFlux(texte, image, t0, dejaOuvert) {
   const place = messages.push({ qui: "lui", texte: "", iso: new Date().toISOString() }) - 1;
   let complet = "";
   let erreur = "";
+  let ackDit = "";
+  let ackParle = false;
   let pourquoiEnCours = null;
   let dernier = 0;
   const rafraichir = (force) => {
@@ -2494,6 +2515,14 @@ async function reponseFlux(texte, image, t0, dejaOuvert) {
       const s = Math.round((performance.now() - t0) / 1000);
       modeAffichage("pense", "encore un instant… " + s + " s");
     }
+    if (typeof o.ack === "string" && o.ack) {
+      // Accuse de reception : « Je cherche, un instant. » s'affiche et se dit
+      // tout de suite, puis le vrai texte remplace cette phrase a l'arrivee.
+      ackDit = o.ack;
+      if (!complet) { messages[place].texte = ackDit; rafraichir(true); }
+      if (voix && !ackParle) { ackParle = true; voix.pousser(ackDit + " "); }
+      return;
+    }
     if (o.fin && o.pourquoi) pourquoiEnCours = o.pourquoi;
     if (o.ouvrir && !dejaOuvert) {
       dejaOuvert = true;
@@ -2526,7 +2555,7 @@ async function reponseFlux(texte, image, t0, dejaOuvert) {
   traiter(tampon);
   if (chien) clearTimeout(chien);
   complet = complet.trim();
-  messages[place].texte = complet;
+  messages[place].texte = complet || ackDit;
   if (pourquoiEnCours) messages[place].pourquoi = pourquoiEnCours;
   rafraichir(true);
   resumerSiBesoin();
@@ -6162,9 +6191,9 @@ else verifierAcces();
 })();
 </script>
 <button type="button" id="jarvis-alerte-banniere" hidden style="position:fixed;right:18px;bottom:18px;z-index:99999;max-width:min(380px,calc(100vw - 36px));padding:12px 14px;border-radius:12px;background:#1c1a17;color:#f6f1e7;border:1px solid rgba(245,196,111,.45);box-shadow:0 10px 30px rgba(0,0,0,.28);font:14px/1.45 system-ui,sans-serif;text-align:left;cursor:pointer;"></button>
-<script src="espace.js?v=193"></script>
-<script src="coquille.js?v=193"></script>
-<script src="bureau.js?v=193"></script>
+<script src="espace.js?v=194"></script>
+<script src="coquille.js?v=194"></script>
+<script src="bureau.js?v=194"></script>
 <script>
 async function viderHistorique() {
   if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;
