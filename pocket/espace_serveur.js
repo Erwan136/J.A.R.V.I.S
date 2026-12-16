@@ -92,6 +92,7 @@ export const ESPACE_OUTILS = [
         projet: { type: "STRING", description: "Nom du projet si la tache en fait partie" },
         echeance: { type: "STRING", description: "Date limite YYYY-MM-DD, optionnelle" },
         priorite: { type: "NUMBER", description: "0 normal, 1 important" },
+        rappel: { type: "STRING", description: "Date-heure ISO UTC du rappel, ex. 2026-12-16T16:10:00.000Z ; vide si aucun rappel" },
       },
       required: ["titre"],
     },
@@ -987,6 +988,7 @@ async function outilTache(ctx, a) {
     projet: a.projet,
     echeance: a.echeance,
     priorite: a.priorite,
+    rappel: a.rappel,
   });
   const projet = c.projet_id ? await dbUn(ctx, "SELECT titre FROM espace_projets WHERE id = ?", [c.projet_id]) : null;
   const today = jourParis();
@@ -1595,7 +1597,7 @@ export function reponseLocale(intention, date) {
     "JARVIS, Monsieur : mémoire, école, agenda, documents et pilotage du PC, depuis ce téléphone.",
   ]);
   if (intention === "capacites") return varier([
-    "Je réponds aux ordres simples sans modèle : ouvrir un site, un mail, l'agenda ou un dossier, lancer la musique, régler le son, taper ou copier du texte, lire ce que vous avez copié, piloter mon navigateur (ouvrir une page, cliquer, taper, lire la page), verrouiller, éteindre ou redémarrer le PC. Je peux aussi programmer des routines qui agissent seules à heure fixe, depuis Mon espace. Pour réfléchir, chercher, me souvenir de vos échanges et utiliser l'école, l'agenda ou vos documents, j'ai besoin de Gemini ; et si vous me demandez Claude ou que Gemini est à court, je peux poser la question à Claude Code sur votre PC, quand il est allumé.",
+    "Je réponds sans modèle : ouvrir un site, un mail, l'agenda ou un dossier, la musique et le son, taper ou copier du texte, lire le presse-papiers, piloter le navigateur, verrouiller, éteindre ou redémarrer le PC. Je fais aussi les calculs et conversions, je note vos rappels, je résume votre journée, et je traduis, corrige, résume ou réécris un texte. Je programme aussi des routines à heure fixe depuis Mon espace. Pour réfléchir, chercher, me souvenir de vos échanges ou utiliser l'école, l'agenda et vos documents, j'ai besoin de Gemini ; et je peux poser la question à Claude Code sur votre PC quand il est allumé.",
   ]);
   if (intention === "salutation") {
     if (h < 6) return varier(["Bonsoir, Monsieur. Je veille.", "Il est tard, Monsieur, mais je suis là.", "Bonsoir, Monsieur. Je vous écoute."]);

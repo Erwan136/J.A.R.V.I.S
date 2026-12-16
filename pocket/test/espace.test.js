@@ -665,3 +665,19 @@ test("v183 : le relais Claude passe par l'agent PC et renvoie sa reponse", async
   await pcResultat(c, { id: p4.id, ok: true, resultat: "391." });
   assert.match(await outil, /Réponse de Claude :\n391\./);
 });
+
+test("v188 : espace_tache transmet le rappel et le garde avec la tache", async () => {
+  const c = await propre();
+  const jour = jourDans(0);
+  const cible = new Date(Date.now() + 10 * 60000).toISOString();
+  const rep = await espaceExecuter(c, "espace_tache", {
+    titre: "sortir le pain", jour, heure: "17:30", rappel: cible,
+  });
+  assert.match(rep, /Tache ajoutee pour /);
+  const etat = await espaceAction(c, { action: "etat" });
+  const t = etat.taches.find((x) => x.titre === "sortir le pain");
+  assert.ok(t, "la tache existe");
+  assert.equal(t.rappel, cible, "le rappel ISO est conserve en base");
+  assert.equal(t.heure, "17:30");
+  assert.equal(t.jour, jour);
+});

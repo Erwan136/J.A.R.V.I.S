@@ -50,7 +50,9 @@ test("mecontentement : une question normale ne declenche rien", () => {
 test("les modes conversation et questions imposent des formats distincts", () => {
   const conversation = consigneMode({});
   assert.match(conversation, /CONVERSATION ORALE/);
-  assert.match(conversation, /soixante mots/);
+  assert.doesNotMatch(conversation, /soixante mots/i, "plus de plafond a soixante mots");
+  assert.match(conversation, /explication complète et claire/, "une vraie question a droit a une vraie reponse");
+  assert.match(conversation, /Ne renvoie jamais Monsieur vers un autre mode/);
   assert.doesNotMatch(conversation, /sections courtes/);
 
   const questions = consigneMode({ riche: true });
@@ -1631,6 +1633,108 @@ test("v183 : demande à Claude sans PC joignable répond clairement et vite", as
     assert.match(String(d.reponse || ""), /PC doit être allumé/);
     assert.ok(Date.now() - debut < 5000, "pas d'attente de 50 s quand le PC est hors ligne");
     assert.equal(appels.length, 0);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("v188 : calcul, conversion, journee et rappel repondent sans modele", async () => {
+  const original = globalThis.fetch;
+  const appels = [];
+  globalThis.fetch = async (url) => {
+    // Un jeton Google peut rester en cache d'un test precedent : l'agenda est
+    // alors lu, mais il reste facultatif et ne doit jamais appeler de modele.
+    if (String(url).includes("googleapis.com/calendar/")) {
+      return new Response(JSON.stringify({ items: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    appels.push(String(url));
+    throw new Error("aucun appel reseau attendu : " + url);
+  };
+  try {
+    const ops = [];
+    const today = new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" }).format(new Date());
+    const taches = [
+      { titre: "Réviser les maths", jour: today, heure: "17:00", fait: 0, priorite: 1 },
+      { titre: "Ranger le bureau", jour: today, heure: "", fait: 0, priorite: 0 },
+      { titre: "Déjà fait", jour: today, heure: "09:00", fait: 1, priorite: 0 },
+    ];
+    const db = {
+      prepare(sql) {
+        const st = {
+          args: [],
+          bind(...a) { st.args = a; return st; },
+          all: async () => ({ results: /FROM\s+espace_taches/i.test(sql) ? taches : [] }),
+          first: async () => null,
+          run: async () => { ops.push({ sql, args: st.args }); return { success: true, meta: { last_row_id: 1 } }; },
+        };
+        return st;
+      },
+      batch: async () => [],
+    };
+    const env = { DB: db, GEMINI_API_KEY: "gem", APP_TOKEN: "jeton-test" };
+    const ctx = { waitUntil: () => {} };
+    const demande = (texte) => worker.fetch(new Request("https://jarvis.test/ask?fmt=text", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Token": "jeton-test" },
+      body: JSON.stringify({ text: texte }),
+    }), env, ctx);
+
+    const rCalcul = await (await demande("combien font 17 fois 23 ?")).json();
+    assert.equal(rCalcul.reponse, "Ça fait 391, Monsieur.");
+    assert.equal(rCalcul.outils[0].outil, "calcul");
+
+    const rConv = await (await demande("convertis 10 km en miles")).json();
+    assert.equal(rConv.reponse, "10 km font 6,2137 miles, Monsieur.");
+
+    const rJour = await (await demande("Qu'est-ce que j'ai à faire aujourd'hui ?")).json();
+    assert.match(rJour.reponse, /Aujourd'hui, Monsieur :/);
+    assert.match(rJour.reponse, /Réviser les maths à 17 h/);
+    assert.match(rJour.reponse, /Ranger le bureau/);
+    assert.doesNotMatch(rJour.reponse, /Déjà fait/);
+
+    const avant = Date.now();
+    const rRappel = await (await demande("rappelle-moi dans 10 minutes de sortir le pain")).json();
+    assert.match(rRappel.reponse, /C'est noté, Monsieur\. Rappel à \d{1,2} h \d{2} : sortir le pain\./);
+    const insert = ops.find((o) => /INSERT INTO espace_taches/.test(o.sql));
+    assert.ok(insert, "le rappel cree une tache");
+    assert.equal(insert.args[0], "sortir le pain");
+    assert.equal(insert.args[2], new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" }).format(new Date(avant)));
+    assert.match(String(insert.args[3]), /^\d{2}:\d{2}$/);
+    assert.ok(new Date(insert.args[9]).getTime() >= avant + 9 * 60000, "le rappel porte l'echeance ISO");
+    assert.ok(new Date(insert.args[9]).getTime() <= Date.now() + 11 * 60000);
+
+    assert.equal(appels.length, 0, "aucun modele ni internet pour ces competences : " + appels.join(" , "));
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("v188 : traduction, correction et resume partent en un appel modele direct, sans historique ni outils", async () => {
+  const original = globalThis.fetch;
+  const vus = [];
+  globalThis.fetch = async (url, init) => {
+    vus.push({ url: String(url), body: String((init && init.body) || "") });
+    const sse = 'data: {"candidates":[{"content":{"parts":[{"text":"Hello, how are you?"}]}}]}\n\n';
+    return new Response(sse, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+  };
+  try {
+    const env = { DB: fauxDbComplet(), GEMINI_API_KEY: "gem", APP_TOKEN: "jeton-test" };
+    const r = await worker.fetch(new Request("https://jarvis.test/ask?fmt=text", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Token": "jeton-test" },
+      body: JSON.stringify({ text: "Traduis en anglais : bonjour, comment ça va ?" }),
+    }), env, { waitUntil: () => {} });
+    assert.equal(r.status, 200);
+    const d = await r.json();
+    assert.equal(d.reponse, "Hello, how are you?");
+    assert.equal(d.outils[0].outil, "competence");
+    assert.equal(d.outils[0].args.type, "traduction");
+    assert.equal(vus.length, 1, "un seul appel modele, direct");
+    assert.match(vus[0].url, /generativelanguage\.googleapis\.com/);
+    assert.match(vus[0].body, /traducteur professionnel/);
+    assert.match(vus[0].body, /bonjour, comment ça va \?/);
+    assert.doesNotMatch(vus[0].body, /functionDeclarations/, "aucun outil");
+    assert.doesNotMatch(vus[0].body, /CONVERSATION ORALE|MODE EXPERT/, "aucun prompt de conversation");
   } finally {
     globalThis.fetch = original;
   }
