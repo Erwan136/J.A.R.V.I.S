@@ -2,16 +2,19 @@
 setlocal
 cd /d "%~dp0"
 set "SITE=https://jarvis-de-poche.erwanprevost9.workers.dev"
-if not exist "agent_pc.py" (
-  echo Telechargement de agent_pc.py...
-  where curl.exe >nul 2>nul
-  if not errorlevel 1 (
-    curl.exe -fsSL "%SITE%/agent-pc.py" -o "agent_pc.py"
-  ) else (
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -UseBasicParsing -Uri '%SITE%/agent-pc.py' -OutFile 'agent_pc.py' } catch { exit 1 }"
-  )
+echo Verification de agent_pc.py...
+if exist "agent_pc.py.neuf" del /f /q "agent_pc.py.neuf" >nul 2>nul
+where curl.exe >nul 2>nul
+if not errorlevel 1 (
+  curl.exe -fsSL "%SITE%/agent-pc.py" -o "agent_pc.py.neuf"
+) else (
+  powershell -NoProfile -ExecutionPolicy Bypass -Command "try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -UseBasicParsing -Uri '%SITE%/agent-pc.py' -OutFile 'agent_pc.py.neuf' } catch { exit 1 }"
 )
-if exist "agent_pc.py" for %%F in ("agent_pc.py") do if %%~zF LSS 1000 del /f /q "agent_pc.py" >nul 2>nul
+if exist "agent_pc.py.neuf" (
+  findstr /c:"def principal(" "agent_pc.py.neuf" >nul 2>nul
+  if not errorlevel 1 for %%F in ("agent_pc.py.neuf") do if %%~zF GEQ 1000 move /Y "agent_pc.py.neuf" "agent_pc.py" >nul
+)
+if exist "agent_pc.py.neuf" del /f /q "agent_pc.py.neuf" >nul 2>nul
 if not exist "agent_pc.py" (
   echo Echec du telechargement. Verifie la connexion Internet puis relance ce fichier.
   pause

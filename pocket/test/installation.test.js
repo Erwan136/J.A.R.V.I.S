@@ -425,6 +425,98 @@ test("v187 : l'agent PC se télécharge et se lance sans passage manuel par Down
   assert.match(page, /v187/);
 });
 
+test("agent PC : si Python refuse le certificat du site, les requetes passent par Windows", (t) => {
+  const agent = lire("../public/agent-pc.py");
+  const racine = lire("../../agent_pc.py");
+  const cmd = lire("../public/Agent-PC.cmd");
+  assert.equal(agent, racine, "le script servi est identique a la source");
+  assert.match(agent, /def _requete\(/);
+  assert.match(agent, /def _expliquer_ssl\(/);
+  assert.match(agent, /def _lire_certificat_site\(/);
+  assert.match(agent, /def _curl_requete\(/);
+  assert.match(agent, /def _powershell_requete\(/);
+  assert.match(agent, /CERTIFICATE_VERIFY_FAILED/);
+  assert.match(agent, /"System32" \/ "curl\.exe"/, "curl.exe de Windows, pas celui d'un autre outil");
+  assert.match(agent, /"System32" \/ "WindowsPowerShell" \/ "v1\.0" \/ "powershell\.exe"/, "chemin fixe de PowerShell 5.1");
+  assert.match(agent, /"ctx": None/, "le contexte certifi est memorise");
+  assert.match(agent, /\[Net\.ServicePointManager\]::SecurityProtocol/);
+  assert.match(agent, /Invoke-WebRequest @params/);
+  assert.match(agent, /"--data-binary"/);
+  assert.match(agent, /"-K"/, "le jeton ne passe pas par la ligne de commande");
+  assert.match(agent, /context=ctx/);
+  assert.doesNotMatch(agent, /urllib\.request\.urlopen\(req, timeout=(?:45|90|8)\)/, "plus d'appel HTTPS direct sans repli");
+  assert.match(cmd, /agent_pc\.py\.neuf/, "le lanceur reprend la derniere version de l'agent");
+  assert.doesNotMatch(agent, /urlopen\(req, timeout=45\)/);
+  assert.match(cmd, /findstr \/c:"def principal\(" "agent_pc\.py\.neuf"/, "le lanceur verifie que le fichier recu est bien l'agent");
+  assert.match(cmd, /move \/Y "agent_pc\.py\.neuf" "agent_pc\.py"/);
+  const script = [
+    "import importlib.util, json, shutil, ssl, sys, threading, urllib.error, urllib.request",
+    "from http.server import BaseHTTPRequestHandler, HTTPServer",
+    "spec = importlib.util.spec_from_file_location('agent_pc', sys.argv[1])",
+    "agent = importlib.util.module_from_spec(spec)",
+    "spec.loader.exec_module(agent)",
+    "curl = shutil.which('curl')",
+    "if not curl:",
+    "    print('SANS_CURL'); sys.exit(0)",
+    "class H(BaseHTTPRequestHandler):",
+    "    def log_message(self, *a): pass",
+    "    def repondre(self):",
+    "        n = int(self.headers.get('Content-Length') or 0)",
+    "        corps = self.rfile.read(n) if n else b''",
+    "        if self.path == '/absent':",
+    "            self.send_response(404); self.end_headers(); return",
+    "        data = json.dumps({'ok': True, 'token': self.headers.get('X-Token'), 'ua': self.headers.get('User-Agent'), 'corps': corps.decode()}).encode()",
+    "        self.send_response(200); self.send_header('Content-Length', str(len(data))); self.end_headers(); self.wfile.write(data)",
+    "    do_GET = repondre",
+    "    do_POST = repondre",
+    "srv = HTTPServer(('127.0.0.1', 0), H)",
+    "threading.Thread(target=srv.serve_forever, daemon=True).start()",
+    "base = 'http://127.0.0.1:' + str(srv.server_port)",
+    "d = json.loads(agent._curl_requete(curl, 'POST', base + '/test', b'{\"a\":1}', {'X-Token': 'secret', 'Content-Type': 'application/json', 'User-Agent': 'Jarvis-Agent-PC/5'}, 10))",
+    "print('CURL', d['ok'], d['token'], d['ua'], d['corps'])",
+    "try:",
+    "    agent._curl_requete(curl, 'GET', base + '/absent', None, {}, 10)",
+    "    print('HTTP404_MANQUE')",
+    "except urllib.error.HTTPError as e:",
+    "    print('HTTPCODE', e.code)",
+    "agent.SITE = base",
+    "def faux_urlopen(*a, **k):",
+    "    raise urllib.error.URLError(ssl.SSLCertVerificationError(1, 'certificate has expired'))",
+    "urllib.request.urlopen = faux_urlopen",
+    "agent._curl_du_systeme = lambda: curl",
+    "agent._powershell_du_systeme = lambda: ''",
+    "brut = agent._requete('GET', base + '/repli', None, {'X-Token': 'secret'}, 10)",
+    "print('REPLI', json.loads(brut)['ok'], agent._HTTPS['transport'])",
+    "agent._HTTPS['transport'] = 'python'",
+    "agent._HTTPS['diagnostic'] = True",
+    "def reseau(*a, **k):",
+    "    raise urllib.error.URLError('connexion refusee')",
+    "urllib.request.urlopen = reseau",
+    "try:",
+    "    agent._requete('GET', base + '/x', None, {}, 10)",
+    "    print('RESEAU_MANQUE')",
+    "except urllib.error.URLError:",
+    "    print('RESEAU', agent._HTTPS['transport'])",
+    "agent._HTTPS['transport'] = 'curl'",
+    "agent.CLE = 'secret'",
+    "r = agent.appel('POST', '/actions-pc', {'id': 3})",
+    "print('APPEL', r['ok'], r['corps'])",
+    "srv.shutdown()",
+  ].join("\n");
+  const r = spawnSync("python3", ["-I", "-c", script, fileURLToPath(new URL("../../agent_pc.py", import.meta.url))], { encoding: "utf8", timeout: 60000 });
+  if (r.error && r.error.code === "ENOENT") { t.skip("python3 absent"); return; }
+  assert.equal(r.status, 0, String(r.stderr || "") + String(r.stdout || ""));
+  if (/SANS_CURL/.test(r.stdout)) { t.skip("curl absent"); return; }
+  assert.match(r.stdout, /CURL True secret Jarvis-Agent-PC\/5 \{"a":1\}/);
+  assert.match(r.stdout, /HTTPCODE 404/);
+  assert.match(r.stdout, /HTTPS refuse par Python/);
+  assert.match(r.stdout, /essai avec la connexion securisee de Windows/);
+  assert.match(r.stdout, /Connexion securisee via curl de Windows/);
+  assert.match(r.stdout, /REPLI True curl/);
+  assert.match(r.stdout, /RESEAU python/);
+  assert.match(r.stdout, /APPEL True \{"id": 3\}/);
+});
+
 test("v183 : l'agent PC interroge Claude Code par stdin et retente sans --permission-mode", (t) => {
   if (process.platform === "win32") { t.skip("script shell de test"); return; }
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), "jarvis-claude-"));

@@ -30,14 +30,16 @@ import os
 import re
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 AGENT_PC_VERSION = "5"
@@ -443,13 +445,252 @@ def dossier_inbox():
     return Path(os.path.expandvars(os.path.expanduser(brut)))
 
 
+_HTTPS = {"transport": "python", "diagnostic": False, "ctx": None}
+
+
+def _date_certificat(texte):
+    try:
+        return datetime.fromtimestamp(ssl.cert_time_to_seconds(texte), timezone.utc)
+    except Exception:  # noqa: BLE001 - date illisible : on continue sans elle
+        return None
+
+
+def _lire_certificat_site():
+    """Certificat presente par le site, lu sans verification (dates seulement)."""
+    try:
+        adresse = urllib.parse.urlparse(SITE)
+        hote = adresse.hostname or ""
+        port = adresse.port or 443
+        if not hote:
+            return {}
+        ctx = ssl._create_unverified_context()
+        with socket.create_connection((hote, port), timeout=8) as brut:
+            with ctx.wrap_socket(brut, server_hostname=hote) as ss:
+                der = ss.getpeercert(binary_form=True)
+        pem = ssl.DER_cert_to_PEM_cert(der)
+        fd, chemin = tempfile.mkstemp(suffix=".pem")
+        try:
+            with os.fdopen(fd, "w", encoding="ascii") as f:
+                f.write(pem)
+            return ssl._ssl._test_decode_cert(chemin)
+        finally:
+            try:
+                os.unlink(chemin)
+            except OSError:
+                pass
+    except Exception:  # noqa: BLE001 - diagnostic seulement
+        return {}
+
+
+def _expliquer_ssl(erreur):
+    """Dit une seule fois pourquoi Python refuse le certificat du site."""
+    if _HTTPS["diagnostic"]:
+        return
+    _HTTPS["diagnostic"] = True
+    print("HTTPS refuse par Python : " + str(erreur)[:140])
+    infos = _lire_certificat_site()
+    maintenant = datetime.now(timezone.utc)
+    if infos:
+        debut = _date_certificat(infos.get("notBefore"))
+        fin = _date_certificat(infos.get("notAfter"))
+        if debut and fin:
+            emetteur = dict(x[0] for x in (infos.get("issuer") or ())).get("organizationName") or ""
+            print("  Certificat du site valide du " + debut.strftime("%d/%m/%Y") + " au "
+                  + fin.strftime("%d/%m/%Y") + " (" + (emetteur or "emetteur inconnu") + ")"
+                  + " ; date du PC : " + maintenant.strftime("%d/%m/%Y") + ".")
+            if maintenant < debut or maintenant > fin:
+                print("  La date du PC ne correspond pas au certificat : verifie Parametres Windows >")
+                print("  Heure et langue > Date et heure. Si la date est juste, un antivirus inspecte peut-etre le HTTPS.")
+                return
+    print("  Python ne reconnait pas le certificat du site : essai avec la connexion securisee de Windows.")
+
+
+def _erreur_certificat(e):
+    raison = getattr(e, "reason", e)
+    classe = getattr(ssl, "SSLCertVerificationError", ())
+    return isinstance(raison, classe) or "CERTIFICATE_VERIFY_FAILED" in str(e)
+
+
+def _curl_du_systeme():
+    """curl.exe livre avec Windows 10/11 : il verifie le certificat avec Windows."""
+    if os.name != "nt":
+        return ""
+    chemin = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "curl.exe"
+    return str(chemin) if chemin.exists() else ""
+
+
+def _powershell_du_systeme():
+    if os.name != "nt":
+        return ""
+    trouve = shutil.which("powershell.exe") or shutil.which("powershell")
+    if trouve:
+        return trouve
+    racine = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+    chemin = racine / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    return str(chemin) if chemin.exists() else ""
+
+
+def _curl_requete(exe, methode, url, corps, entetes, timeout):
+    """Requete via curl.exe ; le jeton passe par un fichier d'options, pas par la ligne de commande."""
+    dossier = tempfile.mkdtemp(prefix="jarvis-curl-")
+    try:
+        options = Path(dossier) / "options.txt"
+        lignes = ["header = " + json.dumps(str(k) + ": " + str(v), ensure_ascii=False) for k, v in entetes.items()]
+        options.write_text("\n".join(lignes) + "\n", encoding="utf-8")
+        args = [exe, "-sS", "-L", "--max-time", str(int(timeout)), "-X", methode, "-K", str(options)]
+        if corps is not None:
+            source = Path(dossier) / "corps.bin"
+            source.write_bytes(corps)
+            args += ["--data-binary", "@" + str(source)]
+        sortie = Path(dossier) / "sortie.bin"
+        args += ["-o", str(sortie), "-w", "%{http_code}", url]
+        r = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           timeout=timeout + 10, creationflags=SANS_FENETRE)
+        code = (r.stdout or b"").decode("ascii", "ignore").strip()
+        code = int(code) if code.isdigit() else 0
+        if code == 0:
+            detail = (r.stderr or b"").decode("utf-8", "replace").replace("\r", " ").replace("\n", " ").strip()
+            raise urllib.error.URLError("curl : " + (detail[:160] or "connexion impossible"))
+        if code >= 400:
+            raise urllib.error.HTTPError(url, code, "HTTP " + str(code), {}, None)
+        return sortie.read_bytes() if sortie.exists() else b""
+    except (urllib.error.HTTPError, urllib.error.URLError):
+        raise
+    except subprocess.TimeoutExpired:
+        raise urllib.error.URLError("curl : delai depasse")
+    except OSError as e:
+        raise urllib.error.URLError("curl : " + str(e)[:120])
+    finally:
+        shutil.rmtree(dossier, ignore_errors=True)
+
+
+def _powershell_requete(exe, methode, url, corps, entetes, timeout):
+    """Requete via Invoke-WebRequest (PowerShell 5.1) : verification TLS de Windows."""
+    dossier = tempfile.mkdtemp(prefix="jarvis-ps-")
+    try:
+        sortie = Path(dossier) / "sortie.bin"
+        code_fichier = Path(dossier) / "code.txt"
+        source = Path(dossier) / "corps.bin"
+        if corps is not None:
+            source.write_bytes(corps)
+
+        def b64(texte):
+            return base64.b64encode(str(texte).encode("utf-8")).decode("ascii")
+
+        methode = str(methode).upper()
+        if methode not in ("GET", "POST", "PUT", "DELETE"):
+            methode = "GET"
+        restants = dict(entetes or {})
+        agent_ua = str(restants.pop("User-Agent", "") or "")
+        type_contenu = str(restants.pop("Content-Type", "") or "")
+        script = (
+            "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue';"
+            "try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {};"
+            "$url=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + b64(url) + "'));"
+            "$sortie=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + b64(sortie) + "'));"
+            "$code=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + b64(code_fichier) + "'));"
+            "$src=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + b64(source) + "'));"
+            "$ct=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + b64(type_contenu) + "'));"
+            "$ua=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + b64(agent_ua) + "'));"
+            "$h=@{};"
+            "$json=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('"
+            + b64(json.dumps({str(k): str(v) for k, v in restants.items()})) + "')) | ConvertFrom-Json;"
+            "foreach ($prop in $json.PSObject.Properties) { $h[$prop.Name] = [string]$prop.Value };"
+            "$params=@{UseBasicParsing=$true; Method='" + methode + "'; Uri=$url; TimeoutSec=" + str(int(timeout))
+            + "; OutFile=$sortie};"
+            "if ($h.Count -gt 0) { $params['Headers']=$h };"
+            "if ($ct) { $params['ContentType']=$ct };"
+            "if ($ua) { $params['UserAgent']=$ua };"
+            "if (Test-Path -LiteralPath $src) { $params['InFile']=$src };"
+            "try { $rep=Invoke-WebRequest @params; $st=200; if ($rep -and $rep.StatusCode) { $st=[int]$rep.StatusCode };"
+            " [IO.File]::WriteAllText($code, [string]$st) }"
+            "catch { $r=$_.Exception.Response; if ($r -and $r.StatusCode) { [IO.File]::WriteAllText($code, [string][int]$r.StatusCode) }"
+            " else { [Console]::Error.Write($_.Exception.Message) } }"
+        )
+        r = subprocess.run([exe, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           timeout=timeout + 15, creationflags=SANS_FENETRE)
+        code = 0
+        try:
+            code = int(code_fichier.read_text(encoding="ascii", errors="ignore").strip())
+        except (OSError, ValueError):
+            code = 0
+        if code == 0:
+            detail = (r.stderr or b"").decode("utf-8", "replace").replace("\r", " ").replace("\n", " ").strip()
+            raise urllib.error.URLError("PowerShell : " + (detail[:160] or "connexion impossible"))
+        if code >= 400:
+            raise urllib.error.HTTPError(url, code, "HTTP " + str(code), {}, None)
+        return sortie.read_bytes() if sortie.exists() else b""
+    except (urllib.error.HTTPError, urllib.error.URLError):
+        raise
+    except subprocess.TimeoutExpired:
+        raise urllib.error.URLError("PowerShell : delai depasse")
+    except OSError as e:
+        raise urllib.error.URLError("PowerShell : " + str(e)[:120])
+    finally:
+        shutil.rmtree(dossier, ignore_errors=True)
+
+
+def _requete(methode, url, corps=None, entetes=None, timeout=45):
+    """Requete vers JARVIS ; si Python refuse le certificat, passe par Windows."""
+    entetes = dict(entetes or {})
+
+    def envoyer_python(ctx=None):
+        req = urllib.request.Request(url, data=corps, method=methode)
+        for k, v in entetes.items():
+            req.add_header(k, v)
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
+            return r.read()
+
+    if _HTTPS["transport"] == "python":
+        try:
+            return envoyer_python(_HTTPS["ctx"])
+        except urllib.error.HTTPError:
+            raise
+        except OSError as e:
+            if not _erreur_certificat(e):
+                raise
+            if _HTTPS["ctx"] is None:
+                _expliquer_ssl(e)
+                try:
+                    import certifi
+                    ctx = ssl.create_default_context(cafile=certifi.where())
+                    reponse = envoyer_python(ctx)
+                    _HTTPS["ctx"] = ctx
+                    return reponse
+                except urllib.error.HTTPError:
+                    raise
+                except Exception:  # noqa: BLE001 - on essaie le transport Windows
+                    pass
+            if _curl_du_systeme():
+                _HTTPS["transport"] = "curl"
+                print("Connexion securisee via curl de Windows.")
+            elif _powershell_du_systeme():
+                _HTTPS["transport"] = "powershell"
+                print("Connexion securisee via PowerShell de Windows.")
+            else:
+                raise
+    if _HTTPS["transport"] == "curl":
+        try:
+            curl = _curl_du_systeme()
+            if not curl:
+                raise urllib.error.URLError("curl introuvable")
+            return _curl_requete(curl, methode, url, corps, entetes, timeout)
+        except urllib.error.HTTPError:
+            raise
+        except (urllib.error.URLError, OSError):
+            powershell = _powershell_du_systeme()
+            if not powershell:
+                raise
+            _HTTPS["transport"] = "powershell"
+            print("Connexion securisee via PowerShell de Windows.")
+    return _powershell_requete(_powershell_du_systeme(), methode, url, corps, entetes, timeout)
+
+
 def appel(methode, chemin, corps=None):
     data = None if corps is None else json.dumps(corps).encode("utf-8")
-    req = urllib.request.Request(SITE + chemin, data=data, method=methode)
-    req.add_header("X-Token", CLE)
-    req.add_header("Content-Type", "application/json")
-    with urllib.request.urlopen(req, timeout=45) as r:
-        return json.loads(r.read().decode("utf-8"))
+    brut = _requete(methode, SITE + chemin, data, {"X-Token": CLE, "Content-Type": "application/json"}, 45)
+    return json.loads(brut.decode("utf-8"))
 
 
 def envoyer_fichier(chemin):
@@ -458,11 +699,8 @@ def envoyer_fichier(chemin):
     if len(octets) > 8 * 1024 * 1024:
         raise ValueError("fichier trop lourd (8 Mo max)")
     url = SITE + "/capture?type=photo&source=pc&nom=" + urllib.parse.quote(chemin.name)
-    req = urllib.request.Request(url, data=octets, method="POST")
-    req.add_header("X-Token", CLE)
-    req.add_header("Content-Type", mime)
-    with urllib.request.urlopen(req, timeout=90) as r:
-        return json.loads(r.read().decode("utf-8"))
+    brut = _requete("POST", url, octets, {"X-Token": CLE, "Content-Type": mime}, 90)
+    return json.loads(brut.decode("utf-8"))
 
 
 def capturer_texte(texte, genre="note", titre=""):
@@ -1376,14 +1614,11 @@ def verifier_maj():
     if not SITE or not CLE:
         return False
     try:
-        req = urllib.request.Request(
-            SITE + "/agent-pc.py",
-            headers={"X-Token": CLE, "User-Agent": "Jarvis-Agent-PC/" + AGENT_PC_VERSION},
+        brut = _requete(
+            "GET", SITE + "/agent-pc.py", None,
+            {"X-Token": CLE, "User-Agent": "Jarvis-Agent-PC/" + AGENT_PC_VERSION}, 8,
         )
-        with urllib.request.urlopen(req, timeout=8) as r:
-            if r.status != 200:
-                return False
-            texte = r.read().decode("utf-8", errors="replace")
+        texte = brut.decode("utf-8", errors="replace")
         distante = version_du_texte(texte)
         if distante <= int(AGENT_PC_VERSION):
             return False
