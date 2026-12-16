@@ -226,7 +226,10 @@ export async function veilleRun(env, ctx = {}) {
   }
   const b = await budget(env);
   const urgence = retards.length > 0 || dues.length > 0 || evAuj.length > 0;
-  const veutEnvoyer = ctx.envoi !== false && b.utilise < b.max && (type !== "point" || urgence);
+  // Le brief du matin et le bilan du soir sont garantis : ils ne sont jamais
+  // bloques par le plafond de notifications de la journee (reserve aux points).
+  const briefQuotidien = type === "matin" || type === "soir";
+  const veutEnvoyer = ctx.envoi !== false && (briefQuotidien || (b.utilise < b.max && urgence));
   let envoye = false;
   let envoiInfo = "";
   if (veutEnvoyer && typeof ctx.envoyerTelegram === "function") {
@@ -236,6 +239,19 @@ export async function veilleRun(env, ctx = {}) {
     } catch (e) {
       envoiInfo = String((e && e.message) || e);
     }
+  }
+  if (veutEnvoyer && typeof ctx.envoyerPush === "function") {
+    try {
+      const r = await ctx.envoyerPush(env, "JARVIS — " + texte, {
+        titre: type === "matin" ? "JARVIS — brief du matin" : type === "soir" ? "JARVIS — bilan du soir" : "JARVIS",
+        tag: "brief-" + type,
+      });
+      const s = String(r || "");
+      if (/envoye|envoyé/i.test(s) && !/aucun/i.test(s)) {
+        envoye = true;
+        envoiInfo = (envoiInfo ? envoiInfo + " · " : "") + s;
+      }
+    } catch (e) { /* push facultatif */ }
   }
   await db(env,
     "INSERT INTO dim_journal (quand, jour, type, texte, notifie) VALUES (?, ?, ?, ?, ?)",

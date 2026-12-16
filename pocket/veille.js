@@ -521,6 +521,9 @@ export async function veilleGmail(env, ctx = {}) {
     if (typeof ctx.envoyerTelegram === "function") {
       try { await ctx.envoyerTelegram(env, "JARVIS — " + texte); } catch (e) { /* Telegram facultatif */ }
     }
+    if (typeof ctx.envoyerPush === "function") {
+      try { await ctx.envoyerPush(env, "JARVIS — " + texte, { tag: "mail-" + d.cle }); } catch (e) { /* push facultatif */ }
+    }
   }
   // Un mail n'est marque vu que s'il a ete alerte, ignore, ou deja couvert par
   // une alerte existante. Les candidats en trop restent pour le scan suivant :

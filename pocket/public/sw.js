@@ -1,6 +1,6 @@
 /* JARVIS — coquille hors ligne : le reseau d'abord, le cache en secours. */
 const CACHE = "jarvis-coquille-v78";
-const STATIQUES = ["/", "/cockpit", "/agents_page", "/atelier_page?v=192", "/espace.js?v=192", "/espace.css?v=192", "/coquille.css?v=192", "/coquille.js?v=192", "/bureau.css?v=192", "/bureau.js?v=192", "/polices/inter.woff2", "/polices/newsreader.woff2", "/icons/logo-jarvis-192.png", "/icons/logo-jarvis-512.png", "/icons/logo-jarvis-180.png", "/icons/logo-jarvis-64.png"];
+const STATIQUES = ["/", "/cockpit", "/agents_page", "/atelier_page?v=193", "/espace.js?v=193", "/espace.css?v=193", "/coquille.css?v=193", "/coquille.js?v=193", "/bureau.css?v=193", "/bureau.js?v=193", "/polices/inter.woff2", "/polices/newsreader.woff2", "/icons/logo-jarvis-192.png", "/icons/logo-jarvis-512.png", "/icons/logo-jarvis-180.png", "/icons/logo-jarvis-64.png"];
 
 function gardable(r) {
   return !!r && r.ok && !r.redirected && r.type !== "opaqueredirect";
@@ -49,15 +49,45 @@ self.addEventListener("fetch", (e) => {
     );
   }
 });
+// Notification push recue application fermee (Web Push, charge JSON {titre, texte, url, tag}).
+self.addEventListener("push", (e) => {
+  let brut = "";
+  try { brut = e.data ? e.data.text() : ""; } catch (err) { brut = ""; }
+  let d = {};
+  try { d = brut ? JSON.parse(brut) : {}; } catch (err) { d = { texte: brut }; }
+  if (!d || typeof d !== "object") d = { texte: String(d || "") };
+  const titre = String(d.titre || "JARVIS").slice(0, 120);
+  const options = {
+    body: String(d.texte || "").slice(0, 1200),
+    icon: "/icons/logo-jarvis-192.png",
+    badge: "/icons/logo-jarvis-64.png",
+    tag: String(d.tag || "jarvis").slice(0, 80),
+    renotify: true,
+    data: { url: String(d.url || "/") },
+  };
+  e.waitUntil(self.registration.showNotification(titre, options));
+});
+
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
+  let cible = "/";
+  try { cible = String((e.notification.data && e.notification.data.url) || "/"); } catch (err) { cible = "/"; }
+  if (!cible.startsWith("/")) cible = "/";
   e.waitUntil((async () => {
     try {
       const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       for (const c of clients) {
-        if ("focus" in c) { try { await c.focus(); return; } catch (err) { /* fenetre indisponible */ } }
+        if ("focus" in c) {
+          try {
+            await c.focus();
+            if ("navigate" in c && c.url !== new URL(cible, location.origin).href) {
+              try { await c.navigate(cible); } catch (err) { /* navigation facultative */ }
+            }
+            return;
+          } catch (err) { /* fenetre indisponible */ }
+        }
       }
-      if (self.clients.openWindow) await self.clients.openWindow("/");
+      if (self.clients.openWindow) await self.clients.openWindow(cible);
     } catch (err) { /* notification deja fermee */ }
   })());
 });

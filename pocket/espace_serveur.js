@@ -929,8 +929,15 @@ async function rappels(ctx) {
     let envoye = false;
     try {
       const r = await ctx.envoyerTelegram(ctx.env, msg);
-      envoye = String(r || "").indexOf("envoye") >= 0;
+      envoye = /envoye|envoyé/i.test(String(r || ""));
     } catch (e) { envoye = false; }
+    if (typeof ctx.envoyerPush === "function") {
+      try {
+        const r = await ctx.envoyerPush(ctx.env, msg, { titre: "JARVIS — rappel", tag: "rappel-" + t.id });
+        const s = String(r || "");
+        if (/envoye|envoyé/i.test(s) && !/aucun/i.test(s)) envoye = true;
+      } catch (e) { /* push facultatif */ }
+    }
     if (envoye) {
       await dbExec(ctx, "UPDATE espace_taches SET rappel_envoye = 1 WHERE id = ?", [t.id]);
     }
@@ -2305,6 +2312,11 @@ export async function poulsEspace(ctx) {
     try {
       await ctx.envoyerTelegram(ctx.env, "JARVIS — " + today + "\n\n" + nouvelles.map((m) => "• " + m).join("\n"));
     } catch (e) { /* Telegram facultatif */ }
+  }
+  if (nouvelles.length && typeof ctx.envoyerPush === "function") {
+    try {
+      await ctx.envoyerPush(ctx.env, "JARVIS — " + today + "\n\n" + nouvelles.map((m) => "• " + m).join("\n"), { titre: "JARVIS — alertes", tag: "pouls" });
+    } catch (e) { /* push facultatif */ }
   }
   return { ok: true, nouvelles };
 }

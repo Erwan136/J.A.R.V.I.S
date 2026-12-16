@@ -18,6 +18,7 @@
     semaine: lundiDe(new Date()), ecole: null, agenda: [], agendaCle: "", agendaCharge: false, agendaErreurs: [], agendaComptes: {},
     filtre: "jour", projet: null, dossier: null, requete: "", haut: true,
     vus: new Set(), envoi: 0, dispo: "equilibre", perso: null, persoDraft: null,
+    pushEtat: "", pushActif: false, pushAbonnes: 0, pushVerifie: false,
   };
 
   const BLOCS_PERSO = [
@@ -1102,9 +1103,130 @@
     });
   }
 
+  /* ---------- alertes push (application fermée) ---------- */
+  function octetsDepuisBase64Url(txt) {
+    const b = String(txt || "").replace(/-/g, "+").replace(/_/g, "/");
+    const pad = b + "===".slice((b.length + 3) % 4);
+    const brut = atob(pad);
+    const out = new Uint8Array(brut.length);
+    for (let i = 0; i < brut.length; i += 1) out[i] = brut.charCodeAt(i);
+    return out;
+  }
+
+  async function appelPush(route, corps) {
+    const r = await fetch(route, {
+      method: corps === undefined ? "GET" : "POST",
+      headers: corps === undefined ? {} : { "Content-Type": "application/json" },
+      body: corps === undefined ? undefined : JSON.stringify(corps),
+      credentials: "same-origin",
+      signal: delai(20000),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || d.erreur) throw new Error(d.erreur || ("erreur " + r.status));
+    return d;
+  }
+
+  async function activerPush() {
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent || "");
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || typeof Notification === "undefined") {
+      if (ios && !navigator.standalone) {
+        dire("Sur iPhone : ajoute JARVIS à l'écran d'accueil, ouvre-le depuis l'icône, puis active les alertes push.", 6000);
+        S.pushEtat = "Sur iPhone, ajoute JARVIS à l'écran d'accueil puis active les alertes depuis l'icône.";
+      } else {
+        dire("Alertes push indisponibles sur ce navigateur.");
+        S.pushEtat = "Alertes push indisponibles sur ce navigateur.";
+      }
+      rendre();
+      return;
+    }
+    try {
+      if (Notification.permission === "denied") {
+        dire("Notifications refusées pour JARVIS : autorise-les dans les réglages du navigateur ou de l'iPhone.", 5000);
+        return;
+      }
+      if (Notification.permission !== "granted") {
+        const p = await Notification.requestPermission();
+        if (p !== "granted") { dire("Notifications non accordées."); return; }
+      }
+      dire("Activation des alertes push…");
+      const reg = await navigator.serviceWorker.ready;
+      const rcle = await appelPush("/push/cle");
+      let abo = await reg.pushManager.getSubscription();
+      if (!abo) {
+        abo = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: octetsDepuisBase64Url(rcle.cle),
+        });
+      }
+      const r = await appelPush("/push/abonner", Object.assign(
+        { libelle: ios ? "iPhone" : (/android/i.test(navigator.userAgent || "") ? "Android" : "Navigateur") },
+        abo.toJSON(),
+      ));
+      S.pushActif = true;
+      S.pushAbonnes = Number(r.abonnes) || S.pushAbonnes;
+      S.pushEtat = "Alertes push activées sur cet appareil.";
+      dire("Alertes push activées" + (r.abonnes ? " (" + r.abonnes + " appareil" + (r.abonnes > 1 ? "s" : "") + ")" : "") + ". Appuie sur Tester pour vérifier.", 5000);
+      rendre();
+    } catch (err) {
+      dire("Activation push impossible : " + (err && err.message ? err.message : "erreur"), 5000);
+    }
+  }
+
+  async function testerPush() {
+    try {
+      dire("Envoi d'une notification test…");
+      const r = await appelPush("/push/essai", {});
+      if (r.ok) dire("Notification test envoyée (" + r.envoyes + " appareil" + (r.envoyes > 1 ? "s" : "") + ").", 5000);
+      else if (!r.abonnes) dire("Aucun appareil abonné : appuie d'abord sur Activer.", 5000);
+      else dire("Envoi impossible pour l'instant" + (r.erreurs ? " (" + r.erreurs + " erreur" + (r.erreurs > 1 ? "s" : "") + ")" : "") + ".", 5000);
+    } catch (err) {
+      dire("Test push impossible : " + (err && err.message ? err.message : "erreur"), 5000);
+    }
+  }
+
+  async function verifierPush() {
+    if (S.pushVerifie) return;
+    S.pushVerifie = true;
+    try {
+      if ("serviceWorker" in navigator && "PushManager" in window) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg && reg.pushManager) S.pushActif = !!(await reg.pushManager.getSubscription());
+      }
+    } catch (err) { /* verification facultative */ }
+    try {
+      const etat = await appelPush("/push/etat");
+      S.pushAbonnes = Number(etat.abonnes) || 0;
+    } catch (err) { /* etat facultatif */ }
+    if (S.vue === "reglages") rendre();
+  }
+
+  async function desactiverPush() {
+    try {
+      const reg = ("serviceWorker" in navigator) ? await navigator.serviceWorker.getRegistration() : null;
+      const abo = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
+      if (abo) {
+        const endpoint = abo.endpoint;
+        try { await abo.unsubscribe(); } catch (err) { /* deja desabonne */ }
+        try { await appelPush("/push/desabonner", { endpoint }); } catch (err) { /* serveur deja purge */ }
+      }
+      S.pushActif = false;
+      S.pushEtat = "Alertes push désactivées sur cet appareil.";
+      try {
+        const etat = await appelPush("/push/etat");
+        S.pushAbonnes = Number(etat.abonnes) || 0;
+      } catch (err) { /* etat facultatif */ }
+      dire("Alertes push désactivées sur cet appareil.", 4000);
+      rendre();
+    } catch (err) {
+      dire("Désactivation push impossible : " + (err && err.message ? err.message : "erreur"), 5000);
+    }
+  }
+
   function vueReglages() {
     const notif = typeof Notification !== "undefined" ? Notification.permission : "indisponible";
     const notifTexte = notif === "granted" ? "activées" : notif === "denied" ? "refusées par le navigateur" : "pas encore demandées";
+    const infoPush = S.pushEtat || (S.pushActif ? "Alertes push activées sur cet appareil." : "Recevez briefs, rappels et alertes même application fermée. Sur iPhone : ajoutez d'abord JARVIS à l'écran d'accueil, puis ouvrez-le depuis l'icône.");
+    const nbPush = S.pushAbonnes > 0 ? " · " + S.pushAbonnes + " appareil" + (S.pushAbonnes > 1 ? "s" : "") + " abonné" + (S.pushAbonnes > 1 ? "s" : "") : "";
     return '<div class="esp-reglages">'
       + '<section class="esp-carte"><div class="esp-carte-tete"><h2>Sauvegarde</h2></div>'
       + '<div class="esp-reglage-ligne"><div class="esp-r-txt"><b>Sauvegarde hebdomadaire</b><small>Un fichier JSON par semaine, créé dans ton Drive à l\'ouverture de l\'espace.</small></div><button class="esp-bouton" type="button" data-action="sauvegarde-drive">Sauvegarder</button></div>'
@@ -1116,7 +1238,12 @@
       + '<div class="esp-liste">' + (S.journal.length ? S.journal.slice(0, 12).map((j) => '<div class="esp-resultat"><span class="esp-r-ico">' + (Number(j.annule) ? "↺" : "•") + "</span><span><b>" + e(j.resume) + "</b><small>" + e(String(j.quand || "").slice(0, 16).replace("T", " ")) + '</small></span>' + (j.annulable ? '<button class="esp-bouton petit" type="button" data-action="annuler-action" data-id="' + attr(j.id) + '">Annuler</button>' : "") + "</div>").join("") : vide("Rien encore", "Chaque création, modification ou suppression apparaîtra ici, avec la possibilité de l'annuler.")) + "</div></section>"
       + '<section class="esp-carte"><div class="esp-carte-tete"><h2>Rappels</h2></div>'
       + '<div class="esp-reglage-ligne"><div class="esp-r-txt"><b>Notifications du navigateur</b><small>' + e(notifTexte) + ". Telegram reçoit aussi les rappels quand il est configuré.</small></div><button class=\"esp-bouton\" type=\"button\" data-action=\"notif\">Activer</button></div>"
-      + '<div class="esp-reglage-ligne"><div class="esp-r-txt"><b>Fonctionnement</b><small>Un rappel est envoyé à l\'heure prévue quand JARVIS est ouvert, et sur Telegram dès qu\'il est configuré.</small></div></div>'
+      + '<div class="esp-reglage-ligne"><div class="esp-r-txt"><b>Alertes push' + (S.pushActif ? " ✓" : "") + '</b><small>' + e(infoPush + nbPush) + '</small></div>'
+      + '<button class="esp-bouton" type="button" data-action="push">' + (S.pushActif ? "Réactiver" : "Activer") + '</button>'
+      + '<button class="esp-bouton petit" type="button" data-action="push-test">Tester</button>'
+      + (S.pushActif ? '<button class="esp-bouton petit" type="button" data-action="push-off">Désactiver</button>' : "")
+      + '</div>'
+      + '<div class="esp-reglage-ligne"><div class="esp-r-txt"><b>Fonctionnement</b><small>Avec les alertes push activées, JARVIS envoie briefs, rappels et alertes même quand l\'application est fermée. Sans push, un rappel n\'arrive que JARVIS ouvert ou par Telegram s\'il est configuré.</small></div></div>'
       + "</section>"
       + '<section class="esp-carte"><div class="esp-carte-tete"><h2>Google</h2></div>'
       + '<div class="esp-reglage-ligne"><div class="esp-r-txt"><b>Agendas</b><small>' + (S.agendaComptes && S.agendaComptes.ecole === false ? "perso connecté · école non connecté" : S.agendaErreurs.length ? e(S.agendaErreurs.join(" · ")) : "Lecture des agendas perso et école ; création dans le compte choisi.") + "</small></div></div>"
@@ -2086,6 +2213,12 @@
         if (typeof Notification === "undefined") { dire("Notifications indisponibles sur ce navigateur."); return; }
         try { const p = await Notification.requestPermission(); dire(p === "granted" ? "Notifications activées." : "Notifications non accordées."); rendre(); }
         catch (err) { dire("Impossible d'activer les notifications."); }
+      } else if (a === "push") {
+        await activerPush();
+      } else if (a === "push-test") {
+        await testerPush();
+      } else if (a === "push-off") {
+        await desactiverPush();
       } else if (a === "google-taches") {
         try { dire("Import de Google Tasks…"); const d = await api("google_taches"); dire((d.importees || 0) + " tâche(s) importée(s)."); await charger(true); }
         catch (err) { dire("Import impossible : " + err.message); }
@@ -2291,6 +2424,7 @@
 
   brancher();
   demarrerRappels();
+  verifierPush();
   window.ouvrirEspace = ouvrir;
   window.ouvrirEspaceVue = function (section, action, photo, filtre) {
     ouvrir();

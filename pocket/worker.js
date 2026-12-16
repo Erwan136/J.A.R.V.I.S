@@ -9,8 +9,9 @@ import * as cerveau from "./cerveau.js";
 import * as competences from "./competences.js";
 import { marees, mareesDonnees, demandeMarees, resumeMareesJour } from "./marees.js";
 import { fenetreSession } from "./session.js";
+import { clesVapid, envoyerPush, abonnementAjouter, abonnementSupprimer, abonnementsCompter } from "./push.js";
 
-export { marees, fenetreSession, demandeMarees };
+export { marees, fenetreSession, demandeMarees, envoyerPush, veilleQuotidienneCron };
 
 // Ligne dure, partagee par tous les modes : pas de flagornerie, un verdict
 // honnete sur ce qui est possible, et une vraie recherche avant de conclure.
@@ -544,7 +545,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v192";
+const VERSION = "v193";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -5432,6 +5433,87 @@ async function envoyerTelegram(env, texte) {
   return "message Telegram envoye.";
 }
 
+// Retire le prefixe « JARVIS — » des textes pour le titre de la notification.
+function textePushPropre(texte) {
+  return String(texte || "").replace(/^JARVIS\s*[—–-]\s*/i, "").trim();
+}
+
+// Envoie une notification push a tous les appareils abonnes. Ne bloque jamais
+// l'appelant ; renvoie un texte court, dans le meme style qu'envoyerTelegram.
+async function notifierPush(env, texte, options = {}) {
+  try {
+    const r = await envoyerPush(env, {
+      titre: options.titre || "JARVIS",
+      texte: textePushPropre(texte),
+      url: options.url || "/",
+      tag: options.tag || "",
+    });
+    if (r && r.envoyes > 0) return "message push envoye (" + r.envoyes + ")";
+    if (r && r.erreurs > 0) return "echec push (" + r.erreurs + ")";
+    if (r && r.ok === false) return "echec push";
+    return "aucun abonne push";
+  } catch (e) {
+    return "echec push";
+  }
+}
+
+// Brief du matin (7 h) et bilan du soir (19 h) envoyes par le cron du Worker
+// lui-meme, sans dependre de GitHub Actions. Une seule fois par jour et par
+// creneau ; le veilleur evite les doublons si un autre chemin est deja passe.
+async function veilleQuotidienneCron(env, push, options = {}) {
+  if (!env || !env.DB) return { ok: false };
+  const maintenant = options.maintenant ? new Date(options.maintenant) : new Date();
+  const h = dim.heureParis(maintenant);
+  const type = h === 7 ? "matin" : (h === 19 ? "soir" : "");
+  if (!type) return { ok: true, saute: "heure" };
+  const today = dim.jourParis(maintenant);
+  const cle = "quotidien_" + type;
+  try {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT)").run();
+    const r = await env.DB.prepare("SELECT valeur FROM reglages WHERE cle = ?").bind(cle).first();
+    if (r && r.valeur === today) return { ok: true, saute: "deja" };
+  } catch (e) {
+    return { ok: false };
+  }
+  let ecole = null;
+  let espace = null;
+  let agenda = null;
+  let meteoTexte = "";
+  try { ecole = await ecoleLire(env); } catch (e) { ecole = null; }
+  const ctx = { env, jetonGoogle, jetonGoogle2, envoyerTelegram, envoyerPush: push };
+  try { espace = await espaceAction(ctx, { action: "etat" }); } catch (e) { espace = null; }
+  try {
+    agenda = await espaceAction(ctx, {
+      action: "agenda",
+      debut: today + "T00:00:00.000Z",
+      fin: dim.ajouterJours(today, 1) + "T23:59:59.000Z",
+    });
+  } catch (e) { agenda = null; }
+  if (type === "matin") {
+    try { meteoTexte = await meteo(env.VILLE || "Lancieux"); } catch (e) { meteoTexte = ""; }
+  }
+  let r;
+  try {
+    r = await dim.veilleRun(env, {
+      ecole, espace, agenda, meteo: meteoTexte,
+      envoyerTelegram, envoyerPush: push, envoi: true,
+      maintenant: maintenant.toISOString(),
+    });
+  } catch (e) {
+    return { ok: false };
+  }
+  // Le creneau n'est marque consomme qu'apres un envoi reussi (ou un brief
+  // deja dit / rien a signaler) : en cas d'echec, le tick suivant retente.
+  if (r && (r.envoye || r.type === "silence" || r.raison === "déjà dit")) {
+    try {
+      await env.DB.prepare(
+        "INSERT INTO reglages (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur",
+      ).bind(cle, today).run();
+    } catch (e) { /* marque facultative : le veilleur evite deja le doublon */ }
+  }
+  return r;
+}
+
 async function lireDocument(env, b64, mime) {
   const jour = new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" }).format(new Date());
   const consigne = "Tu lis un document photographié : facture, courrier, emploi du temps, convocation, controle. "
@@ -6702,7 +6784,11 @@ async function routeDimension(request, env, url, execution) {
     if (forcer || (h >= 6 && h <= 10)) {
       try { meteo = await meteo(env.VILLE || "Paris"); } catch (e) { meteo = ""; }
     }
-    return json(await dim.veilleRun(env, { ecole, espace, agenda, meteo, envoyerTelegram, envoi, forcer }));
+    return json(await dim.veilleRun(env, {
+      ecole, espace, agenda, meteo, envoyerTelegram,
+      envoyerPush: (e, t, o) => notifierPush(e || env, t, o || {}),
+      envoi, forcer,
+    }));
   }
 
   if (url.pathname === "/dim/intention") {
@@ -6960,6 +7046,47 @@ export default {
         return await routeDimension(request, env, url, execution);
       } catch (e) {
         return json({ erreur: String((e && e.message) || e) }, 502);
+      }
+    }
+
+    if (url.pathname.startsWith("/push/")) {
+      // Notifications push (application fermee). Routes derriere le mot de passe.
+      try {
+        if (!env.DB) return json({ erreur: "pas de base" }, 500);
+        if (url.pathname === "/push/cle" && request.method === "GET") {
+          const c = await clesVapid(env);
+          return json({ ok: true, cle: c.publique });
+        }
+        if (url.pathname === "/push/etat" && request.method === "GET") {
+          const n = await abonnementsCompter(env);
+          return json({ ok: true, abonnes: n });
+        }
+        if (url.pathname === "/push/abonner" && request.method === "POST") {
+          const b = await request.json().catch(() => ({}));
+          const libelle = String(b.libelle || request.headers.get("User-Agent") || "").slice(0, 80);
+          const n = await abonnementAjouter(env, b, libelle);
+          return json({ ok: true, abonnes: n });
+        }
+        if (url.pathname === "/push/desabonner" && request.method === "POST") {
+          const b = await request.json().catch(() => ({}));
+          const n = await abonnementSupprimer(env, String(b.endpoint || ""));
+          return json({ ok: true, abonnes: n });
+        }
+        if (url.pathname === "/push/essai" && request.method === "POST") {
+          const r = await envoyerPush(env, {
+            titre: "JARVIS",
+            texte: "Les alertes push fonctionnent. Je vous previendrai ici, même application fermée.",
+            url: "/",
+            tag: "essai-push",
+          });
+          return json({
+            ok: r.envoyes > 0, envoyes: r.envoyes, abonnes: await abonnementsCompter(env),
+            erreurs: r.erreurs, detail: r.detail || [],
+          });
+        }
+        return json({ erreur: "route push inconnue" }, 404);
+      } catch (e) {
+        return json({ erreur: String((e && e.message) || e) }, 400);
       }
     }
 
@@ -7279,7 +7406,10 @@ export default {
       try {
         if (!(await jetonMachineValide(request, url, env))) return json({ erreur: "jeton invalide" }, 401);
         await espacePreparer({ env });
-        return json(await poulsEspace({ env, jetonGoogle, jetonGoogle2, envoyerTelegram }));
+        return json(await poulsEspace({
+          env, jetonGoogle, jetonGoogle2, envoyerTelegram,
+          envoyerPush: (e, t, o) => notifierPush(e || env, t, o || {}),
+        }));
       } catch (e) {
         return json({ erreur: String((e && e.message) || e) }, 502);
       }
@@ -7291,7 +7421,9 @@ export default {
       try {
         if (!(await jetonMachineValide(request, url, env))) return json({ erreur: "jeton invalide" }, 401);
         const resultat = await veilleGmail(env, {
-          jetonGoogle, gmailLire, filEcrire, envoyerTelegram, rediger: redigerAlertesVeille,
+          jetonGoogle, gmailLire, filEcrire, envoyerTelegram,
+          envoyerPush: (e, t, o) => notifierPush(e || env, t, o || {}),
+          rediger: redigerAlertesVeille,
           ouvrirBoucle: cerveau.boucleOuvrir,
           forcer: url.searchParams.get("forcer") === "1",
         });
@@ -7310,6 +7442,7 @@ export default {
         if (o.op === "penser") {
           return json(await cerveau.boucleCerveau(env, {
             filEcrire, envoyerTelegram,
+            envoyerPush: (e, t, o) => notifierPush(e || env, t, o || {}),
             chargerAgenda: () => agendaCerveau(env),
             forcer: true,
           }));
@@ -7608,6 +7741,10 @@ export default {
               envoye = r.ok;
             }
           } catch (err) { envoye = false; }
+        }
+        if (url.searchParams.get("envoi") === "1" && env.DB) {
+          const rp = await notifierPush(env, texte, { titre: "JARVIS — brief du jour", tag: "brief" });
+          if (/envoye/.test(rp)) envoye = true;
         }
         return json({ ok: true, texte, envoye });
       } catch (e) {
@@ -8753,22 +8890,28 @@ export default {
   // Cron Cloudflare (si le deploiement active les triggers) : une etape par
   // minute sur la plus ancienne mission active, meme sans navigateur ouvert.
   async scheduled(event, env, ctx) {
-    // Chaque minute : routines a heure dite et rappels de taches par Telegram.
+    const push = (e, texte, options) => notifierPush(e || env, texte, options || {});
+    // Chaque minute : routines a heure dite et rappels de taches (Telegram et push).
     try { await routinesExecuter({ env }); } catch (e) { /* une routine ne casse jamais le cron */ }
-    try { await espaceAction({ env, envoyerTelegram }, { action: "rappels" }); } catch (e) { /* rappels facultatifs */ }
+    try { await espaceAction({ env, envoyerTelegram, envoyerPush: push }, { action: "rappels" }); } catch (e) { /* rappels facultatifs */ }
     // Toutes les 3 minutes au plus : mails importants (securite, rendez-vous,
     // reponse a une demande...). La veille ne casse jamais le cron.
     try {
-      await veilleGmail(env, { jetonGoogle, gmailLire, filEcrire, envoyerTelegram, rediger: redigerAlertesVeille, ouvrirBoucle: cerveau.boucleOuvrir });
+      await veilleGmail(env, {
+        jetonGoogle, gmailLire, filEcrire, envoyerTelegram, envoyerPush: push,
+        rediger: redigerAlertesVeille, ouvrirBoucle: cerveau.boucleOuvrir,
+      });
     } catch (e) { /* veille facultative */ }
     // Le cerveau : percevoir, décider, agir, réfléchir. Une passe toutes les
     // 5 minutes au plus ; il ne casse jamais le cron.
     try {
       await cerveau.boucleCerveau(env, {
-        filEcrire, envoyerTelegram,
+        filEcrire, envoyerTelegram, envoyerPush: push,
         chargerAgenda: () => agendaCerveau(env),
       });
     } catch (e) { /* cerveau facultatif */ }
+    // Brief du matin a 7 h et bilan du soir a 19 h, meme sans GitHub Actions.
+    try { await veilleQuotidienneCron(env, push); } catch (e) { /* brief facultatif */ }
     try {
       const liste = await agents.missionsLire(env, 10);
       // La plus ancienne active : sinon une mission neuve affame les autres.

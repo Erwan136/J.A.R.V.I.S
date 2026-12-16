@@ -622,6 +622,9 @@ export async function agir(env, ctx = {}, decisions = [], situation = {}) {
     if (typeof ctx.envoyerTelegram === "function") {
       try { await ctx.envoyerTelegram(env, "JARVIS — " + d.message); } catch (e) { /* Telegram facultatif */ }
     }
+    if (typeof ctx.envoyerPush === "function") {
+      try { await ctx.envoyerPush(env, "JARVIS — " + d.message, { tag: "cerveau-" + d.cle }); } catch (e) { /* push facultatif */ }
+    }
     const now = new Date().toISOString();
     if (d.boucle_id) {
       try {

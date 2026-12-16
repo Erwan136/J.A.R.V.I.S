@@ -178,7 +178,7 @@ test("v189 : oreille rapide (Groq d'abord) et secours vocal masculin", () => {
   const page = lire("../public/index.html");
   const sw = lire("../public/sw.js");
   const worker = lire("../worker.js");
-  assert.match(worker, /const VERSION = "v192"/);
+  assert.match(worker, /const VERSION = "v193"/);
   assert.match(worker, /if \(env\.GROQ_API_KEY\) \{\n    try \{\n      const texte = await transcrireGroq/, "Groq Whisper passe avant Gemini");
   assert.match(worker, /signal: AbortSignal\.timeout\(10000\)/, "l'appel Groq est borne");
   assert.match(worker, /thinkingConfig: \{ thinkingLevel: "low" \}/, "Gemini transcrit sans reflexion longue");
@@ -238,7 +238,7 @@ test("v192 : marées et fenêtre de session à Lancieux, sans clé", () => {
   const serveur = lire("../espace_serveur.js");
   const marees = lire("../marees.js");
   const session = lire("../session.js");
-  assert.match(worker, /const VERSION = "v192"/);
+  assert.match(worker, /const VERSION = "v193"/);
   assert.match(worker, /import \{ marees, mareesDonnees, demandeMarees, resumeMareesJour \} from "\.\/marees\.js"/);
   assert.match(worker, /import \{ fenetreSession \} from "\.\/session\.js"/);
   for (const nom of ["marees", "fenetre_session"]) {
@@ -260,8 +260,8 @@ test("v192 : marées et fenêtre de session à Lancieux, sans clé", () => {
   assert.match(serveur, /créneaux de session à Lancieux/);
   assert.match(page, /data-demande="Quelles sont les marées à Lancieux aujourd'hui \?"/);
   assert.match(page, /data-demande="Quand est la meilleure fenêtre pour naviguer à Lancieux ces trois prochains jours \?"/);
-  assert.match(page, /\?v=192/);
-  assert.match(sw, /\?v=192/);
+  assert.match(page, /\?v=193/);
+  assert.match(sw, /\?v=193/);
   assert.doesNotMatch(page, /\?v=191/);
 });
 
@@ -358,7 +358,7 @@ test("v182 : routines automatiques, rappels au cron et lecture du presse-papiers
   assert.match(serveur, /"lire_presse_papier"/);
   assert.match(worker, /routinesExecuter\(\{ env \}\)/);
   assert.match(worker, /action: "rappels"/);
-  assert.match(worker, /const VERSION = "v192"/);
+  assert.match(worker, /const VERSION = "v193"/);
   assert.match(espace, /function vueRoutines\(/);
   assert.match(espace, /data-vue="routines"/);
   assert.match(espace, /data-action="routine-preset"/);
@@ -390,7 +390,7 @@ test("v183 : relais Claude Code local (agent PC v5, worker, outils, interface)",
   assert.match(serveur, /statut NOT IN \('annulee', 'faite', 'erreur'\)/, "un resultat tardif n'ecrase pas un echec");
   assert.match(serveur, /export async function pcNoterVu\(/);
   assert.match(serveur, /export async function pcEnLigne\(/);
-  assert.match(worker, /const VERSION = "v192"/);
+  assert.match(worker, /const VERSION = "v193"/);
   assert.match(worker, /export function demandeClaude\(/);
   assert.match(worker, /export function promptRelaisClaude\(/);
   assert.match(worker, /async function demanderClaude\(/);
@@ -409,7 +409,7 @@ test("v184 : voix rétablie (Fish s3-pro-free + secours navigateur) et messages 
   const page = lire("../public/index.html");
   const sw = lire("../public/sw.js");
   const worker = lire("../worker.js");
-  assert.match(worker, /const VERSION = "v192"/);
+  assert.match(worker, /const VERSION = "v193"/);
   assert.match(worker, /export function modeleFish\(env\)/);
   assert.match(worker, /return "s3-pro-free"/);
   assert.match(worker, /const modele = modeleFish\(env\);/, "le modele gratuit actuel part dans l'en-tete Fish");
@@ -438,10 +438,10 @@ test("v186 : veille proactive des mails, alertes dans la conversation et notific
   const espace = lire("../public/espace.js");
   const coquille = lire("../public/coquille.js");
   const veille = lire("../veille.js");
-  assert.match(worker, /const VERSION = "v192"/);
+  assert.match(worker, /const VERSION = "v193"/);
   assert.match(worker, /import \{ veilleGmail \} from "\.\/veille\.js"/);
   assert.match(worker, /url\.pathname === "\/veille\/gmail"/);
-  assert.match(worker, /veilleGmail\(env, \{ jetonGoogle, gmailLire, filEcrire, envoyerTelegram, rediger: redigerAlertesVeille(?:, ouvrirBoucle: cerveau\.boucleOuvrir)? \}\)/, "le cron surveille les mails");
+  assert.match(worker, /veilleGmail\(env, \{\s*jetonGoogle, gmailLire, filEcrire, envoyerTelegram(?:, envoyerPush: push)?,\s*rediger: redigerAlertesVeille, ouvrirBoucle: cerveau\.boucleOuvrir,?\s*\}\)/, "le cron surveille les mails");
   assert.match(worker, /async function redigerAlertesVeille\(/);
   assert.match(worker, /messages de veille arrivent dans la conversation/);
   assert.match(veille, /export async function veilleGmail\(/);
@@ -460,7 +460,7 @@ test("v186 : veille proactive des mails, alertes dans la conversation et notific
   assert.match(coquille, /window\.coquilleOuvrirChat =/);
   assert.match(sw, /notificationclick/);
   assert.match(sw, /jarvis-coquille-v78/);
-  assert.match(page, /v192/);
+  assert.match(page, /v193/);
   assert.doesNotMatch(page, /v=186/);
 });
 
@@ -497,7 +497,7 @@ test("v187 : l'agent PC se télécharge et se lance sans passage manuel par Down
   const sw = lire("../public/sw.js");
   const cmd = lire("../public/Agent-PC.cmd");
   const rootCmd = lire("../../Agent-PC.cmd");
-  assert.match(worker, /const VERSION = "v192"/);
+  assert.match(worker, /const VERSION = "v193"/);
   assert.match(worker, /TELECHARGEMENTS_PUBLICS/);
   assert.match(worker, /"\/agent-pc\.py"/);
   assert.match(worker, /"\/Agent-PC\.cmd"/);
@@ -513,7 +513,7 @@ test("v187 : l'agent PC se télécharge et se lance sans passage manuel par Down
   assert.match(cmd, /agent_pc\.py --boucle/);
   assert.equal(lire("../public/agent-pc.py"), lire("../../agent_pc.py"), "le fichier servi est le vrai agent");
   assert.match(sw, /jarvis-coquille-v78/);
-  assert.match(page, /v192/);
+  assert.match(page, /v193/);
 });
 
 test("agent PC : si Python refuse le certificat du site, les requetes passent par Windows", (t) => {
@@ -682,4 +682,58 @@ test("v180 : l'agent refuse d'ouvrir un fichier avec ouvrir_dossier", (t) => {
   assert.match(r.stdout, /SF_FILE 0/);
   assert.match(r.stdout, /SF_DIR 1/);
   assert.match(r.stdout, /OK_DIR True/);
+});
+
+test("v193 : alertes push Web Push (application fermée) et briefs automatiques", () => {
+  const worker = lire("../worker.js");
+  const push = lire("../push.js");
+  const page = lire("../public/index.html");
+  const sw = lire("../public/sw.js");
+  const espace = lire("../public/espace.js");
+  const veille = lire("../veille.js");
+  const cerveau = lire("../cerveau.js");
+  const serveur = lire("../espace_serveur.js");
+  const dimensions = lire("../dimensions.js");
+  assert.match(worker, /const VERSION = "v193"/);
+  assert.match(worker, /import \{[^}]*envoyerPush[^}]*\} from "\.\/push\.js"/);
+  assert.match(push, /export async function chiffrerPush\(/);
+  assert.match(push, /export async function signerVapid\(/);
+  assert.match(push, /export async function genererClesVapid\(/);
+  assert.match(push, /export async function envoyerPush\(/);
+  assert.match(push, /"aes128gcm"/);
+  assert.match(push, /"HKDF"/);
+  assert.match(push, /push_abonnements/);
+  assert.match(push, /push_cles/);
+  for (const route of ["/push/cle", "/push/etat", "/push/abonner", "/push/desabonner", "/push/essai"]) {
+    assert.match(worker, new RegExp('url\\.pathname === "' + route.replace(/\//g, "\\/") + '"'));
+  }
+  assert.match(worker, /async function notifierPush\(/);
+  assert.match(worker, /async function veilleQuotidienneCron\(/);
+  assert.match(worker, /veilleQuotidienneCron\(env, push\)/);
+  assert.match(worker, /export \{[^}]*veilleQuotidienneCron \};/);
+  assert.match(dimensions, /const briefQuotidien = type === "matin" \|\| type === "soir"/);
+  assert.match(worker, /r\.envoye \|\| r\.type === "silence" \|\| r\.raison === "déjà dit"/);
+  assert.match(worker, /envoyerPush: push/);
+  assert.match(worker, /quotidien_" \+ type/);
+  assert.match(worker, /h === 7 \? "matin" : \(h === 19 \? "soir" : ""\)/);
+  assert.match(sw, /addEventListener\("push"/);
+  assert.match(sw, /showNotification\(/);
+  assert.match(sw, /e\.notification\.data/);
+  assert.match(espace, /data-action="push"/);
+  assert.match(espace, /data-action="push-test"/);
+  assert.match(espace, /data-action="push-off"/);
+  assert.match(espace, /\/push\/desabonner/);
+  assert.match(espace, /async function verifierPush\(/);
+  assert.match(espace, /async function desactiverPush\(/);
+  assert.match(espace, /pushManager\.subscribe\(/);
+  assert.match(espace, /\/push\/abonner/);
+  assert.match(espace, /\/push\/essai/);
+  assert.match(espace, /applicationServerKey/);
+  assert.match(veille, /ctx\.envoyerPush/);
+  assert.match(cerveau, /ctx\.envoyerPush/);
+  assert.match(serveur, /ctx\.envoyerPush/);
+  assert.match(dimensions, /ctx\.envoyerPush/);
+  assert.match(page, /\?v=193/);
+  assert.match(sw, /\?v=193/);
+  assert.doesNotMatch(page, /\?v=192/);
 });
