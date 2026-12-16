@@ -545,9 +545,9 @@
     .md { font-size: 14.5px; }
   }
 </style>
-<link rel="stylesheet" href="espace.css?v=188" />
-<link rel="stylesheet" href="coquille.css?v=188" />
-<link rel="stylesheet" href="bureau.css?v=188" />
+<link rel="stylesheet" href="espace.css?v=189" />
+<link rel="stylesheet" href="coquille.css?v=189" />
+<link rel="stylesheet" href="bureau.css?v=189" />
 </head>
 <body>
 <button id="disposition-flottant" type="button" title="mise en page de l'accueil">☷</button>
@@ -564,13 +564,13 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v188 &middot; automatique</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v189 &middot; automatique</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="matiere-bouton" type="button" title="dossiers et mes chats Gemini">Dossiers</button>
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
     <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="demander une modification de JARVIS" style="display:none">✎<i id="nb-props" hidden></i></button>
-    <a class="hud-bouton" href="/atelier_page?v=188" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
+    <a class="hud-bouton" href="/atelier_page?v=189" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
     <button class="hud-bouton" id="questionnaire-bouton" type="button" title="questionnaire de configuration">📋</button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <a class="hud-bouton" href="/agents_page" title="agents IA" style="text-decoration:none">🤖</a>
@@ -853,7 +853,7 @@
   <div class="panneau">
     <div class="panneau-tete">
       <b>Modifications du code</b>
-      <a href="/atelier_page?v=188" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
+      <a href="/atelier_page?v=189" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
       <button id="fermer-propositions" type="button" title="fermer">✕</button>
     </div>
     <form class="demande-agent" id="demande-agent">
@@ -1993,7 +1993,10 @@ const AVANCE = 3;
    navigateur lit la phrase avec sa propre synthese francaise. La voix ne
    reste jamais muette a cause d'un service externe. */
 let ttsServeurKo = 0;
-const TTS_PAUSE_MS = 60000;
+// Panne reseau/timeout : 60 s avant de retenter Fish (chaque essai coute
+// jusqu'a 9 s). Erreur HTTP rapide : nouvel essai apres 15 s.
+let ttsPauseMs = 60000;
+const TTS_PAUSE_HTTP_MS = 15000;
 
 function voixNavigateurDispo() {
   return typeof window !== "undefined" && !!window.speechSynthesis
@@ -2001,13 +2004,25 @@ function voixNavigateurDispo() {
 }
 
 let voixFrChoisie = null;
+// Voix francaises masculines connues (iOS/macOS : Thomas, Henri ; Windows/Edge :
+// Microsoft Paul, Microsoft Henri, Microsoft Claude...). Le secours ne doit
+// jamais prendre une voix de femme par defaut.
+const VOIX_HOMMES = /\b(thomas|henri|paul|nicolas|georges|daniel|jacques|jean|pascal|olivier|gilles|claude|yves|remy|louis|antoine|alexandre|pierre|vincent|maxime|simon|victor|adrien|romain|hugo|arthur|jules|benjamin|lucas|male|homme)\b/i;
+function estVoixHomme(v) {
+  return !!v && VOIX_HOMMES.test(String(v.name || ""));
+}
 function voixFrancaise() {
   if (!voixNavigateurDispo()) return null;
   try {
     const voix = window.speechSynthesis.getVoices() || [];
-    if (voixFrChoisie && voix.indexOf(voixFrChoisie) >= 0) return voixFrChoisie;
-    voixFrChoisie = voix.find((v) => /^fr[-_]/i.test(String(v.lang || "")) && v.localService)
-      || voix.find((v) => /^fr/i.test(String(v.lang || ""))) || null;
+    let fr = voix.filter((v) => /^fr([-_]|$)/i.test(String(v.lang || "")));
+    if (!fr.length) fr = voix.filter((v) => /^fr/i.test(String(v.lang || "")));
+    if (!fr.length) return null;
+    const homme = fr.find((v) => estVoixHomme(v) && v.localService) || fr.find((v) => estVoixHomme(v));
+    if (homme) { voixFrChoisie = homme; return homme; }
+    if (!voixFrChoisie || fr.indexOf(voixFrChoisie) < 0) {
+      voixFrChoisie = fr.find((v) => v.localService) || fr[0] || null;
+    }
     return voixFrChoisie;
   } catch (e) { return null; }
 }
@@ -2024,8 +2039,9 @@ function parlerNavigateur(texte) {
       u.lang = "fr-FR";
       const v = voixFrancaise();
       if (v) u.voice = v;
-      u.rate = 1.03;
-      u.pitch = 1;
+      u.rate = 1.04;
+      // Voix de secours : hauteur plus grave quand aucune voix masculine n'existe.
+      u.pitch = estVoixHomme(v) ? 1 : 0.8;
       u.onend = terminer;
       u.onerror = terminer;
       minuteur = setTimeout(terminer, Math.min(90000, 2000 + phrase.length * 140));
@@ -2035,27 +2051,49 @@ function parlerNavigateur(texte) {
   });
 }
 
+// Deux syntheses Fish a la fois au maximum : le modele gratuit limite la
+// concurrence, et trop de requetes simultanees ralentissent la premiere phrase.
+const TTS_FILE_MAX = 2;
+let ttsEnCours = 0;
+const ttsFile = [];
+function dansFileTts(tache) {
+  return new Promise((ok, ko) => {
+    const lancer = (annule) => {
+      if (annule) { ok(null); return; }
+      ttsEnCours++;
+      Promise.resolve().then(tache).then(ok, ko).finally(() => {
+        ttsEnCours--;
+        const suivante = ttsFile.shift();
+        if (suivante) suivante(false);
+      });
+    };
+    if (ttsEnCours < TTS_FILE_MAX) lancer(false);
+    else ttsFile.push(lancer);
+  });
+}
+
 function chargerTts(texte) {
   const cle = String(texte || "").trim();
   if (!cle) return Promise.resolve(null);
   if (cacheTts.has(cle)) return cacheTts.get(cle);
-  if (ttsServeurKo && Date.now() - ttsServeurKo < TTS_PAUSE_MS) return Promise.resolve(null);
-  const options = {};
-  try { if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) options.signal = AbortSignal.timeout(8000); } catch (e) {}
-  const p = fetch("tts?t=" + encodeURIComponent(cle), options)
-    .then((r) => {
-      if (!r.ok) {
-        ttsServeurKo = Date.now();
-        cacheTts.delete(cle);
-        return null;
-      }
-      ttsServeurKo = 0;
-      return r.arrayBuffer();
-    })
+  if (ttsServeurKo && Date.now() - ttsServeurKo < ttsPauseMs) return Promise.resolve(null);
+  const p = dansFileTts(async () => {
+    if (ttsServeurKo && Date.now() - ttsServeurKo < ttsPauseMs) return null;
+    const options = {};
+    try { if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) options.signal = AbortSignal.timeout(9000); } catch (e) {}
+    const r = await fetch("tts?t=" + encodeURIComponent(cle), options);
+    if (!r.ok) { ttsServeurKo = Date.now(); ttsPauseMs = TTS_PAUSE_HTTP_MS; return null; }
+    ttsServeurKo = 0;
+    return r.arrayBuffer();
+  })
     .catch(() => {
       ttsServeurKo = Date.now();
-      cacheTts.delete(cle);
+      ttsPauseMs = 60000;
       return null;
+    })
+    .then((brut) => {
+      if (!brut || !brut.byteLength) { cacheTts.delete(cle); return null; }
+      return brut;
     });
   cacheTts.set(cle, p);
   if (cacheTts.size > 60) {
@@ -2130,6 +2168,10 @@ function echoDeLaVoix(dit) {
 
 function couper() {
   lectureId++;
+  // Les syntheses en attente pour l'ancienne reponse ne doivent pas occuper
+  // les places de la nouvelle.
+  const enAttente = ttsFile.splice(0);
+  enAttente.forEach((lancer) => { try { lancer(true); } catch (e) {} });
   try { if (voixNavigateurDispo()) window.speechSynthesis.cancel(); } catch (e) {}
   if (!lecteur) return;
   try { if (lecteur.stop) lecteur.stop(); else lecteur.pause(); } catch (e) {}
@@ -2196,7 +2238,7 @@ function decouper(texte) {
   let reste = String(texte || "").replace(/[#*_>`|]/g, " ").replace(/\s+/g, " ").trim();
   let premier = true;
   while (reste.length) {
-    const maxi = premier ? 90 : 220;
+    const maxi = premier ? 70 : 160;
     if (reste.length <= maxi) { morceaux.push(reste); break; }
     let coupe = reste.lastIndexOf(". ", maxi);
     if (coupe < maxi * 0.4) coupe = reste.lastIndexOf(", ", maxi);
@@ -2248,6 +2290,17 @@ function voixContinue() {
   const dire = (phrase) => {
     const cle = String(phrase || "").trim();
     if (cle.length < 2 || mien !== lectureId) return;
+    // Une phrase longue (poussee d'un bloc) est coupee elle aussi : la
+    // premiere synthese part plus vite et la voix demarre sans attendre.
+    if (cle.length > 95) {
+      let coupe = cle.lastIndexOf(", ", 90);
+      if (coupe < 35) coupe = cle.lastIndexOf(" ", 90);
+      if (coupe > 25) {
+        dire(cle.slice(0, coupe));
+        dire(cle.slice(coupe + 1));
+        return;
+      }
+    }
     chargerTts(cle);
     chaine = chaine.then(async () => {
       if (mien !== lectureId) return;
@@ -2269,9 +2322,12 @@ function voixContinue() {
       reste = "";
       return;
     }
-    if (reste.length > 180) {
-      const coupe = reste.lastIndexOf(" ", 180);
-      if (coupe > 60) {
+    // Phrases courtes : Fish synthetise plus vite un petit morceau, et la
+    // premiere phrase part des qu'elle est dite au lieu d'attendre la fin.
+    if (reste.length > 90) {
+      let coupe = reste.lastIndexOf(", ", 90);
+      if (coupe < 35) coupe = reste.lastIndexOf(" ", 90);
+      if (coupe > 25) {
         dire(reste.slice(0, coupe));
         reste = reste.slice(coupe + 1);
       }
@@ -4544,15 +4600,19 @@ document.addEventListener("visibilitychange", () => {
 
 // Le navigateur enregistre en webm/opus ou en mp4 ; Gemini ne lit pas tous ces
 // formats. On convertit toujours en WAV mono 16 kHz, garanti et plus leger.
+let ctxDecodage = null;
 async function audioEnWav(blob) {
   try {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx || !window.OfflineAudioContext) return blob;
-    const ctx = new Ctx();
+    // Contexte reutilise : creer un AudioContext a chaque phrase coute cher
+    // sur telephone et peut rester suspendu.
+    if (!ctxDecodage) ctxDecodage = new Ctx();
+    const ctx = ctxDecodage;
+    if (ctx.state === "suspended") { try { ctx.resume().catch(() => {}); } catch (e) {} }
     const donnees = await new Promise((ok, ko) => {
       blob.arrayBuffer().then((ab) => ctx.decodeAudioData(ab, ok, ko)).catch(ko);
     });
-    try { ctx.close(); } catch (e) {}
     const taux = 16000;
     const n = Math.max(1, Math.round((donnees.duration || 0.2) * taux));
     const hors = new OfflineAudioContext(1, n, taux);
@@ -6100,9 +6160,9 @@ else verifierAcces();
 })();
 </script>
 <button type="button" id="jarvis-alerte-banniere" hidden style="position:fixed;right:18px;bottom:18px;z-index:99999;max-width:min(380px,calc(100vw - 36px));padding:12px 14px;border-radius:12px;background:#1c1a17;color:#f6f1e7;border:1px solid rgba(245,196,111,.45);box-shadow:0 10px 30px rgba(0,0,0,.28);font:14px/1.45 system-ui,sans-serif;text-align:left;cursor:pointer;"></button>
-<script src="espace.js?v=188"></script>
-<script src="coquille.js?v=188"></script>
-<script src="bureau.js?v=188"></script>
+<script src="espace.js?v=189"></script>
+<script src="coquille.js?v=189"></script>
+<script src="bureau.js?v=189"></script>
 <script>
 async function viderHistorique() {
   if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;

@@ -531,7 +531,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v188";
+const VERSION = "v189";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -3775,6 +3775,9 @@ async function propositionsTable(env) {
 // pour que l'agent de code ne travaille pas sur une demande deformee.
 let agentEtape = null;
 let derniereTranscription = null;
+// Dernier essai de voix serveur (Fish Audio), lisible dans /health pour
+// diagnostiquer une panne de voix sans ouvrir la console Cloudflare.
+let derniereVoix = null;
 let demandeOriginelle = "";
 // Derniere capture jointe a la demande : elle part avec la proposition pour que
 // l'agent de code voie le bug au lieu de le deviner.
@@ -6019,7 +6022,9 @@ function wavEssai() {
 async function transcrireGemini(base64, mime, env, attente) {
   const modele = env.GEMINI_STT_MODEL || "gemini-3.5-flash-lite";
   const url = "https://generativelanguage.googleapis.com/v1beta/models/"
-    + modele + ":generateContent?key=" + env.GEMINI_API_KEY;
+    + modele + ":generateContent?key=" + (clesGemini(env)[0] || "");
+  // Gemini 3 : reflexion minimale ; anciens modeles : pas de reflexion.
+  const reflexion = /gemini-3/i.test(modele) ? { thinkingLevel: "low" } : { thinkingBudget: 0 };
   const corps = {
     systemInstruction: {
       parts: [{
@@ -6033,7 +6038,7 @@ async function transcrireGemini(base64, mime, env, attente) {
         { inlineData: { mimeType: mime, data: base64 } },
       ],
     }],
-    generationConfig: { temperature: 0, maxOutputTokens: 400 },
+    generationConfig: { temperature: 0, maxOutputTokens: 400, thinkingConfig: reflexion },
   };
   const r = await fetchGemini(env, url, {
     method: "POST",
@@ -6066,37 +6071,51 @@ async function transcrireGroq(base64, mime, env) {
     method: "POST",
     headers: { "Authorization": "Bearer " + env.GROQ_API_KEY },
     body: forme,
+    signal: AbortSignal.timeout(10000),
   });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error("Groq stt " + r.status + " " + JSON.stringify(data).slice(0, 160));
   return String(data.text || "").trim();
 }
 
-// Gemini d'abord ; si la cle Gemini est absente ou saturee (429), on passe par Groq Whisper.
-// Un plafond dur evite qu'une transcription reste pendue une minute dans l'interface.
-async function transcrire(base64, mime, env, attente) {
-  const limite = new Promise((_, rej) => setTimeout(() => rej(new Error("transcription trop lente (plus de 30 s) : reessaie avec un enregistrement plus court")), 30000));
-  return Promise.race([transcrireSansLimite(base64, mime, env, attente), limite]);
+// Groq Whisper d'abord quand la cle existe : environ une seconde, contre
+// jusqu'a 8 s de timeout pour Gemini. Gemini reste l'oreille de secours.
+// Un plafond dur evite qu'une transcription reste pendue dans l'interface.
+async function transcrire(base64, mime, env, attente, trace) {
+  let minuteur = null;
+  const limite = new Promise((_, rej) => {
+    minuteur = setTimeout(() => rej(new Error("transcription trop lente (plus de 30 s) : reessaie avec un enregistrement plus court")), 30000);
+  });
+  try {
+    return await Promise.race([transcrireSansLimite(base64, mime, env, attente, trace), limite]);
+  } finally {
+    if (minuteur) clearTimeout(minuteur);
+  }
 }
 
-async function transcrireSansLimite(base64, mime, env, attente) {
-  let erreurGemini = null;
-  if (clesGemini(env).length) {
-    try {
-      return await transcrireGemini(base64, mime, env, attente);
-    } catch (e) {
-      erreurGemini = e;
-    }
-  }
+async function transcrireSansLimite(base64, mime, env, attente, trace) {
+  const noter = (fournisseur) => { if (trace) trace.fournisseur = fournisseur; };
+  let erreurGroq = null;
   if (env.GROQ_API_KEY) {
     try {
-      return await transcrireGroq(base64, mime, env);
+      const texte = await transcrireGroq(base64, mime, env);
+      noter("groq");
+      return texte;
     } catch (e) {
-      const avant = erreurGemini ? String((erreurGemini && erreurGemini.message) || erreurGemini) + " ; " : "";
+      erreurGroq = e;
+    }
+  }
+  if (clesGemini(env).length) {
+    try {
+      const texte = await transcrireGemini(base64, mime, env, attente);
+      noter("gemini");
+      return texte;
+    } catch (e) {
+      const avant = erreurGroq ? String((erreurGroq && erreurGroq.message) || erreurGroq) + " ; " : "";
       throw new Error(avant + String((e && e.message) || e));
     }
   }
-  if (erreurGemini) throw erreurGemini;
+  if (erreurGroq) throw erreurGroq;
   throw new Error("aucune cle de transcription (GEMINI_API_KEY ou GROQ_API_KEY)");
 }
 
@@ -6110,33 +6129,73 @@ export function modeleFish(env) {
 }
 
 async function demanderAFish(texte, env) {
-  if (!env.FISH_API_KEY) throw new Error("FISH_API_KEY manquant");
-  if (!env.FISH_VOICE_ID) throw new Error("FISH_VOICE_ID manquant");
-  const modele = modeleFish(env);
-  const corpsFish = {
-    text: texte,
-    reference_id: env.FISH_VOICE_ID,
-    format: "mp3",
-    chunk_length: 150,
+  const debut = Date.now();
+  const noter = (ok, statut, modele, erreur) => {
+    derniereVoix = {
+      ok: !!ok,
+      statut: Number(statut) || 0,
+      modele: String(modele || ""),
+      erreur: String(erreur || "").slice(0, 60),
+      ms: Date.now() - debut,
+      quand: new Date().toISOString(),
+    };
   };
-  // Fish refuse latency "low" sur s3-pro-free (docs Fish Audio du 2/12/2026) :
-  // on ne l'envoie que pour un modele paye.
-  if (modele !== "s3-pro-free") corpsFish.latency = "low";
-  const r = await fetch("https://api.fish.audio/v1/tts", {
-    method: "POST",
-    headers: {
-      Authorization: "Bearer " + env.FISH_API_KEY,
-      "Content-Type": "application/json",
-      model: modele,
-    },
-    body: JSON.stringify(corpsFish),
-    signal: AbortSignal.timeout(20000),
-  });
-  if (!r.ok) {
-    const detail = await r.text();
-    throw new Error("Fish " + r.status + " " + detail.slice(0, 200));
+  if (!env.FISH_API_KEY) {
+    noter(false, 0, modeleFish(env), "cle Fish absente");
+    throw new Error("FISH_API_KEY manquant");
   }
-  return await r.arrayBuffer();
+  if (!env.FISH_VOICE_ID) {
+    noter(false, 0, modeleFish(env), "voix Fish absente");
+    throw new Error("FISH_VOICE_ID manquant");
+  }
+  const modele = modeleFish(env);
+  // Si un FISH_MODEL explicite echoue (ancien modele paye, credit epuise...),
+  // on retente le modele gratuit actuel avant de perdre la voix de Jarvis.
+  const essais = modele === "s3-pro-free" ? ["s3-pro-free"] : [modele, "s3-pro-free"];
+  let dernier = null;
+  for (let i = 0; i < essais.length; i++) {
+    const m = essais[i];
+    // Le repli payant -> gratuit doit tenir dans le timeout client (9 s).
+    const delaiMs = essais.length > 1 ? (i === 0 ? 4500 : 3500) : 8000;
+    const corpsFish = {
+      text: texte,
+      reference_id: env.FISH_VOICE_ID,
+      format: "mp3",
+      chunk_length: 150,
+      language: "fr",
+    };
+    // Fish refuse latency "low" sur s3-pro-free (docs Fish Audio du 2/12/2026) :
+    // on ne l'envoie que pour un modele paye.
+    if (modele !== "s3-pro-free" && m !== "s3-pro-free") corpsFish.latency = "low";
+    let r = null;
+    let audio = null;
+    try {
+      r = await fetch("https://api.fish.audio/v1/tts", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + env.FISH_API_KEY,
+          "Content-Type": "application/json",
+          model: m,
+        },
+        body: JSON.stringify(corpsFish),
+        signal: AbortSignal.timeout(delaiMs),
+      });
+      if (r.ok) audio = await r.arrayBuffer();
+    } catch (e) {
+      const delai = /abort|timeout/i.test(String((e && (e.name + " " + e.message)) || e));
+      dernier = { statut: 0, erreur: delai ? "delai" : "reseau" };
+      noter(false, 0, m, dernier.erreur);
+      continue;
+    }
+    if (audio) {
+      noter(true, r.status, m, "");
+      return audio;
+    }
+    const detail = await r.text().catch(() => "");
+    dernier = { statut: r.status, erreur: detail.slice(0, 200) };
+    noter(false, r.status, m, "Fish " + r.status);
+  }
+  throw new Error("Fish " + ((dernier && dernier.statut) || 0) + " " + ((dernier && dernier.erreur) || ""));
 }
 
 async function geminiDim(env, prompt, opts) {
@@ -7201,7 +7260,24 @@ export default {
     if (url.pathname === "/health") {
       // Sans connexion : juste de quoi verifier un deploiement, rien de prive.
       if (!(await accesAutorise(request, url, env))) {
-        return json({ ok: true, version: VERSION, automatique: true, serper: !!env.SERPER_API_KEY });
+        // Diagnostics non sensibles : etat de la voix Fish et de l'oreille,
+        // derniers essais (statut, duree, fournisseur), sans aucun secret.
+        return json({
+          ok: true,
+          version: VERSION,
+          automatique: true,
+          serper: !!env.SERPER_API_KEY,
+          voix: {
+            configuree: !!(env.FISH_API_KEY && env.FISH_VOICE_ID),
+            modele: modeleFish(env),
+            derniere: derniereVoix ? { ok: derniereVoix.ok, statut: derniereVoix.statut, ms: derniereVoix.ms } : null,
+          },
+          oreille: {
+            groq: !!env.GROQ_API_KEY,
+            gemini: clesGemini(env).length > 0,
+            derniere: derniereTranscription ? { ms: derniereTranscription.ms, fournisseur: derniereTranscription.fournisseur } : null,
+          },
+        });
       }
       await quotaCharger(env);
       let ecoleInfo = null;
@@ -7825,8 +7901,9 @@ export default {
         const mime = String(o.mime || "audio/mp4").split(";")[0];
         if (!data) return json({ erreur: "audio vide" }, 400);
         const t0 = Date.now();
-        const texte = await transcrire(data, mime, env, attente);
-        derniereTranscription = { ms: Date.now() - t0, caracteres: texte.length, quand: new Date().toISOString() };
+        const trace = {};
+        const texte = await transcrire(data, mime, env, attente, trace);
+        derniereTranscription = { ms: Date.now() - t0, caracteres: texte.length, quand: new Date().toISOString(), fournisseur: trace.fournisseur || "" };
         console.log("stt " + Math.round(data.length / 1024) + " Ko -> " + texte.length + " car. en " + (Date.now() - t0) + " ms");
         return json({ texte });
       } catch (e) {

@@ -1159,14 +1159,19 @@ test("porte : la connexion, les icones et le webhook Telegram restent ouverts", 
   }
 });
 
-test("porte : /health sans session ne montre que la version", async () => {
-  const env = { DB: fauxDbComplet(), SERPER_API_KEY: "s" };
+test("porte : /health sans session montre la version et des diagnostics non sensibles", async () => {
+  const env = { DB: fauxDbComplet(), SERPER_API_KEY: "s", GROQ_API_KEY: "g", GEMINI_API_KEY: "m", FISH_API_KEY: "f", FISH_VOICE_ID: "v" };
   const r = await worker.fetch(new Request("https://jarvis.test/health"), env, {});
   assert.equal(r.status, 200);
   const d = await r.json();
-  assert.deepEqual(Object.keys(d).sort(), ["automatique", "ok", "serper", "version"]);
+  assert.deepEqual(Object.keys(d).sort(), ["automatique", "ok", "oreille", "serper", "version", "voix"]);
   assert.equal(d.automatique, true);
   assert.equal(d.serper, true);
+  assert.equal(d.voix.configuree, true);
+  assert.equal(d.voix.modele, "s3-pro-free");
+  assert.equal(d.voix.derniere, null);
+  assert.equal(d.oreille.groq, true);
+  assert.equal(d.oreille.gemini, true);
 });
 
 test("porte : le script de la page de connexion se compile", async () => {
@@ -1410,6 +1415,75 @@ test("v184 : Fish Audio utilise le modele gratuit actuel s3-pro-free", async () 
     assert.equal(r2.status, 200);
     assert.equal(vus[1].headers.model, "s3-pro");
     assert.equal(JSON.parse(vus[1].body).latency, "low", "un modele paye garde latency low");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("v189 : si le modele Fish configure echoue, la voix de Jarvis est retentee sur s3-pro-free", async () => {
+  const original = globalThis.fetch;
+  const vus = [];
+  globalThis.fetch = async (url, init) => {
+    vus.push({ url: String(url), headers: (init && init.headers) || {}, body: String((init && init.body) || "") });
+    if (vus.length === 1) return new Response('{"message":"insufficient credit"}', { status: 402 });
+    return new Response(new Uint8Array([4, 5, 6]), { status: 200, headers: { "Content-Type": "audio/mpeg" } });
+  };
+  try {
+    const env = { DB: fauxDbComplet(), APP_TOKEN: "jeton-test", FISH_API_KEY: "fish-test", FISH_VOICE_ID: "voix-test", FISH_MODEL: "s3-pro" };
+    const r = await worker.fetch(new Request("https://jarvis.test/tts?t=Bonjour", { headers: { "X-Token": "jeton-test" } }), env, { waitUntil: () => {} });
+    assert.equal(r.status, 200);
+    assert.equal(vus.length, 2);
+    assert.equal(vus[0].headers.model, "s3-pro");
+    assert.equal(vus[1].headers.model, "s3-pro-free");
+    const corps = JSON.parse(vus[1].body);
+    assert.equal(corps.reference_id, "voix-test", "la voix de Jarvis est gardee");
+    assert.ok(!("latency" in corps), "pas de latency low sur le modele gratuit");
+    assert.equal(corps.language, "fr");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("v189 : l'oreille passe par Groq Whisper d'abord et Gemini en secours", async () => {
+  const original = globalThis.fetch;
+  const vus = [];
+  const audio = Buffer.from("RIFF....WAVE").toString("base64");
+  let groqOk = true;
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    vus.push({ url: u, body: init && init.body });
+    if (u.includes("api.groq.com")) {
+      if (!groqOk) return new Response("panne", { status: 503 });
+      return new Response(JSON.stringify({ text: "bonjour jarvis" }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "secours gemini" }] } }] }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  try {
+    const env = { DB: fauxDbComplet(), APP_TOKEN: "jeton-test", GROQ_API_KEY: "groq-test", GEMINI_API_KEY: "gem-test" };
+    const ctx = { waitUntil: () => {} };
+    const req = () => new Request("https://jarvis.test/stt", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Token": "jeton-test" },
+      body: JSON.stringify({ audio, mime: "audio/wav" }),
+    });
+    const r = await worker.fetch(req(), env, ctx);
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).texte, "bonjour jarvis");
+    assert.equal(vus.length, 1);
+    assert.match(vus[0].url, /api\.groq\.com\/openai\/v1\/audio\/transcriptions/);
+    assert.equal(vus[0].body.get("model"), "whisper-large-v3-turbo");
+
+    groqOk = false;
+    const r2 = await worker.fetch(req(), env, ctx);
+    assert.equal(r2.status, 200);
+    assert.equal((await r2.json()).texte, "secours gemini");
+    const gem = vus.find((v) => String(v.url).includes("generativelanguage"));
+    assert.ok(gem, "Gemini prend le relais quand Groq echoue");
+    const corps = JSON.parse(gem.body);
+    assert.equal(corps.generationConfig.thinkingConfig.thinkingLevel, "low");
+
+    const sante = await (await worker.fetch(new Request("https://jarvis.test/health"), env, ctx)).json();
+    assert.equal(sante.oreille.derniere.fournisseur, "gemini");
   } finally {
     globalThis.fetch = original;
   }
