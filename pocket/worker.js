@@ -531,7 +531,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v189";
+const VERSION = "v190";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -6128,6 +6128,12 @@ export function modeleFish(env) {
   return choisi;
 }
 
+// Voix Fish : le Worker a historiquement FISH_VOICE_ID ; le script Windows
+// utilise aussi FISH_VOICE_FR pour la voix francaise. On accepte les deux.
+export function voixFish(env) {
+  return String((env && (env.FISH_VOICE_ID || env.FISH_VOICE_FR || env.FISH_VOICE)) || "").trim();
+}
+
 async function demanderAFish(texte, env) {
   const debut = Date.now();
   const noter = (ok, statut, modele, erreur) => {
@@ -6144,9 +6150,10 @@ async function demanderAFish(texte, env) {
     noter(false, 0, modeleFish(env), "cle Fish absente");
     throw new Error("FISH_API_KEY manquant");
   }
-  if (!env.FISH_VOICE_ID) {
+  const voix = voixFish(env);
+  if (!voix) {
     noter(false, 0, modeleFish(env), "voix Fish absente");
-    throw new Error("FISH_VOICE_ID manquant");
+    throw new Error("FISH_VOICE_ID (ou FISH_VOICE_FR) manquant");
   }
   const modele = modeleFish(env);
   // Si un FISH_MODEL explicite echoue (ancien modele paye, credit epuise...),
@@ -6159,7 +6166,7 @@ async function demanderAFish(texte, env) {
     const delaiMs = essais.length > 1 ? (i === 0 ? 4500 : 3500) : 8000;
     const corpsFish = {
       text: texte,
-      reference_id: env.FISH_VOICE_ID,
+      reference_id: voix,
       format: "mp3",
       chunk_length: 150,
       language: "fr",
@@ -7268,7 +7275,9 @@ export default {
           automatique: true,
           serper: !!env.SERPER_API_KEY,
           voix: {
-            configuree: !!(env.FISH_API_KEY && env.FISH_VOICE_ID),
+            configuree: !!(env.FISH_API_KEY && voixFish(env)),
+            cle: !!env.FISH_API_KEY,
+            voiceId: !!voixFish(env),
             modele: modeleFish(env),
             derniere: derniereVoix ? { ok: derniereVoix.ok, statut: derniereVoix.statut, ms: derniereVoix.ms } : null,
           },
@@ -7314,7 +7323,7 @@ export default {
           return f ? { nom: f.nom, modele: f.modele } : null;
         })(),
         fish: !!env.FISH_API_KEY,
-        voix: !!env.FISH_VOICE_ID,
+        voix: !!voixFish(env),
         memoire: !!env.DB,
         google,
         googleErreur,

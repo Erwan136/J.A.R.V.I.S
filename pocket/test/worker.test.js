@@ -1168,6 +1168,8 @@ test("porte : /health sans session montre la version et des diagnostics non sens
   assert.equal(d.automatique, true);
   assert.equal(d.serper, true);
   assert.equal(d.voix.configuree, true);
+  assert.equal(d.voix.cle, true);
+  assert.equal(d.voix.voiceId, true);
   assert.equal(d.voix.modele, "s3-pro-free");
   assert.equal(d.voix.derniere, null);
   assert.equal(d.oreille.groq, true);
@@ -1439,6 +1441,28 @@ test("v189 : si le modele Fish configure echoue, la voix de Jarvis est retentee 
     assert.equal(corps.reference_id, "voix-test", "la voix de Jarvis est gardee");
     assert.ok(!("latency" in corps), "pas de latency low sur le modele gratuit");
     assert.equal(corps.language, "fr");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("v190 : la voix Fish accepte FISH_VOICE_FR quand FISH_VOICE_ID manque", async () => {
+  const original = globalThis.fetch;
+  const vus = [];
+  globalThis.fetch = async (url, init) => {
+    vus.push({ headers: (init && init.headers) || {}, body: String((init && init.body) || "") });
+    return new Response(new Uint8Array([7, 8]), { status: 200, headers: { "Content-Type": "audio/mpeg" } });
+  };
+  try {
+    const env = { DB: fauxDbComplet(), APP_TOKEN: "jeton-test", FISH_API_KEY: "fish-test", FISH_VOICE_FR: "voix-fr-test" };
+    const r = await worker.fetch(new Request("https://jarvis.test/tts?t=Bonjour", { headers: { "X-Token": "jeton-test" } }), env, { waitUntil: () => {} });
+    assert.equal(r.status, 200);
+    assert.equal(vus.length, 1);
+    assert.equal(JSON.parse(vus[0].body).reference_id, "voix-fr-test");
+    const sante = await (await worker.fetch(new Request("https://jarvis.test/health"), env, {})).json();
+    assert.equal(sante.voix.cle, true);
+    assert.equal(sante.voix.voiceId, true);
+    assert.equal(sante.voix.derniere.ok, true);
   } finally {
     globalThis.fetch = original;
   }
