@@ -178,7 +178,7 @@ test("v189 : oreille rapide (Groq d'abord) et secours vocal masculin", () => {
   const page = lire("../public/index.html");
   const sw = lire("../public/sw.js");
   const worker = lire("../worker.js");
-  assert.match(worker, /const VERSION = "v191"/);
+  assert.match(worker, /const VERSION = "v192"/);
   assert.match(worker, /if \(env\.GROQ_API_KEY\) \{\n    try \{\n      const texte = await transcrireGroq/, "Groq Whisper passe avant Gemini");
   assert.match(worker, /signal: AbortSignal\.timeout\(10000\)/, "l'appel Groq est borne");
   assert.match(worker, /thinkingConfig: \{ thinkingLevel: "low" \}/, "Gemini transcrit sans reflexion longue");
@@ -229,6 +229,40 @@ test("v191 : air, mer, carburants, crypto, météo enrichie et compétences loca
   assert.match(competences, /export function joursFeries\(/);
   assert.match(competences, /export function resoudreHasard\(/);
   assert.match(espace, /on est le combien/);
+});
+
+test("v192 : marées et fenêtre de session à Lancieux, sans clé", () => {
+  const worker = lire("../worker.js");
+  const page = lire("../public/index.html");
+  const sw = lire("../public/sw.js");
+  const serveur = lire("../espace_serveur.js");
+  const marees = lire("../marees.js");
+  const session = lire("../session.js");
+  assert.match(worker, /const VERSION = "v192"/);
+  assert.match(worker, /import \{ marees, mareesDonnees, demandeMarees, resumeMareesJour \} from "\.\/marees\.js"/);
+  assert.match(worker, /import \{ fenetreSession \} from "\.\/session\.js"/);
+  for (const nom of ["marees", "fenetre_session"]) {
+    assert.match(worker, new RegExp('name: "' + nom + '"'));
+    assert.match(worker, new RegExp('nom === "' + nom + '"'));
+  }
+  assert.match(worker, /"marees", "fenetre_session"/);
+  assert.match(worker, /competenceLocale[\s\S]*?demandeMarees\(texte\)/);
+  assert.match(worker, /resumeMareesJour\(mareesJour\)/);
+  assert.match(worker, /Outils marees et fenetre_session|outils marees et fenetre_session/);
+  assert.match(marees, /coefmaree\.fr\/api\/v1/);
+  assert.match(marees, /api\.openwaters\.io\/tides/);
+  assert.match(marees, /export function demandeMarees\(/);
+  assert.match(session, /api\.open-meteo\.com\/v1\/forecast/);
+  assert.match(session, /marine-api\.open-meteo\.com\/v1\/marine/);
+  assert.match(session, /export async function fenetreSession\(/);
+  assert.match(session, /export function analyserSession\(/);
+  assert.match(serveur, /les marées/);
+  assert.match(serveur, /créneaux de session à Lancieux/);
+  assert.match(page, /data-demande="Quelles sont les marées à Lancieux aujourd'hui \?"/);
+  assert.match(page, /data-demande="Quand est la meilleure fenêtre pour naviguer à Lancieux ces trois prochains jours \?"/);
+  assert.match(page, /\?v=192/);
+  assert.match(sw, /\?v=192/);
+  assert.doesNotMatch(page, /\?v=191/);
 });
 
 test("la page et le service worker servent la même version", () => {
@@ -324,7 +358,7 @@ test("v182 : routines automatiques, rappels au cron et lecture du presse-papiers
   assert.match(serveur, /"lire_presse_papier"/);
   assert.match(worker, /routinesExecuter\(\{ env \}\)/);
   assert.match(worker, /action: "rappels"/);
-  assert.match(worker, /const VERSION = "v191"/);
+  assert.match(worker, /const VERSION = "v192"/);
   assert.match(espace, /function vueRoutines\(/);
   assert.match(espace, /data-vue="routines"/);
   assert.match(espace, /data-action="routine-preset"/);
@@ -356,7 +390,7 @@ test("v183 : relais Claude Code local (agent PC v5, worker, outils, interface)",
   assert.match(serveur, /statut NOT IN \('annulee', 'faite', 'erreur'\)/, "un resultat tardif n'ecrase pas un echec");
   assert.match(serveur, /export async function pcNoterVu\(/);
   assert.match(serveur, /export async function pcEnLigne\(/);
-  assert.match(worker, /const VERSION = "v191"/);
+  assert.match(worker, /const VERSION = "v192"/);
   assert.match(worker, /export function demandeClaude\(/);
   assert.match(worker, /export function promptRelaisClaude\(/);
   assert.match(worker, /async function demanderClaude\(/);
@@ -375,7 +409,7 @@ test("v184 : voix rétablie (Fish s3-pro-free + secours navigateur) et messages 
   const page = lire("../public/index.html");
   const sw = lire("../public/sw.js");
   const worker = lire("../worker.js");
-  assert.match(worker, /const VERSION = "v191"/);
+  assert.match(worker, /const VERSION = "v192"/);
   assert.match(worker, /export function modeleFish\(env\)/);
   assert.match(worker, /return "s3-pro-free"/);
   assert.match(worker, /const modele = modeleFish\(env\);/, "le modele gratuit actuel part dans l'en-tete Fish");
@@ -404,7 +438,7 @@ test("v186 : veille proactive des mails, alertes dans la conversation et notific
   const espace = lire("../public/espace.js");
   const coquille = lire("../public/coquille.js");
   const veille = lire("../veille.js");
-  assert.match(worker, /const VERSION = "v191"/);
+  assert.match(worker, /const VERSION = "v192"/);
   assert.match(worker, /import \{ veilleGmail \} from "\.\/veille\.js"/);
   assert.match(worker, /url\.pathname === "\/veille\/gmail"/);
   assert.match(worker, /veilleGmail\(env, \{ jetonGoogle, gmailLire, filEcrire, envoyerTelegram, rediger: redigerAlertesVeille(?:, ouvrirBoucle: cerveau\.boucleOuvrir)? \}\)/, "le cron surveille les mails");
@@ -426,7 +460,7 @@ test("v186 : veille proactive des mails, alertes dans la conversation et notific
   assert.match(coquille, /window\.coquilleOuvrirChat =/);
   assert.match(sw, /notificationclick/);
   assert.match(sw, /jarvis-coquille-v78/);
-  assert.match(page, /v191/);
+  assert.match(page, /v192/);
   assert.doesNotMatch(page, /v=186/);
 });
 
@@ -463,7 +497,7 @@ test("v187 : l'agent PC se télécharge et se lance sans passage manuel par Down
   const sw = lire("../public/sw.js");
   const cmd = lire("../public/Agent-PC.cmd");
   const rootCmd = lire("../../Agent-PC.cmd");
-  assert.match(worker, /const VERSION = "v191"/);
+  assert.match(worker, /const VERSION = "v192"/);
   assert.match(worker, /TELECHARGEMENTS_PUBLICS/);
   assert.match(worker, /"\/agent-pc\.py"/);
   assert.match(worker, /"\/Agent-PC\.cmd"/);
@@ -479,7 +513,7 @@ test("v187 : l'agent PC se télécharge et se lance sans passage manuel par Down
   assert.match(cmd, /agent_pc\.py --boucle/);
   assert.equal(lire("../public/agent-pc.py"), lire("../../agent_pc.py"), "le fichier servi est le vrai agent");
   assert.match(sw, /jarvis-coquille-v78/);
-  assert.match(page, /v191/);
+  assert.match(page, /v192/);
 });
 
 test("agent PC : si Python refuse le certificat du site, les requetes passent par Windows", (t) => {

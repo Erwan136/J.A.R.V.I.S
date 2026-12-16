@@ -7,6 +7,10 @@ import { claudeApi, projetDocumentsTexte } from "./claude_api.js";
 import { veilleGmail } from "./veille.js";
 import * as cerveau from "./cerveau.js";
 import * as competences from "./competences.js";
+import { marees, mareesDonnees, demandeMarees, resumeMareesJour } from "./marees.js";
+import { fenetreSession } from "./session.js";
+
+export { marees, fenetreSession, demandeMarees };
 
 // Ligne dure, partagee par tous les modes : pas de flagornerie, un verdict
 // honnete sur ce qui est possible, et une vraie recherche avant de conclure.
@@ -104,10 +108,12 @@ const SYSTEM = [
   "Quand Monsieur branche un site depuis la barre du haut, tu peux le lire avec l'outil lire_site (nom du site, par exemple lemonde.fr) : sers-t'en des qu'il demande les actus ou les nouveautes de ce site.",
   "Pour la qualite de l'air, les pollens ou l'indice ATMO, utilise l'outil qualite_air (sans ville : Lancieux) et reprends l'indice, les particules et les pollens renvoyes.",
   "Pour la mer au large de Lancieux (temperature de l'eau, hauteur et periode des vagues, houle), utilise l'outil mer_lancieux et reprends ses chiffres tels quels.",
+  "Pour les marées (heures et hauteurs de pleine et basse mer, coefficient), utilise l'outil marees (sans lieu : Lancieux) : reprends les horaires tels quels et precise que c'est une prediction indicative, pas pour la navigation.",
+  "Quand Monsieur demande quand naviguer, la meilleure session ou la fenetre de kite, windsurf ou voile a Lancieux, utilise l'outil fenetre_session : donne le creneau conseille avec ses chiffres (vent, rafales, pluie, vagues, maree) sans en inventer.",
   "Pour les prix des carburants autour d'une ville, utilise l'outil carburants (gazole, essence/E10, SP95, SP98, E85, GPL) : cite les stations et les prix renvoyes.",
   "Pour convertir une cryptomonnaie (bitcoin, ethereum, solana...), utilise l'outil change avec le code BTC, ETH, SOL... : il donne le cours en euros ou en dollars.",
   "Pour un temps de trajet en voiture (« combien de temps pour aller a Rennes »), utilise l'outil itineraire (sans depart : Lancieux) : il donne la distance et la duree sans trafic.",
-  "Quand Monsieur dit « ici » ou ne donne pas de ville pour la meteo, la qualite de l'air, les carburants ou un itineraire, prends Lancieux.",
+  "Quand Monsieur dit « ici » ou ne donne pas de ville pour la meteo, la qualite de l'air, les marees, les carburants ou un itineraire, prends Lancieux.",
   CONSIGNE_PERTINENCE,
   CONSIGNE_FRANCHISE,
   CONSIGNE_FRAICHEUR,
@@ -296,6 +302,7 @@ const SYSTEM_Q = [
   "Tu surveilles aussi les mails importants en arrière-plan : tes messages de veille arrivent dans la conversation. Si Monsieur répond « oui », « ajoute-le » ou « rédige », agis avec l'outil adapté (creer_evenement, gmail_brouillon, creer_tache) d'après ton dernier message.",
   "Tu as un cerveau qui tourne en arrière-plan : un focus, des engagements en cours et des décisions passées. Sers-t'en pour poursuivre naturellement, sans le réciter ni dire que tu as une mémoire de travail.",
   "Pour le vent à Lancieux, appelle l'outil vent_lancieux et reprends ses chiffres tels quels, sans en inventer.",
+  "Pour les marées (horaires, hauteurs, coefficient) et les créneaux de session à Lancieux, utilise les outils marees et fenetre_session et reprends leurs chiffres tels quels.",
   "Ici, Monsieur pose une QUESTION : il attend une vraie réponse développée, pas une phrase.",
   "Tu écris en Markdown propre, comme un document : un titre court en ## quand le sujet le mérite,",
   "puis des paragraphes courts et des listes à puces pour l'essentiel du propos.",
@@ -537,7 +544,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v191";
+const VERSION = "v192";
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -718,7 +725,7 @@ const OUTILS_CLAUDE = new Set([
   "recherche_web", "wikipedia", "actualites", "vacances", "change", "meteo",
   "qualite_air", "mer_lancieux", "carburants", "itineraire",
   "vent_lancieux", "cinema_richardais", "lire_site", "espace_lister",
-  "retenir", "retenir_relation",
+  "marees", "fenetre_session", "retenir", "retenir_relation",
 ]);
 
 async function cleClaudeValide(request, env) {
@@ -1366,7 +1373,10 @@ export async function merLancieux(jours) {
     + "&current=wave_height,wave_direction,wave_period,swell_wave_height,swell_wave_period,sea_surface_temperature"
     + "&daily=wave_height_max,wave_direction_dominant,wave_period_max"
     + "&timezone=Europe%2FParis&forecast_days=" + combien;
-  const r = await fetch(u, { signal: AbortSignal.timeout(10000) });
+  const [r, mareesJour] = await Promise.all([
+    fetch(u, { signal: AbortSignal.timeout(10000) }),
+    mareesDonnees("lancieux", 1).catch(() => null),
+  ]);
   const d = await r.json().catch(() => ({}));
   if (!r.ok) return "mer indisponible (" + r.status + ")";
   const c = d.current || {};
@@ -1397,6 +1407,8 @@ export async function merLancieux(jours) {
     const dir = directionCarte(jour.wave_direction_dominant && jour.wave_direction_dominant[i]);
     lignes.push(noms[i] + " : vagues jusqu'a " + texteNombre(max, 1) + " m" + (dir ? ", secteur " + dir : "") + ".");
   }
+  const ligneMarees = resumeMareesJour(mareesJour);
+  if (ligneMarees) lignes.push(ligneMarees);
   return lignes.join("\n");
 }
 
@@ -4695,6 +4707,13 @@ async function competenceLocale(env, texte) {
   if (dateSimple) return { rep: dateSimple, outil: "date", args: { local: true } };
   const hasard = competences.resoudreHasard(texte);
   if (hasard) return { rep: hasard, outil: "hasard", args: { local: true } };
+  const mareeDemandee = demandeMarees(texte);
+  if (mareeDemandee) {
+    const rep = await marees(mareeDemandee.lieu, mareeDemandee.jours);
+    if (rep && !/indisponible|introuvable/i.test(rep)) {
+      return { rep, outil: "marees", args: { lieu: mareeDemandee.lieu, jours: mareeDemandee.jours } };
+    }
+  }
   const rappel = competences.detecterRappel(texte, new Date());
   if (rappel) {
     let enregistre = "";
@@ -5027,8 +5046,24 @@ const OUTILS = [{
     },
     {
       name: "mer_lancieux",
-      description: "Mer au large de Lancieux : temperature de l'eau, hauteur et periode des vagues, direction et houle, sur 1 a 3 jours.",
+      description: "Mer au large de Lancieux : temperature de l'eau, hauteur et periode des vagues, direction et houle, plus les marées du jour, sur 1 a 3 jours.",
       parameters: { type: "OBJECT", properties: { jours: { type: "NUMBER", description: "Nombre de jours, 1 a 3 (defaut 2)" } } },
+    },
+    {
+      name: "marees",
+      description: "Horaires des marées (pleine mer, basse mer, hauteurs, coefficient) pour un port français de la Manche ou de l'Atlantique, sur 1 à 7 jours. Sans lieu : Lancieux. À utiliser dès que Monsieur demande les marées, la marée haute ou basse, la pleine ou basse mer.",
+      parameters: {
+        type: "OBJECT",
+        properties: {
+          lieu: { type: "STRING", description: "Port ou ville côtière (ex. Lancieux, Saint-Malo, Brest, Biarritz) ; vide = Lancieux" },
+          jours: { type: "NUMBER", description: "Nombre de jours, 1 à 7 (défaut 2)" },
+        },
+      },
+    },
+    {
+      name: "fenetre_session",
+      description: "Meilleure fenêtre de 2 h pour une session de kite, windsurf ou voile à Lancieux dans les prochains jours : croise vent, rafales, pluie, température, vagues au large et marée. À utiliser quand Monsieur demande quand naviguer, la meilleure session ou s'il y a du vent pour sortir.",
+      parameters: { type: "OBJECT", properties: { jours: { type: "NUMBER", description: "Nombre de jours, 1 à 4 (défaut 3)" } } },
     },
     {
       name: "carburants",
@@ -5474,6 +5509,8 @@ async function executerOutil(nom, args, env, attente) {
     if (nom === "change") return await change(a0.montant, a0.de, a0.vers);
     if (nom === "qualite_air") return await qualiteAir(a0.ville || "Lancieux");
     if (nom === "mer_lancieux") return await merLancieux(a0.jours);
+    if (nom === "marees") return await marees(a0.lieu || "Lancieux", a0.jours);
+    if (nom === "fenetre_session") return await fenetreSession(a0.jours);
     if (nom === "carburants") return await carburants(a0.ville, a0.carburant);
     if (nom === "itineraire") return await itineraire(a0.depart || "Lancieux", a0.arrivee);
     if (nom === "vent_lancieux") return await ventWindguru(a0.jours);
