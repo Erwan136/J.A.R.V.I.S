@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>JARVIS — Skydive</title>
+<meta name="theme-color" content="#faf9f5" />
+<link rel="icon" type="image/png" sizes="64x64" href="/icons/logo-jarvis-64.png" />
+<link rel="manifest" href="/manifest.webmanifest" />
+<link rel="stylesheet" href="/coquille.css?v=195" />
+<link rel="stylesheet" href="/skydive.css?v=195" />
+</head>
+<body class="sk-page">
+<header class="sk-tete">
+  <a class="sk-retour" href="/" title="Retour à JARVIS" aria-label="Retour à JARVIS">←</a>
+  <div class="sk-marque">
+    <span class="sk-logo" aria-hidden="true">✦</span>
+    <span class="sk-marque-texte"><b>JARVIS</b><small>SKYDIVE</small></span>
+  </div>
+  <div class="sk-etat" id="sk-etat" data-etat="off" title="Agent Skydive sur ton PC">
+    <i></i><span id="sk-etat-texte">Agent PC hors ligne</span>
+  </div>
+  <button class="sk-voix" id="sk-voix" type="button" title="Lire les réponses à voix haute" aria-pressed="true">🔊</button>
+</header>
+
+<main class="sk-main">
+  <section class="sk-accueil" id="sk-accueil">
+    <div class="sk-orb" aria-hidden="true"><span class="sk-orb-noyau"></span><span class="sk-orb-anneau a1"></span><span class="sk-orb-anneau a2"></span><span class="sk-orb-anneau a3"></span></div>
+    <p class="sk-kicker">PILOTE VISUEL · WINDOWS</p>
+    <h1>Skydive</h1>
+    <p class="sk-promesse">Parle ou écris. Je regarde ton écran, je déplace la souris et je tape à ta place.<br />Tu peux reprendre la main à tout moment.</p>
+
+    <div class="sk-onboarding" id="sk-onboarding" hidden>
+      <div class="sk-onboarding-tete">
+        <b>Dernière étape : lance l'agent Skydive sur ton PC</b>
+        <span id="sk-onboarding-etat">Agent PC hors ligne</span>
+      </div>
+      <ol>
+        <li><b>Télécharge <a href="/Skydive-PC.cmd" download>Skydive-PC.cmd</a></b> et place-le dans <code>C:\Users\Antoine\jarvis</code>, le dossier qui contient déjà <code>agent_pc.py</code> et <code>.env</code>.</li>
+        <li><b>Double-clique <code>Skydive-PC.cmd</code>.</b> Une fenêtre s'ouvre : laisse-la tourner (Ctrl+C pour arrêter). Il se met à jour tout seul, comme l'agent PC.</li>
+        <li><b>Reviens ici.</b> L'état passe à « Agent en ligne » et je vois ton écran.</li>
+      </ol>
+      <div class="sk-onboarding-bas">
+        <a class="sk-bouton-lien" href="/Skydive-PC.cmd" download>Télécharger Skydive-PC.cmd</a>
+        <a class="sk-lien-discret" href="/skydive-pc.py" download>skydive-pc.py seul</a>
+        <button class="sk-bouton-discret" id="sk-verifier" type="button">Vérifier</button>
+      </div>
+      <p class="sk-onboarding-note">Il fonctionne à côté de l'agent PC, sans le remplacer. La clé est la même : rien à ressaisir.</p>
+    </div>
+
+    <form class="sk-depart" id="sk-depart">
+      <label class="sk-invisible" for="sk-objectif">Que dois-je faire sur ton PC ?</label>
+      <textarea id="sk-objectif" rows="2" autocomplete="off" autocapitalize="sentences" placeholder="Que dois-je faire sur ton PC ? Ex. range les fichiers de mon bureau dans des dossiers"></textarea>
+      <div class="sk-depart-bas">
+        <button class="sk-mic" id="sk-mic-accueil" type="button" title="Parler" aria-label="Parler">🎤</button>
+        <span class="sk-depart-aide">Entrée pour lancer · Maj+Entrée pour un retour à la ligne</span>
+        <button class="sk-lancer" type="submit">Lancer Skydive</button>
+      </div>
+    </form>
+
+    <div class="sk-idees" id="sk-idees">
+      <button type="button">Range les fichiers de mon bureau dans des dossiers</button>
+      <button type="button">Montre-moi où cliquer pour imprimer une page</button>
+      <button type="button">Ouvre Chrome et cherche une recette de crêpes</button>
+      <button type="button">Écris un mail dans Gmail et laisse-le en brouillon</button>
+    </div>
+  </section>
+
+  <section class="sk-live" id="sk-live" hidden>
+    <div class="sk-scene">
+      <div class="sk-ecran" id="sk-ecran" data-statut="active">
+        <img id="sk-image" alt="Écran en direct de ton PC" />
+        <div class="sk-voile-vide" id="sk-voile-vide"><span>J'ouvre les yeux sur ton écran…</span></div>
+        <div class="sk-live-badge" id="sk-live-badge"><i></i>EN DIRECT</div>
+        <div class="sk-statut-pc" id="sk-statut-pc">Skydive réfléchit…</div>
+        <div class="sk-legende" id="sk-legende" hidden>
+          <span>JARVIS</span>
+          <p id="sk-legende-texte"></p>
+        </div>
+      </div>
+      <div class="sk-sous-ecran">
+        <div class="sk-vitesse" role="group" aria-label="Vitesse du curseur">
+          <span>Curseur</span>
+          <button type="button" data-vitesse="lent">Lent</button>
+          <button type="button" data-vitesse="normal">Normal</button>
+          <button type="button" data-vitesse="rapide">Rapide</button>
+        </div>
+        <span class="sk-cle" title="Sur le PC, deux appuis sur Échap arrêtent Skydive">Échap ×2 = arrêt</span>
+      </div>
+      <div class="sk-confirme" id="sk-confirme" hidden>
+        <p class="sk-confirme-titre">JARVIS demande ta confirmation</p>
+        <p class="sk-confirme-dis" id="sk-confirme-dis"></p>
+        <ul id="sk-confirme-actions"></ul>
+        <div class="sk-confirme-boutons">
+          <button id="sk-confirmer" type="button" class="sk-oui">Oui, fais-le</button>
+          <button id="sk-refuser" type="button" class="sk-non">Non, ne le fais pas</button>
+        </div>
+      </div>
+      <div class="sk-fin" id="sk-fin" hidden>
+        <p class="sk-fin-titre" id="sk-fin-titre">Skydive est arrêté</p>
+        <p class="sk-fin-texte" id="sk-fin-texte"></p>
+        <button id="sk-nouvelle" type="button" class="sk-bouton-discret">Nouvelle tâche</button>
+      </div>
+    </div>
+
+    <aside class="sk-cote">
+      <div class="sk-cote-tete">
+        <b>Journal</b>
+        <span id="sk-etapes"></span>
+      </div>
+      <div class="sk-fil" id="sk-fil" aria-live="polite"></div>
+      <form class="sk-dire" id="sk-dire">
+        <button class="sk-mic" id="sk-mic-live" type="button" title="Parler" aria-label="Parler">🎤</button>
+        <label class="sk-invisible" for="sk-consigne">Ajouter une consigne</label>
+        <input id="sk-consigne" type="text" autocomplete="off" placeholder="Ajouter une consigne, répondre…" />
+        <button type="submit" class="sk-envoyer" title="Envoyer" aria-label="Envoyer">➤</button>
+      </form>
+      <div class="sk-commandes">
+        <button id="sk-arreter" type="button" class="sk-arreter"><span>■</span> Arrêter Skydive</button>
+        <p class="sk-aide-clavier">Sur le PC : bouge la souris pour reprendre la main, ou appuie deux fois sur Échap.</p>
+      </div>
+    </aside>
+  </section>
+</main>
+
+<footer class="sk-pied">JARVIS peut se tromper. Les actions sensibles attendent ta confirmation. Aucune image de ton écran n'est conservée après la session.</footer>
+<div class="sk-toast" id="sk-toast" hidden></div>
+<script src="/skydive.js?v=195"></script>
+</body>
+</html>

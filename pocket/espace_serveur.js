@@ -3,6 +3,7 @@
    Tâches, projets, dossiers, notes, fichiers, agenda.
    Ce module est importé par worker.js et bundlé par esbuild.
    ============================================================ */
+import { skydiveAction } from "./skydive.js";
 
 const TABLES = {
   espace_projets: ["id", "titre", "description", "statut", "echeance", "cree", "maj"],
@@ -60,7 +61,8 @@ export const CONSIGNE_ESPACE = " Tu disposes aussi de son ESPACE personnel (tach
   + " Si Monsieur dit qu'il ne voit pas une tache, appelle espace_lister avec quoi=taches et quand=demain (ou quand=tout), puis indique-lui le chemin exact."
   + " Pour automatiser ce qui revient (« chaque matin a 7h30... », « prepare tout chaque lundi... »), utilise l'outil espace_routine : il cree une routine qui execute seule des actions sur le PC a heure dite (Europe/Paris), meme quand Monsieur ne demande rien. Cree-la directement, repete l'heure et les jours dans ta reponse et indique Mon espace > Routines. Les actions sensibles (verrouiller, eteindre, redemarrer, fermer_app) sont refusees par l'outil : si Monsieur en veut une dans une routine, dis-lui de la creer dans Mon espace > Routines (bouton Nouvelle routine). Si le PC est eteint, les actions partent a son prochain demarrage."
   + " Pour lire ce que Monsieur vient de copier (« resume ce que j'ai copie »), appelle action_pc avec action lire_presse_papier : le texte copie revient dans la reponse de l'outil ; reponds seulement d'apres ce texte."
-  + " Pour une question vraiment difficile (raisonnement, explication, comparaison), tu peux consulter Claude Code installe sur le PC de Monsieur avec action_pc, action claude_question, cible = la question complete avec le contexte utile : c'est l'abonnement Claude Code de Monsieur, le PC doit etre allume et la reponse prend 10 a 50 secondes. La reponse de Claude revient dans le resultat de l'outil ; reponds ensuite d'apres elle, sans l'inventer ni la contredire. Ne l'utilise pas pour les taches simples, et jamais si Monsieur demande d'aller sur Internet ou d'agir sur son PC.";
+  + " Pour une question vraiment difficile (raisonnement, explication, comparaison), tu peux consulter Claude Code installe sur le PC de Monsieur avec action_pc, action claude_question, cible = la question complete avec le contexte utile : c'est l'abonnement Claude Code de Monsieur, le PC doit etre allume et la reponse prend 10 a 50 secondes. La reponse de Claude revient dans le resultat de l'outil ; reponds ensuite d'apres elle, sans l'inventer ni la contredire. Ne l'utilise pas pour les taches simples, et jamais si Monsieur demande d'aller sur Internet ou d'agir sur son PC."
+  + " Pour FAIRE une vraie tache sur son PC (ranger des fichiers, remplir un formulaire, repondre a un mail, construire quelque chose, ou lui MONTRER ou cliquer), utilise l'outil skydive : JARVIS regarde l'ecran en direct et pilote la souris et le clavier, et Monsieur suit et confirme les actions sensibles dans la page Skydive. Dis-le en une phrase simple quand tu lances Skydive.";
 
 export async function reamenagerEspace(env) {
   const sql = env.DB;
@@ -193,6 +195,18 @@ export const ESPACE_OUTILS = [
         quand: { type: "STRING", enum: ["aujourd'hui", "demain", "semaine", "tout"], description: "Pour quoi=taches : periode a afficher" },
         recherche: { type: "STRING", description: "Pour quoi=taches : mots du titre" },
       },
+    },
+  },
+  {
+    name: "skydive",
+    description: "Lance Skydive, le pilote visuel du PC de Monsieur : JARVIS voit son ecran en direct et controle la souris et le clavier pour faire la tache a sa place (ranger des fichiers, remplir un formulaire, ecrire ou repondre a un mail, naviguer, ou lui montrer ou cliquer avec des annotations). A utiliser quand Monsieur demande de FAIRE une action sur son PC, pas seulement ouvrir une application, ou de lui montrer quelque chose a l'ecran. La page Skydive s'ouvre pour suivre le travail et confirmer les actions sensibles.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        objectif: { type: "STRING", description: "La tache complete a faire sur le PC, avec le contexte utile (quoi, ou, quel fichier, quel site, quel destinataire...)" },
+        vitesse: { type: "STRING", enum: ["lent", "normal", "rapide"], description: "Vitesse du curseur : lent, normal (defaut) ou rapide" },
+      },
+      required: ["objectif"],
     },
   },
 ];
@@ -1097,6 +1111,17 @@ async function outilDossier(ctx, a) {
   return "Dossier cree : " + texte(a.nom, 160) + (parent ? " dans " + texte(a.parent, 160) : "") + ".";
 }
 
+async function outilSkydive(ctx, a) {
+  const objectif = String((a && a.objectif) || "").trim();
+  if (!objectif) return "Dis d'abord ce que je dois faire sur le PC (objectif vide).";
+  const r = await skydiveAction(ctx, { op: "demarrer", objectif, vitesse: a && a.vitesse });
+  return "Skydive est lance sur le PC de Monsieur : tache « " + texte(objectif, 160) + " ». "
+    + (r.agent_en_ligne
+      ? "Son agent Skydive est en ligne : je regarde l'ecran et j'agis tout de suite."
+      : "Mais l'agent Skydive n'est pas en ligne pour l'instant : la tache attendra qu'il demarre (Skydive-PC.cmd sur le PC).")
+    + " La page Skydive s'ouvre : Monsieur y suit chaque etape et confirme les actions sensibles. Dis-lui en une phrase simple que Skydive commence.";
+}
+
 export async function espaceExecuter(ctx, nom, args) {
   try {
     await espacePreparer(ctx);
@@ -1108,6 +1133,7 @@ export async function espaceExecuter(ctx, nom, args) {
     if (nom === "espace_dossier") return await outilDossier(ctx, a);
     if (nom === "espace_objectif") return await outilObjectif(ctx, a);
     if (nom === "espace_routine") return await outilRoutine(ctx, a);
+    if (nom === "skydive") return await outilSkydive(ctx, a);
     if (nom === "action_pc") {
       if (texte(a.action, 40) === "claude_question") {
         const rel = await relaisClaude(ctx, a.cible, ATTENTE_CLAUDE_OUTIL_MS);
