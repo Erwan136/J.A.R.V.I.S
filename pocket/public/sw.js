@@ -1,6 +1,6 @@
 /* JARVIS — coquille hors ligne : le reseau d'abord, le cache en secours. */
-const CACHE = "jarvis-coquille-v80";
-const STATIQUES = ["/", "/cockpit", "/agents_page", "/skydive", "/skydive.css?v=196", "/skydive.js?v=196", "/atelier_page?v=196", "/espace.js?v=196", "/espace.css?v=196", "/coquille.css?v=196", "/coquille.js?v=196", "/bureau.css?v=196", "/bureau.js?v=196", "/polices/inter.woff2", "/polices/newsreader.woff2", "/icons/logo-jarvis-192.png", "/icons/logo-jarvis-512.png", "/icons/logo-jarvis-180.png", "/icons/logo-jarvis-64.png"];
+const CACHE = "jarvis-coquille-v81";
+const STATIQUES = ["/", "/cockpit", "/agents_page", "/skydive", "/skydive.css?v=197", "/skydive.js?v=197", "/atelier_page?v=197", "/espace.js?v=197", "/espace.css?v=197", "/coquille.css?v=197", "/coquille.js?v=197", "/bureau.css?v=197", "/bureau.js?v=197", "/flux.js?v=197", "/refonte.js?v=197", "/polices/inter.woff2", "/polices/newsreader.woff2", "/icons/logo-jarvis-192.png", "/icons/logo-jarvis-512.png", "/icons/logo-jarvis-180.png", "/icons/logo-jarvis-64.png"];
 
 function gardable(r) {
   return !!r && r.ok && !r.redirected && r.type !== "opaqueredirect";
@@ -21,7 +21,7 @@ self.addEventListener("fetch", (e) => {
   const u = new URL(req.url);
   if (u.origin !== location.origin) return;
   if (/^\/(connexion|acces)/.test(u.pathname)) return;
-  if (/^\/(ask|espace|google(?:\/|$)|health|stt|tts|fil|sante|agents(?:\/|$)|atelier(?:\/|$)|propositions|brief|sauvegardes|memoire|preferences|cerveau|veille(?:\/|$))/.test(u.pathname)) return;
+  if (/^\/(ask|espace|google(?:\/|$)|health|stt|tts|voice|fil|sante|agents(?:\/|$)|atelier(?:\/|$)|propositions|brief|sauvegardes|memoire|preferences|cerveau|veille(?:\/|$)|mesures|proactivite|outils|approbations|audit|presence|connaissance|graphe|couts|routines|contexte|missions|local|export|savoir|onboarding|live|personnalite)/.test(u.pathname)) return;
   if (req.mode === "navigate") {
     e.respondWith(
       fetch(req, { cache: "no-store" }).then((r) => {

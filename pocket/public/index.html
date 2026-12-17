@@ -551,9 +551,9 @@
     .md { font-size: 14.5px; }
   }
 </style>
-<link rel="stylesheet" href="espace.css?v=196" />
-<link rel="stylesheet" href="coquille.css?v=196" />
-<link rel="stylesheet" href="bureau.css?v=196" />
+<link rel="stylesheet" href="espace.css?v=197" />
+<link rel="stylesheet" href="coquille.css?v=197" />
+<link rel="stylesheet" href="bureau.css?v=197" />
 </head>
 <body>
 <button id="disposition-flottant" type="button" title="mise en page de l'accueil">☷</button>
@@ -570,13 +570,13 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v196 &middot; automatique</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v197 &middot; automatique</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="matiere-bouton" type="button" title="dossiers et mes chats Gemini">Dossiers</button>
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
     <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="demander une modification de JARVIS" style="display:none">✎<i id="nb-props" hidden></i></button>
-    <a class="hud-bouton" href="/atelier_page?v=196" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
+    <a class="hud-bouton" href="/atelier_page?v=197" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
     <button class="hud-bouton" id="questionnaire-bouton" type="button" title="questionnaire de configuration">📋</button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <a class="hud-bouton" href="/agents_page" title="agents IA" style="text-decoration:none">🤖</a>
@@ -862,7 +862,7 @@
   <div class="panneau">
     <div class="panneau-tete">
       <b>Modifications du code</b>
-      <a href="/atelier_page?v=196" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
+      <a href="/atelier_page?v=197" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
       <button id="fermer-propositions" type="button" title="fermer">✕</button>
     </div>
     <form class="demande-agent" id="demande-agent">
@@ -2186,6 +2186,10 @@ async function jouerBrut(brut) {
 }
 
 let phraseEnCours = "";
+// Mesures P0.6 : silence de fin de tour et premier son du tour en cours.
+let silenceMesure = 0;
+let tPremierSonTour = 0;
+let tTourMesure = 0;
 
 async function jouer(texte) {
   phraseEnCours = String(texte || "");
@@ -2355,6 +2359,7 @@ function voixContinue() {
       phraseEnCours = paroles;
       const brut = await chargerTts(cle);
       if (mien !== lectureId) return;
+      if (!tPremierSonTour && tTourMesure) tPremierSonTour = performance.now() - tTourMesure;
       if (brut) await jouerBrut(brut);
       else await parlerNavigateur(cle);
       if (mien === lectureId) phraseEnCours = paroles;
@@ -2506,6 +2511,8 @@ async function reponseFlux(texte, image, t0, dejaOuvert, oreilleMs) {
   let skydiveLance = false;
   let pourquoiEnCours = null;
   let dernier = 0;
+  let reponseLocale = false;
+  let tPremierJeton = 0;
   const rafraichir = (force) => {
     const t = performance.now();
     if (!force && t - dernier < 120) return;
@@ -2513,6 +2520,8 @@ async function reponseFlux(texte, image, t0, dejaOuvert, oreilleMs) {
     if (!majBulle(place)) rendre();
   };
   modeAffichage("parle", "transmission vocale");
+  tTourMesure = t0;
+  tPremierSonTour = 0;
   let chien = null;
   let notePatience = false;
   let dernierSigneTrace = false;
@@ -2543,6 +2552,7 @@ async function reponseFlux(texte, image, t0, dejaOuvert, oreilleMs) {
     let o = null;
     try { o = JSON.parse(ligne); } catch (e) { return; }
     if (o.erreur) { erreur = String(o.erreur); return; }
+    if (o.local) reponseLocale = true;
     if (o.attente) {
       const s = Math.round((performance.now() - t0) / 1000);
       modeAffichage("pense", "encore un instant… " + s + " s");
@@ -2569,6 +2579,7 @@ async function reponseFlux(texte, image, t0, dejaOuvert, oreilleMs) {
       } catch (e) { /* espace indisponible */ }
     }
     if (typeof o.t === "string" && o.t) {
+      if (!tPremierJeton) tPremierJeton = performance.now() - t0;
       complet += o.t;
       messages[place].texte = complet;
       rafraichir(false);
@@ -2595,6 +2606,16 @@ async function reponseFlux(texte, image, t0, dejaOuvert, oreilleMs) {
   if (!complet) throw new Error(erreur || "réponse vide");
   note("réponse en " + ((performance.now() - t0) / 1000).toFixed(1) + " s"
     + (oreilleMs ? " · oreille " + (oreilleMs / 1000).toFixed(1) + " s" : ""));
+  envoyerMesure({
+    oreilleMs: oreilleMs || 0,
+    silenceMs: silenceMesure || 0,
+    premierJetonMs: tPremierJeton || 0,
+    premierSonMs: tPremierSonTour || 0,
+    finMs: performance.now() - t0,
+    local: reponseLocale,
+    mode: mode || "",
+    voix: voix ? "fish" : "",
+  });
   if (voix) await voix.finir();
   // L'outil skydive vient de lancer une session : on ouvre le pilote une fois
   // la phrase de JARVIS terminee, pour que Monsieur voie et confirme.
@@ -4492,11 +4513,15 @@ async function ecouter(auto, raison) {
     micro.textContent = "🎙";
     repos();
     const m = String(e && e.name || "");
-    if (m === "NotAllowedError" || m === "SecurityError") {
+    if (window.JarvisFlux && JarvisFlux.messageMicro) {
+      note(JarvisFlux.messageMicro(e), true);
+    } else if (m === "NotAllowedError" || m === "SecurityError") {
       note("micro refusé — autorise le micro pour ce site", true);
-      if (mode === "fluide") { mode = "questions"; localStorage.setItem(MEMO_MODE, mode); majModes(); }
     } else {
       note("micro indisponible", true);
+    }
+    if (m === "NotAllowedError" || m === "SecurityError" || m === "NotReadableError" || m === "TrackStartError") {
+      if (mode === "fluide") { mode = "questions"; localStorage.setItem(MEMO_MODE, mode); majModes(); }
     }
     return;
   }
@@ -4524,6 +4549,7 @@ async function ecouter(auto, raison) {
   let minuteur = 0;
   let chien = 0;
   let ctx = null, src = null, ana = null, noeud = null, proc = null, muet = null;
+  let promesseFlux = null;
   const tampon = new Float32Array(1024);
 
   try {
@@ -4604,6 +4630,21 @@ async function ecouter(auto, raison) {
     } catch (e) { ana = null; }
   }
 
+  // P0.1 : oreille en flux (Deepgram Flux direct avec jeton ephemere).
+  // Le MediaRecorder continue en parallele : si le flux tombe, on bascule
+  // sur /stt sans que Monsieur s'en apercoive (P0.7).
+  if (but !== "veille" && src && ctx && window.JarvisFlux && JarvisFlux.fluxPossible()) {
+    try {
+      promesseFlux = JarvisFlux.demarrerSession({
+        ctx: ctx,
+        src: src,
+        surEtat: (etat, txt) => {
+          if (etat === "interim" && txt) modeAffichage("ecoute", "… " + String(txt).slice(0, 70));
+        },
+      }).catch(() => null);
+    } catch (e) { promesseFlux = null; }
+  }
+
   capture = { rec, flux, ctx, but, parle: () => parle };
 
   // le telephone peut couper le micro quand l'appli passe derriere : on le voit
@@ -4636,6 +4677,24 @@ async function ecouter(auto, raison) {
     relacherEcran();
     micro.classList.remove("enregistre");
     micro.textContent = "🎙";
+    silenceMesure = motif === "silence" ? SILENCE_MS : 0;
+    // P0.1 : le flux a peut-etre deja le texte final. On le prend sans /stt.
+    // Ecoute vide ou micro coupe : on annule tout de suite (pas 1,2 s d'attente).
+    let fluxRes = null;
+    if (promesseFlux) {
+      try {
+        const session = await promesseFlux;
+        if (session && session.actif) {
+          if (motif === "vide" || motif === "coupe") session.annuler();
+          else fluxRes = await session.terminer();
+        } else if (session && session.annuler) session.annuler();
+      } catch (e) { fluxRes = null; }
+      promesseFlux = null;
+    }
+    if (fluxRes && fluxRes.ok && String(fluxRes.texte || "").trim() && motif !== "vide" && motif !== "coupe") {
+      await traiterTexte(String(fluxRes.texte).trim(), but, fluxRes.oreilleMs || 0, "flux");
+      return;
+    }
     const blob = new Blob(morceaux, { type: rec.mimeType || "audio/mp4" });
     // rien dit, ou micro coupe par le telephone : on relance sans passer par le reseau
     if (motif === "vide" || motif === "coupe" || blob.size < 1200) {
@@ -4712,6 +4771,109 @@ async function audioEnWav(blob) {
   }
 }
 
+// P0.6 : chaque tour vocal envoie ses durees a /mesures (p50/p95 dans /health).
+function envoyerMesure(o) {
+  try {
+    fetch("mesures", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(o || {}),
+    }).catch(() => {});
+  } catch (e) {}
+}
+
+// Suite d'un tour vocal une fois le texte connu (oreille en flux, en lot ou
+// locale) : veille, ordres, conversation. Extrait de traiterAudio (v197).
+async function traiterTexte(dit, but, oreilleMs, source) {
+  const suite = but === "suite";
+  const tDebut = performance.now();
+  if (but !== "veille") dit = String(dit || "").replace(/^\s*(hey\s+)?jarvis\s*[,.;:!?…-]*\s*/i, "").trim();
+  else dit = String(dit || "").trim();
+  if (suite) suiteEnCours = false;
+  if (!suite) {
+    occupe = false;
+    envoyer.disabled = false;
+  }
+  if (!dit) {
+    if (!suite || !occupe) repos();
+    note("je n'ai rien entendu");
+    if (suite) { if (!occupe) setTimeout(() => ecouter(true), 200); return; }
+    if (mode === "fluide" && !autoCoupe) setTimeout(() => ecouter(true), 200);
+    else if (but === "veille") veiller(300);
+    return;
+  }
+  if (suite) {
+    if (ordreVocal(dit) === "silence") {
+      couper();
+      note("voix coupée");
+      if (!occupe) setTimeout(() => ecouter(true), 200);
+      return;
+    }
+    if (occupe) {
+      suiteEnAttente = dit;
+      note("je finis d'écrire, puis je vous réponds");
+    } else {
+      await parler(dit, oreilleMs);
+    }
+    return;
+  }
+
+  // 1. en veille : seul le nom nous interesse
+  if (but === "veille") {
+    if (!veilleVoulue) { repos(); return; }
+    const apres = reveil(dit);
+    if (apres === null) {
+      if (ordreVocal(dit) === "silence") {
+        veilleVoulue = false;
+        try { localStorage.setItem("jarvis_veille", "0"); } catch (e) {}
+        majVeille();
+        repos();
+        note("veille coupée — appuie sur 🎙 ou Entrée pour me réveiller");
+        return;
+      }
+      modeAffichage("", "veille — dis « hey Jarvis »");
+      veiller(200);
+      return;
+    }
+    autoCoupe = false;
+    note("réveillé");
+    if (!apres) {
+      if (sonActif) { modeAffichage("parle", "transmission vocale"); await jouer("Je vous entends, Monsieur."); }
+      setTimeout(() => ecouter(true), 100);
+      return;
+    }
+    dit = apres;
+  }
+
+  // 2. ordres : on change de mode sans passer par le modele
+  const ordre = ordreVocal(dit);
+  if (ordre === "question") {
+    couper();
+    changerMode("questions", false);
+    note("mode question — 🎙 pour dicter, 👂 pour la veille");
+    if (sonActif) await jouer("Mode question.");
+    veiller(800);
+    return;
+  }
+  if (ordre === "silence") {
+    couper();
+    autoCoupe = true;
+    changerMode("questions", false);
+    note("en veille — dis « hey Jarvis », ou appuie sur 🎙 / Entrée");
+    veiller(800);
+    return;
+  }
+  if (ordre === "conversation") {
+    changerMode("fluide", false);
+    note("mode conversation : parle, il enchaîne tout seul");
+    setTimeout(() => ecouter(true), 100);
+    return;
+  }
+
+  await parler(dit, oreilleMs);
+  envoyerMesure({ oreilleMs: oreilleMs || 0, silenceMs: silenceMesure || 0, premierSonMs: tPremierSonTour || 0, finMs: performance.now() - tDebut, mode: but || "", fournisseur: source || "lot" });
+}
+
 async function traiterAudio(blob, but) {
   const suite = but === "suite";
   // Duree de l'oreille pour CE tour, affichee dans la note avec le temps de
@@ -4723,6 +4885,7 @@ async function traiterAudio(blob, but) {
     occupe = true;
     envoyer.disabled = true;
   }
+  try { const rb = document.getElementById("bouton-reessayer"); if (rb) rb.hidden = true; } catch (e) {}
   modeAffichage("pense", "transcription…");
   try {
     const tStt = performance.now();
@@ -4760,90 +4923,7 @@ async function traiterAudio(blob, but) {
     }
     if (!r || !r.ok || d.besoin_wav) throw new Error((d && d.erreur) || ("transcription " + (r ? r.status : 0)));
     oreilleMs = performance.now() - tStt;
-    let dit = String(d.texte || "").trim();
-    if (but !== "veille") dit = dit.replace(/^\s*(hey\s+)?jarvis\s*[,.;:!?…-]*\s*/i, "").trim();
-    if (suite) suiteEnCours = false;
-    if (!suite) {
-      occupe = false;
-      envoyer.disabled = false;
-    }
-    if (!dit) {
-      if (!suite || !occupe) repos();
-      note("je n'ai rien entendu");
-      if (suite) { if (!occupe) setTimeout(() => ecouter(true), 200); return; }
-      if (mode === "fluide" && !autoCoupe) setTimeout(() => ecouter(true), 200);
-      else if (but === "veille") veiller(300);
-      return;
-    }
-    if (suite) {
-      if (ordreVocal(dit) === "silence") {
-        couper();
-        note("voix coupée");
-        if (!occupe) setTimeout(() => ecouter(true), 200);
-        return;
-      }
-      if (occupe) {
-        suiteEnAttente = dit;
-        note("je finis d'écrire, puis je vous réponds");
-      } else {
-        await parler(dit, oreilleMs);
-      }
-      return;
-    }
-
-    // 1. en veille : seul le nom nous interesse
-    if (but === "veille") {
-      if (!veilleVoulue) { repos(); return; }
-      const apres = reveil(dit);
-      if (apres === null) {
-        if (ordreVocal(dit) === "silence") {
-          veilleVoulue = false;
-          try { localStorage.setItem("jarvis_veille", "0"); } catch (e) {}
-          majVeille();
-          repos();
-          note("veille coupée — appuie sur 🎙 ou Entrée pour me réveiller");
-          return;
-        }
-        modeAffichage("", "veille — dis « hey Jarvis »");
-        veiller(200);
-        return;
-      }
-      autoCoupe = false;
-      note("réveillé");
-      if (!apres) {
-        if (sonActif) { modeAffichage("parle", "transmission vocale"); await jouer("Je vous entends, Monsieur."); }
-        setTimeout(() => ecouter(true), 100);
-        return;
-      }
-      dit = apres;
-    }
-
-    // 2. ordres : on change de mode sans passer par le modele
-    const ordre = ordreVocal(dit);
-    if (ordre === "question") {
-      couper();
-      changerMode("questions", false);
-      note("mode question — 🎙 pour dicter, 👂 pour la veille");
-      if (sonActif) await jouer("Mode question.");
-      veiller(800);
-      return;
-    }
-    if (ordre === "silence") {
-      couper();
-      autoCoupe = true;
-      changerMode("questions", false);
-      note("en veille — dis « hey Jarvis », ou appuie sur 🎙 / Entrée");
-      veiller(800);
-      return;
-    }
-    if (ordre === "conversation") {
-      changerMode("fluide", false);
-      note("mode conversation : parle, il enchaîne tout seul");
-      setTimeout(() => ecouter(true), 100);
-      return;
-    }
-
-    await parler(dit);
+    return await traiterTexte(String(d.texte || "").trim(), but, oreilleMs, "lot");
   } catch (e) {
     if (suite) suiteEnCours = false;
     if (!suite) {
@@ -4854,6 +4934,22 @@ async function traiterAudio(blob, but) {
       setTimeout(() => ecouter(true), 300);
     }
     note(String(e.message || e), true);
+    // P0.7 : proposer « Réessayer » directement au lieu de redemander de repeter.
+    if (!suite) {
+      try {
+        let b = document.getElementById("bouton-reessayer");
+        if (!b) {
+          b = document.createElement("button");
+          b.id = "bouton-reessayer";
+          b.type = "button";
+          b.textContent = "↻ Réessayer la transcription";
+          b.style.cssText = "position:fixed;left:50%;bottom:74px;transform:translateX(-50%);z-index:9400;padding:8px 14px;border-radius:999px;border:1px solid rgba(245,196,111,.55);background:#1c1a17;color:#f5c46f;font:12px system-ui,sans-serif;cursor:pointer";
+          document.body.appendChild(b);
+        }
+        b.onclick = () => { b.hidden = true; traiterAudio(blob, but); };
+        b.hidden = false;
+      } catch (x) {}
+    }
   }
 }
 
@@ -6165,6 +6261,19 @@ function appliquerLienProfond() {
     changerMode("fluide", false);
     setTimeout(() => { try { champ.focus(); } catch (e) { /* champ absent */ } }, 350);
   }
+  // P2.8 : raccourcis PWA (Parler, Brief du matin, Veille).
+  if (p.get("demande") === "1") {
+    setTimeout(() => { autoCoupe = false; try { champ.focus(); } catch (e) {} if (!capture && !occupe) ecouter(true); }, 450);
+  }
+  if (p.get("veille") === "1") {
+    veilleVoulue = true;
+    try { localStorage.setItem("jarvis_veille", "1"); } catch (e) {}
+    majVeille();
+    setTimeout(() => veiller(300), 300);
+  }
+  if (p.get("vue") === "brief") {
+    setTimeout(() => { try { if (typeof window.ouvrirEspaceVue === "function") window.ouvrirEspaceVue("aujourdhui"); } catch (e) {} }, 400);
+  }
   if (p.get("vue") === "espace") {
     const section = p.get("section") || "aujourdhui";
     const action = p.get("action") || "";
@@ -6245,6 +6354,18 @@ else verifierAcces();
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ appareil: id, nom: nom, etat: "chat" }),
       }).catch(function () {});
+      // P1.4 : presence multi-canaux (l'appli dit qu'elle est ouverte).
+      fetch("/presence", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          canal: nom === "Telephone" ? "app" : "pc",
+          actif: true,
+          app_ouverte: true,
+          pc_allume: nom !== "Telephone" && !document.hidden,
+          details: { appareil: id, nom: nom, page: location.pathname },
+        }),
+      }).catch(function () {});
     };
     envoyer();
     setInterval(envoyer, 45000);
@@ -6252,9 +6373,11 @@ else verifierAcces();
 })();
 </script>
 <button type="button" id="jarvis-alerte-banniere" hidden style="position:fixed;right:18px;bottom:18px;z-index:99999;max-width:min(380px,calc(100vw - 36px));padding:12px 14px;border-radius:12px;background:#1c1a17;color:#f6f1e7;border:1px solid rgba(245,196,111,.45);box-shadow:0 10px 30px rgba(0,0,0,.28);font:14px/1.45 system-ui,sans-serif;text-align:left;cursor:pointer;"></button>
-<script src="espace.js?v=196"></script>
-<script src="coquille.js?v=196"></script>
-<script src="bureau.js?v=196"></script>
+<script src="flux.js?v=197"></script>
+<script src="refonte.js?v=197"></script>
+<script src="espace.js?v=197"></script>
+<script src="coquille.js?v=197"></script>
+<script src="bureau.js?v=197"></script>
 <script>
 async function viderHistorique() {
   if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;

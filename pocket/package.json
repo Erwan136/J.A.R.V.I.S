@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "build": "esbuild worker.js --bundle --format=esm --outfile=dist/worker.js",
-    "test": "node --test"
+    "test": "node --test",
+    "bench": "node benchmark/run.mjs"
   },
   "dependencies": {
     "@winding-labs/griffin": "0.6.2"

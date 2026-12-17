@@ -11,8 +11,28 @@ import * as competences from "./competences.js";
 import { marees, mareesDonnees, demandeMarees, resumeMareesJour } from "./marees.js";
 import { fenetreSession } from "./session.js";
 import { clesVapid, envoyerPush, abonnementAjouter, abonnementSupprimer, abonnementsCompter } from "./push.js";
+import { gererRoutesRefonte } from "./refonte_routes.js";
+import { gererVoix } from "./voix_ws.js";
+import { demanderTts } from "./voix.js";
+import { routeurInstant, routeurModele } from "./routeur.js";
+import * as memoireV2 from "./memoire_v2.js";
+import * as proactivite from "./proactivite.js";
+import * as outilsSecurite from "./outils.js";
+import * as couts from "./couts.js";
+import * as routinesApprises from "./routines.js";
+import * as missionsLongues from "./missions_longues.js";
+import * as localFirst from "./local.js";
+import { motsApprisTexte, transcrireDeepgram } from "./stt_flux.js";
+import { resumeMesures } from "./mesures.js";
+import { configLive } from "./live.js";
+import { construireContexteAmbiant, enregistrerEvenements } from "./contexte.js";
+import * as connaissance from "./connaissance.js";
 
 export { marees, fenetreSession, demandeMarees, envoyerPush, recherchePrevue, veilleQuotidienneCron };
+
+// Jeton interne, tire au demarrage de l'isolate : il permet a /voice d'appeler
+// /ask sans repasser par le mot de passe, sans jamais sortir du Worker.
+const SECRET_INTERNE = (typeof crypto !== "undefined" && crypto.randomUUID) ? crypto.randomUUID() : "interne-" + Math.random().toString(36).slice(2);
 
 // Ligne dure, partagee par tous les modes : pas de flagornerie, un verdict
 // honnete sur ce qui est possible, et une vraie recherche avant de conclure.
@@ -569,7 +589,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v196";
+const VERSION = "v197";
 // Phrases d'attente : le client precharge leur voix pour qu'elles sortent
 // instantanement (memes textes dans public/index.html).
 export const ACK_RECHERCHE = "Je suis en train de rechercher ça sur le net, Monsieur.";
@@ -4743,14 +4763,14 @@ async function repondreRapide(env, o, url, attente) {
   const ouvrir = o.ouvrir || "";
   let reponse;
   if (sortie === "flux") {
-    const corps = JSON.stringify({ debut: true }) + "\n"
+    const corps = JSON.stringify({ debut: true, local: true }) + "\n"
       + JSON.stringify({ t: rep }) + "\n"
-      + JSON.stringify({ fin: true, reponse: rep, pourquoi, ouvrir, espace, filtre }) + "\n";
+      + JSON.stringify({ fin: true, reponse: rep, pourquoi, ouvrir, espace, filtre, local: true }) + "\n";
     reponse = new Response(corps, {
       headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", ...CORS },
     });
   } else if (sortie === "text") {
-    reponse = json({ question: texte, reponse: rep, ouvrir, espace, filtre, outils: o.outils || [], pourquoi });
+    reponse = json({ question: texte, reponse: rep, ouvrir, espace, filtre, outils: o.outils || [], pourquoi, local: true });
   } else {
     const audio = await demanderAFish(rep, env);
     reponse = new Response(audio, {
@@ -4908,11 +4928,13 @@ async function contexte(texte, env, opts) {
 
   // Lectures independantes en parallele : la reponse n'attend qu'un seul
   // aller-retour D1 au lieu de quatre.
-  const [faitsBruts, mem, rel, souv] = await Promise.all([
+  const [faitsBruts, mem, rel, souv, souvV2, docsConnus] = await Promise.all([
     faitsLire(env, 40).catch(() => []),
     memoirePertinentes(env, texte, 14).catch(() => []),
     relationsPertinentes(env, texte).catch(() => []),
     souvenirsLire(env).catch(() => ""),
+    memoireV2.rechercherSouvenirs(env, texte, 5).catch(() => []),
+    (rapide ? Promise.resolve([]) : connaissance.rechercher(env, texte, {}).catch(() => [])),
   ]);
   try {
     const texteMem = memoireTexteContexte(mem || []);
@@ -4935,6 +4957,16 @@ async function contexte(texte, env, opts) {
   }
 
   if (souv) bouts.push(souv);
+  try {
+    const cite = memoireV2.citerSouvenirs(souvV2 || [], 3);
+    if (cite) bouts.push(cite);
+  } catch (e) { /* memoire v2 facultative */ }
+  try {
+    if (docsConnus && docsConnus.length) {
+      const src = connaissance.formaterSources(docsConnus);
+      if (src) bouts.push("Extraits des documents de Monsieur (cite la source entre parenthèses quand tu t'en sers) :\n" + src);
+    }
+  } catch (e) { /* connaissance facultative */ }
 
   const veutEcole = /(devoir|cahier|ecole|college|lycee|controle|interro|rendre|prof|matiere|notes?|moyenne)/.test(bas);
   if (veutEcole) {
@@ -5693,6 +5725,26 @@ async function lireDocument(env, b64, mime) {
 
 async function executerOutil(nom, args, env, attente) {
   const a0 = args || {};
+  // P1.3 : registre de risques, approbations et journal d'audit. Les outils
+  // sensibles ou irreversibles demandent un accord (10 min) quand le mode
+  // strict est actif ; chaque appel sensible est trace.
+  try {
+    const risque = outilsSecurite.risqueOutil(nom);
+    if (risque === "sensible" || risque === "irreversible") {
+      let approuve = null;
+      if (a0 && a0.approbation && typeof a0.approbation === "object") {
+        const verif = await outilsSecurite.verifierApprobation(env, { id: a0.approbation.id, jeton: a0.approbation.jeton }).catch(() => null);
+        // verifierApprobation renvoie toujours un objet : seul ok === true vaut accord.
+        if (verif && verif.ok === true && String(verif.outil || "") === String(nom)) approuve = verif;
+      }
+      const strict = risque === "irreversible" || String((env && env.APPROBATIONS_STRICTES) || "") === "1";
+      if (strict && !approuve) {
+        const ap = await outilsSecurite.demanderApprobation(env, { outil: nom, args: a0, risque, source: (env && env.__claude) ? "claude" : "modele" }).catch(() => null);
+        if (ap && ap.approbationRequise) return "Approbation requise : " + ap.message + " (approbation #" + ap.id + "). Demande a Monsieur de valider dans Mon espace > Sécurité.";
+      }
+      await outilsSecurite.journaliserOutil(env, { outil: nom, args: a0, risque, statut: approuve ? "approuve" : "tente", source: (env && env.__claude) ? "claude" : "modele" }).catch(() => {});
+    }
+  } catch (e) { /* le registre ne bloque jamais un outil */ }
   if (env && env.__claude && !OUTILS_CLAUDE.has(nom)) {
     return "Outil " + nom + " refuse : la cle Claude ne permet que la lecture. Reponds sans agir.";
   }
@@ -6663,7 +6715,7 @@ async function transcrireGroq(base64, mime, env) {
   forme.append("temperature", "0");
   // Amorce de vocabulaire facultative (GROQ_STT_PROMPT) : des noms propres
   // connus de Monsieur, pour reduire les « Gervis » ou « Skystile ».
-  const amorce = String(env.GROQ_STT_PROMPT || "").trim();
+  const amorce = [String(env.GROQ_STT_PROMPT || "").trim(), await motsApprisTexte(env)].filter(Boolean).join(", ").trim();
   if (amorce) forme.append("prompt", amorce.slice(0, 400));
   const r = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
     method: "POST",
@@ -6693,6 +6745,14 @@ async function transcrire(base64, mime, env, attente, trace) {
 
 async function transcrireSansLimite(base64, mime, env, attente, trace) {
   const noter = (fournisseur) => { if (trace) trace.fournisseur = fournisseur; };
+  let erreurDeepgram = null;
+  if (env.DEEPGRAM_API_KEY) {
+    try {
+      const texte = await transcrireDeepgram(base64, mime, env);
+      noter("deepgram");
+      return texte;
+    } catch (e) { erreurDeepgram = e; }
+  }
   let erreurGroq = null;
   if (env.GROQ_API_KEY) {
     try {
@@ -6714,7 +6774,8 @@ async function transcrireSansLimite(base64, mime, env, attente, trace) {
     }
   }
   if (erreurGroq) throw erreurGroq;
-  throw new Error("aucune cle de transcription (GEMINI_API_KEY ou GROQ_API_KEY)");
+  if (erreurDeepgram) throw erreurDeepgram;
+  throw new Error("aucune cle de transcription (DEEPGRAM_API_KEY, GEMINI_API_KEY ou GROQ_API_KEY)");
 }
 
 // Fish Audio a retire s2.1-pro-free le 30 novembre 2026 : ce nom est facture
@@ -7089,8 +7150,7 @@ function fonctionsAgents(env, attente) {
   };
 }
 
-export default {
-  async fetch(request, env, execution) {
+async function gererRequete(request, env, execution) {
     const url = new URL(request.url);
     // Griffin : garde l'envoi de l'evenement en vie apres la reponse (Cloudflare Workers).
     const attente = execution && execution.waitUntil ? execution.waitUntil.bind(execution) : undefined;
@@ -7193,8 +7253,9 @@ export default {
 
     // Porte d'entree : sans session ni cle machine, une page renvoie vers la
     // connexion et une API repond 401.
+    const parInterne = request.headers.get("X-Jarvis-Interne") === SECRET_INTERNE;
     const parClaude = url.pathname === "/ask" && request.method === "POST" && await cleClaudeValide(request, env);
-    if (!parClaude && !cheminPublic(url.pathname) && !telechargementPublic(request, url.pathname) && !(await accesAutorise(request, url, env))) {
+    if (!parClaude && !parInterne && !cheminPublic(url.pathname) && !telechargementPublic(request, url.pathname) && !(await accesAutorise(request, url, env))) {
       if (estNavigation(request)) {
         const suite = suiteSure(url.pathname + url.search);
         const cible = url.origin + "/connexion" + (suite === "/" ? "" : "?suite=" + encodeURIComponent(suite));
@@ -7205,6 +7266,52 @@ export default {
 
     const repClaude = await claudeApi(request, env, url);
     if (repClaude) return repClaude;
+
+    // Pipeline vocal unifie (P0.2) : un seul WebSocket pour STT, /ask et TTS.
+    if (url.pathname === "/voice") {
+      return await gererVoix(request, env, execution, {
+        repondre: (corps) => gererRequete(new Request("https://jarvis.interne/ask?fmt=flux", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Jarvis-Interne": SECRET_INTERNE },
+          body: JSON.stringify(corps),
+        }), env, execution),
+        tts: (texte, e, opts) => demanderTts(texte, e, { fish: demanderAFish, ...(opts || {}) }),
+        executerOutil: (nom, args) => executerOutil(nom, args, env, attente),
+      });
+    }
+
+    // Routes de la refonte v197 (P0 a P2) : STT streaming, mesures, memoire v2,
+    // proactivite, outils, presence, connaissance, couts, routines, contexte,
+    // missions longues, local-first, produit.
+    const repRefonte = await gererRoutesRefonte(request, env, url, {
+      transcrireGroq,
+      transcrireGemini,
+      attente,
+      executerOutil: (nom, args) => executerOutil(nom, args, env, attente),
+      meteo,
+      marees,
+      taches: async () => {
+        try {
+          const r = await espaceAction({ env }, { action: "etat" });
+          return (r && Array.isArray(r.taches)) ? r.taches : [];
+        } catch (e) { return []; }
+      },
+      agenda: async () => { try { return await agendaCerveau(env); } catch (e) { return []; } },
+      ecole: async () => { try { return await ecoleLire(env); } catch (e) { return null; } },
+      envoyerActionPC: async (a) => espaceExecuter({ env, jetonGoogle, jetonGoogle2, envoyerTelegram }, "action_pc", a || {}),
+      executerEtape: async (etape, index, mission) => {
+        try {
+          const parts = await appelGemini(env, {
+            contents: [{ role: "user", parts: [{ text: String((etape && etape.instruction) || "") + "\n\nMission : " + String((mission && mission.but) || "") }] }],
+            generationConfig: { temperature: 0.4, maxOutputTokens: 600 },
+          }, "mission", attente);
+          return parts.map((p) => p.text || "").join("").trim() || "Étape terminée sans texte.";
+        } catch (e) {
+          return "Étape non exécutée : " + String((e && e.message) || e);
+        }
+      },
+    });
+    if (repRefonte) return repRefonte;
 
     if (url.pathname.startsWith("/dim/")) {
       try {
@@ -7958,9 +8065,11 @@ export default {
             modele: modeleFish(env),
             derniere: derniereVoix ? { ok: derniereVoix.ok, statut: derniereVoix.statut, ms: derniereVoix.ms } : null,
           },
+          flux: !!env.DEEPGRAM_API_KEY,
           oreille: {
             groq: !!env.GROQ_API_KEY,
             gemini: clesGemini(env).length > 0,
+            flux: !!env.DEEPGRAM_API_KEY,
             derniere: derniereTranscription ? { ms: derniereTranscription.ms, fournisseur: derniereTranscription.fournisseur } : null,
           },
         });
@@ -7995,6 +8104,10 @@ export default {
         },
         brave: !!env.BRAVE_SEARCH_API_KEY,
         groq: !!env.GROQ_API_KEY,
+        deepgram: !!env.DEEPGRAM_API_KEY,
+        live: configLive(env).disponible,
+        local: !!(env.OLLAMA_URL || env.LOCAL_URL || env.MODE_LOCAL),
+        mesures: await resumeMesures(env, 200).catch(() => null),
         secours: (() => {
           const f = secoursGratuit(env);
           return f ? { nom: f.nom, modele: f.modele } : null;
@@ -8571,9 +8684,15 @@ export default {
       }
       if (!phrase) phrase = "Bonjour, je suis Jarvis.";
       try {
-        const audio = await demanderAFish(phrase, env);
-        return new Response(audio, {
-          headers: { ...CORS, "Content-Type": "audio/mpeg" },
+        // P1.7 : Fish d'abord, ElevenLabs Flash en secours, voix du navigateur
+        // en dernier recours cote page. Le texte est prepare (ton, pauses).
+        const tts = await demanderTts(phrase, env, { fish: demanderAFish, brut: true });
+        try {
+          const f = tts.fournisseur === "elevenlabs" ? "elevenlabs" : "fish";
+          await couts.enregistrerCout(env, { fournisseur: f, usage: "tts", unites: phrase.length, coutUsd: couts.coutEstime(f, { caracteres: phrase.length }) });
+        } catch (e) { /* couts facultatifs */ }
+        return new Response(tts.audio, {
+          headers: { ...CORS, "Content-Type": "audio/mpeg", "X-Voix": tts.fournisseur || "fish" },
         });
       } catch (e) {
         return json({ erreur: String((e && e.message) || e) }, 500);
@@ -8592,6 +8711,11 @@ export default {
         const texte = await transcrire(data, mime, env, attente, trace);
         const ms = Date.now() - t0;
         derniereTranscription = { ms, caracteres: texte.length, quand: new Date().toISOString(), fournisseur: trace.fournisseur || "" };
+        try {
+          const f = trace.fournisseur === "deepgram" ? "deepgram_nova" : trace.fournisseur === "groq" ? "groq_stt" : "gemini_stt";
+          const minutes = Math.max(0.01, (data.length * 0.75 * 8 / 32000) / 60);
+          await couts.enregistrerCout(env, { fournisseur: f, usage: "stt", unites: minutes, coutUsd: couts.coutEstime(f, { minutes }) });
+        } catch (e) { /* couts facultatifs */ }
         console.log("stt " + Math.round(data.length / 1024) + " Ko (" + mime + ") -> " + texte.length + " car. en " + ms + " ms " + (trace.fournisseur || ""));
         return json({ texte, ms, fournisseur: trace.fournisseur || "" });
       } catch (e) {
@@ -8703,7 +8827,7 @@ export default {
       const debutRequete = Date.now();
       if (parClaude) env = envClaude(env);
       try {
-        if (env.APP_TOKEN && !parClaude) {
+        if (env.APP_TOKEN && !parClaude && !parInterne) {
           const donne = url.searchParams.get("t") || request.headers.get("X-Token") || "";
           if (donne !== env.APP_TOKEN) return json({ erreur: "jeton invalide" }, 401);
         }
@@ -8770,6 +8894,8 @@ export default {
         const claudePossible = !parClaude && !revisions && !image;
         const claudeDemande = claudePossible ? demandeClaude(texte) : "";
         const formatSortie = url.searchParams.get("fmt") || "";
+        // Deuxieme etage du routeur (P0.5) : moteur adapte a la demande.
+        const moteurChoisi = routeurModele(texte, { riche, revisions });
 
         // Ordres nets (« ouvre ecoledirecte.com », « eteins le pc ») : on agit
         // directement, sans laisser le modele repondre qu'il ne peut pas.
@@ -8824,6 +8950,57 @@ export default {
           }
         }
 
+        // Routeur instantane elargi (P0.5) : heure et date (villes), calculs,
+        // minuteurs et rappels, volume et musique, sites, politesse, routines,
+        // et refus net des tentatives d'injection de prompt. Aucun modele.
+        if (!image && !revisions && !claudeDemande) {
+          const r = routeurInstant(texte);
+          if (r) {
+            let rep = r.reponse;
+            try {
+              if (r.outil === "rappel" || r.outil === "minuteur") {
+                if (r.args && r.args.cible) {
+                  const cible = new Date(r.args.cible);
+                  await espaceExecuter({ env, jetonGoogle, jetonGoogle2, envoyerTelegram }, "espace_tache", {
+                    titre: String(r.args.sujet || (r.outil === "minuteur" ? "Minuteur" : "Rappel")).slice(0, 120),
+                    jour: cible.toISOString().slice(0, 10),
+                    heure: cible.toISOString().slice(11, 16),
+                    rappel: r.args.cible,
+                    notes: "Créé par JARVIS (routeur instantané).",
+                  });
+                } else if (r.args && r.args.action === "annuler") {
+                  // Annulation reelle : on vide les rappels en attente au lieu de creer une tache vide.
+                  try {
+                    await espacePreparer({ env });
+                    await env.DB.prepare("UPDATE espace_taches SET rappel = '', rappel_envoye = 0 WHERE rappel <> ''").run();
+                  } catch (e) { /* base absente */ }
+                }
+              } else if (r.outil === "action_pc" && r.args && r.args.action) {
+                await espaceExecuter({ env, jetonGoogle, jetonGoogle2, envoyerTelegram }, "action_pc", r.args);
+              } else if (r.outil === "routine" && r.args) {
+                const liste = await routinesApprises.listerRoutines(env).catch(() => []);
+                if (r.args.action === "lister") {
+                  rep = liste.length ? "Vos routines, Monsieur : " + liste.map((x) => x.nom).join(", ") + "." : "Aucune routine enregistrée pour l'instant, Monsieur.";
+                } else if (r.args.action === "supprimer") {
+                  const cible = routinesApprises.trouverRoutine(liste, r.args.nom || "");
+                  if (cible) { await routinesApprises.supprimerRoutine(env, cible.id); rep = "Routine « " + cible.nom + " » supprimée, Monsieur."; }
+                  else rep = "Je ne trouve pas cette routine, Monsieur.";
+                } else {
+                  const cible = routinesApprises.trouverRoutine(liste, r.args.declencheur || "");
+                  if (cible) {
+                    const res = await routinesApprises.executerRoutine(env, cible.id, (outil, args) => executerOutil(outil, args, env, attente));
+                    rep = res.ok ? "Routine « " + cible.nom + " » exécutée, Monsieur." : "La routine « " + cible.nom + " » s'est arrêtée : " + res.erreur;
+                  }
+                }
+              }
+            } catch (e) { /* l'action locale echoue : la phrase reste */ }
+            return await repondreRapide(env, {
+              texte, rep, canal,
+              outils: r.outil ? [{ outil: r.outil, args: r.args || {} }] : [],
+            }, url, attente);
+          }
+        }
+
         // Salutations, politesse, heure, date : reponses locales, jamais
         // dependantes de Gemini. Meme quota epuise, JARVIS repond.
         if (!image && !revisions) {
@@ -8872,6 +9049,63 @@ export default {
                 outils: [{ outil: "competence", args: { type: competence.type, langue: competence.langue || "" } }],
               }, url, attente);
             }
+          }
+        }
+
+        // P2.6 : « prépare mon exposé pour vendredi » cree une mission longue
+        // qui avance en arriere-plan, avec validation aux étapes clés.
+        if (!image && !revisions && !claudeDemande && /\b(?:prépare|prepare|organise|planifie|rédige|redige)\b[^?]{0,90}\b(?:exposé|expose|dossier|mission|voyage|pour (?:demain|vendredi|lundi|mardi|mercredi|jeudi|samedi|dimanche|cette semaine|la semaine prochaine))(?=\s|$|[,.!?])/i.test(texte)) {
+          try {
+            const r = await missionsLongues.creerMissionLongue(env, { but: texte, budget: 5 });
+            if (r && r.ok) {
+              const m = r.mission || {};
+              const plan = (m.etapes || []).map((e, i) => (i + 1) + ". " + String(e.titre || e.instruction || "étape").slice(0, 70)).join(" ");
+              return await repondreRapide(env, {
+                texte, canal,
+                rep: "Mission longue créée, Monsieur : " + (plan || "je prépare le plan.") + " Elle avance en arrière-plan ; je vous demanderai de valider les étapes clés dans le panneau 2.0 > Missions.",
+                outils: [{ outil: "mission_longue", args: { id: r.id || (m.id || 0), but: texte } }],
+              }, url, attente);
+            }
+          } catch (e) { /* la mission ne bloque jamais la reponse */ }
+        }
+
+        // P2.6 : une mission existante peut etre validee ou avancee a la voix.
+        if (!image && !revisions && !claudeDemande && /\b(?:valide|valider|termine|continuer?)\s+(?:la\s+|l'\s*)?(?:étape|etape|mission)\b/i.test(texte)) {
+          try {
+            const liste = await missionsLongues.listerMissionsLongues(env, 10);
+            const m = (liste.missions || liste || []).find((x) => x.statut === "attente_validation") || (liste.missions || liste || []).find((x) => x.statut === "en_cours");
+            if (m) {
+              let rep = "";
+              if (m.statut === "attente_validation") {
+                const v = await missionsLongues.validerEtape(env, m.id, { ok: true, commentaire: "Validé à la voix, Monsieur." });
+                rep = v.ok ? "Étape validée, Monsieur. La mission « " + String(m.but || "").slice(0, 60) + " » reprend en arrière-plan." : "Je n'ai pas pu valider cette étape, Monsieur.";
+              } else {
+                const a = await missionsLongues.avancerMissionLongue(env, m.id, (etape, index, mission) => executerEtapeMission(env, etape, index, mission, attente));
+                rep = a.ok ? (a.attenteValidation ? "Étape faite, Monsieur. Elle attend votre validation dans le panneau 2.0 > Missions." : "Mission avancée, Monsieur.") : "La mission n'a pas pu avancer : " + String(a.erreur || "");
+              }
+              return await repondreRapide(env, { texte, rep, canal, outils: [{ outil: "mission_longue", args: { id: m.id } }] }, url, attente);
+            }
+          } catch (e) { /* la voix ne bloque jamais */ }
+        }
+
+        // Mode local-first (P2.3) : « reste chez moi », « en local », « hors
+        // ligne » passe par Ollama sur le PC. Si Monsieur demande le local et
+        // que le serveur ne repond pas, on ne bascule pas en douce sur le cloud.
+        if (!image && !revisions && !claudeDemande && (localFirst.demandeLocale(texte) || localFirst.adresseLocale(env).prioritaire)) {
+          const questionLocale = localFirst.nettoyerDemandeLocale(texte) || texte;
+          const repLocale = await localFirst.discuterLocal(questionLocale, env);
+          if (repLocale.ok) {
+            return await repondreRapide(env, {
+              texte, rep: repLocale.texte, canal,
+              outils: [{ outil: "local", args: { fournisseur: "ollama", modele: repLocale.modele } }],
+            }, url, attente);
+          }
+          if (localFirst.demandeLocale(texte)) {
+            return await repondreRapide(env, {
+              texte, canal,
+              rep: "Le serveur local ne répond pas, Monsieur. Je n'envoie pas cette demande sur le cloud. Vérifiez qu'Ollama tourne sur votre PC, ou retirez « en local » pour passer par le cloud.",
+              outils: [{ outil: "local", args: { ok: false, erreur: repLocale.erreur } }],
+            }, url, attente);
           }
         }
 
@@ -8997,6 +9231,7 @@ export default {
                 if (claudePossible) {
                   if (claudeDemande) claudeATenter = true;
                   else if (quotaEpuse && !simple && await pcEnLigne({ env })) claudeATenter = true;
+                  else if (moteurChoisi === "claude" && !simple && await pcEnLigne({ env })) claudeATenter = true;
                 }
                 if (quotaEpuse && !secoursPret && !claudeATenter) {
                   etatChat.etape = "quota";
@@ -9148,12 +9383,27 @@ export default {
     }
 
     return env.ASSETS.fetch(request);
-  },
+}
 
-  // Cron Cloudflare (si le deploiement active les triggers) : une etape par
-  // minute sur la plus ancienne mission active, meme sans navigateur ouvert.
-  async scheduled(event, env, ctx) {
+// Execute une etape de mission longue avec le modele (utilise par le cron et
+// par /missions/longues/avancer).
+async function executerEtapeMission(env, etape, index, mission, attente) {
+  try {
+    const parts = await appelGemini(env, {
+      contents: [{ role: "user", parts: [{ text: String((etape && etape.instruction) || "") + "\n\nMission : " + String((mission && mission.but) || "") }] }],
+      generationConfig: { temperature: 0.4, maxOutputTokens: 600 },
+    }, "mission", attente);
+    return parts.map((p) => p.text || "").join("").trim() || "Étape terminée sans texte.";
+  } catch (e) {
+    return "Étape non exécutée : " + String((e && e.message) || e);
+  }
+}
+
+// Cron Cloudflare (si le deploiement active les triggers) : une etape par
+// minute sur la plus ancienne mission active, meme sans navigateur ouvert.
+async function gererScheduled(event, env, ctx) {
     const push = (e, texte, options) => notifierPush(e || env, texte, options || {});
+    const attenteCron = ctx && ctx.waitUntil ? ctx.waitUntil.bind(ctx) : undefined;
     // Chaque minute : routines a heure dite et rappels de taches (Telegram et push).
     try { await routinesExecuter({ env }); } catch (e) { /* une routine ne casse jamais le cron */ }
     try { await espaceAction({ env, envoyerTelegram, envoyerPush: push }, { action: "rappels" }); } catch (e) { /* rappels facultatifs */ }
@@ -9175,6 +9425,91 @@ export default {
     } catch (e) { /* cerveau facultatif */ }
     // Brief du matin a 7 h et bilan du soir a 19 h, meme sans GitHub Actions.
     try { await veilleQuotidienneCron(env, push); } catch (e) { /* brief facultatif */ }
+    // P1.1 : reverie nocturne (consolidation memoire) vers 3 h, une fois par jour.
+    try {
+      const h = Number(String(dim.heureParis()).split(":")[0]) || 0;
+      const jour = dim.jourParis();
+      if (h === 3 && env.DB) {
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT)").run();
+        const deja = await env.DB.prepare("SELECT valeur FROM reglages WHERE cle = 'reverie_derniere'").first();
+        if (!deja || deja.valeur !== jour) {
+          const hier = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+          await memoireV2.reverie(env, { jour: hier });
+          await env.DB.prepare("INSERT INTO reglages (cle, valeur) VALUES ('reverie_derniere', ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur").bind(jour).run();
+        }
+      }
+    } catch (e) { /* la reverie ne casse jamais le cron */ }
+    // P1.2 : briefs actionnables du matin et du soir (boutons Oui/Non/reporter/appeler).
+    try {
+      const h = Number(String(dim.heureParis()).split(":")[0]) || 0;
+      const jour = dim.jourParis();
+      if ((h === 7 || h === 19) && env.DB) {
+        const type = h === 7 ? "matin" : "soir";
+        const cle = "brief_proactif_" + jour + "_" + type;
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT)").run();
+        const deja = await env.DB.prepare("SELECT valeur FROM reglages WHERE cle = ?").bind(cle).first();
+        if (!deja) {
+          const brief = await proactivite.briefActionnable(env, { type, deps: {
+            meteo, marees,
+            taches: async () => { try { const r = await espaceAction({ env }, { action: "etat" }); return (r && r.taches) || []; } catch (e) { return []; } },
+            agenda: async () => { try { return await agendaCerveau(env); } catch (e) { return []; } },
+            ecole: async () => { try { return await ecoleLire(env); } catch (e) { return null; } },
+          } });
+          if (brief && brief.ok && String(env.PROACTIF_PUSH || "") === "1") push(env, brief.texte, { tag: "brief-" + type, url: "/cockpit" });
+          await env.DB.prepare("INSERT INTO reglages (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur").bind(cle, new Date().toISOString()).run();
+        }
+      }
+    } catch (e) { /* brief proactif facultatif */ }
+    // P2.4 : contexte ambiant et anticipation de depart (toutes les 10 min).
+    try {
+      if (env.DB) {
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT)").run();
+        const r = await env.DB.prepare("SELECT valeur FROM reglages WHERE cle = 'anticipation_derniere'").first();
+        const dernier = r ? Number(r.valeur) || 0 : 0;
+        if (Date.now() - dernier > 600000) {
+          // P2.4 : synchronise l'agenda du jour avant d'anticiper les departs.
+          try {
+            const evs = await agendaCerveau(env);
+            if (Array.isArray(evs) && evs.length) {
+              await enregistrerEvenements(env, evs.map((e) => ({
+                titre: String((e && (e.titre || e.summary || e.objet)) || "Événement").slice(0, 160),
+                debut: e && (e.debut || e.start || e.date || e.quand) || "",
+                fin: e && (e.fin || e.end) || "",
+                lieu: e && (e.lieu || e.location) || "",
+                distanceKm: e && e.distanceKm,
+                trajetMin: e && e.trajetMin,
+              })));
+            }
+          } catch (e) { /* agenda facultatif */ }
+          const ctxAmb = await construireContexteAmbiant(env, { meteo, marees, taches: async () => { try { const e = await espaceAction({ env }, { action: "etat" }); return (e && e.taches) || []; } catch (err) { return []; } } });
+          for (const alerte of (ctxAmb && ctxAmb.alertes) || []) {
+            const cle = "anticipation_" + String(alerte.evenement && alerte.evenement.titre || "depart").slice(0, 40) + "_" + String(alerte.evenement && alerte.evenement.debut || "").slice(0, 16);
+            const vu = await env.DB.prepare("SELECT valeur FROM reglages WHERE cle = ?").bind(cle).first();
+            if (!vu) {
+              push(env, alerte.texte, { tag: "depart", url: "/cockpit" });
+              await env.DB.prepare("INSERT INTO reglages (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur").bind(cle, new Date().toISOString()).run();
+            }
+          }
+          await env.DB.prepare("INSERT INTO reglages (cle, valeur) VALUES ('anticipation_derniere', ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur").bind(String(Date.now())).run();
+        }
+      }
+    } catch (e) { /* anticipation facultative */ }
+    // P2.5 : reperer les sequences repetees et proposer des routines (toutes les 30 min).
+    try {
+      if (env.DB) {
+        const r = await env.DB.prepare("SELECT valeur FROM reglages WHERE cle = 'routines_analyse'").first();
+        if (!r || Date.now() - (Number(r.valeur) || 0) > 1800000) {
+          const lignes = await env.DB.prepare("SELECT outil, args, quand FROM audit_outils ORDER BY id DESC LIMIT 80").all().catch(() => ({ results: [] }));
+          const actions = (lignes.results || []).reverse().map((l) => { let args = {}; try { args = JSON.parse(l.args || "{}"); } catch (e) { args = {}; } return { outil: l.outil, args, quand: l.quand }; });
+          if (actions.length >= 6) await routinesApprises.proposerRoutines(env, actions);
+          await env.DB.prepare("INSERT INTO reglages (cle, valeur) VALUES ('routines_analyse', ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur").bind(String(Date.now())).run();
+        }
+      }
+    } catch (e) { /* propositions de routines facultatives */ }
+    // P2.6 : missions longues en arriere-plan (une etape par passage).
+    try {
+      await missionsLongues.avancerMissionsLonguesCron(env, (etape, index, mission) => executerEtapeMission(env, etape, index, mission, attenteCron));
+    } catch (e) { /* missions longues facultatives */ }
     try {
       const liste = await agents.missionsLire(env, 10);
       // La plus ancienne active : sinon une mission neuve affame les autres.
@@ -9186,5 +9521,6 @@ export default {
         fonctionsAgents(env, ctx && ctx.waitUntil ? ctx.waitUntil.bind(ctx) : undefined),
       );
     } catch (e) { /* un cron ne doit jamais casser le worker */ }
-  },
-};
+}
+
+export default { fetch: gererRequete, scheduled: gererScheduled };

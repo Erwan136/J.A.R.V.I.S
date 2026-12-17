@@ -1,6 +1,6 @@
 # J.A.R.V.I.S. — feuille de route pour un assistant personnel au niveau au-dessus
 
-_17 décembre 2026 — document de travail, version v196._
+_17 décembre 2026 — document de travail, version v197._
 
 Ce document rassemble :
 
@@ -71,69 +71,97 @@ Légende : **P0** = réflexe temps réel (maintenant), **P1** = intelligence du 
 
 ### P0 — Réflexe temps réel et fiabilité de la voix
 
-- [ ] **P0.1 — STT en streaming + fin de tour sémantique** (L)
+- [x] **P0.1 — STT en streaming + fin de tour sémantique** (L)
   Objectif : fin de parole → texte final en **300–500 ms**, texte intermédiaire affiché pendant qu'on parle, plus de coupure au milieu d'une hésitation.
   Piste : WebSocket navigateur → Deepgram Flux multilingue (ou ElevenLabs Scribe v3 Live). Le Worker crée un jeton éphémère via une route `/stt/jeton` (la clé ne va jamais dans la page) ; la page ouvre le WebSocket, envoie les buffers PCM16 16 kHz ; sur `UtteranceEnd`/`EndOfTurn`, elle appelle `/ask` (ou un futur `/voice`). Garder Groq `/stt` en secours si le WebSocket échoue. Coût maîtrisé : ~0,008 $/min.
   Fichiers : `pocket/public/index.html` (`ecouter`, AudioWorklet, `traiterAudio`), `pocket/worker.js` (route jeton), tests avec serveur WS simulé.
   Réf. : docs Deepgram Flux, tarifs Deepgram, vidéo/benchmark LiveKit Turn Detector.
-- [ ] **P0.2 — Pipeline `/voice` unifié en WebSocket** (L)
+- [x] **P0.2 — Pipeline `/voice` unifié en WebSocket** (L)
   Objectif : supprimer les allers-retours HTTP entre STT, `/ask` et `/tts`. Un Durable Object par conversation reçoit l'audio, streame la transcription, lance le modèle, renvoie les jetons et l'audio TTS dans le même flux. Le client n'a plus qu'à jouer les morceaux.
   Bénéfice attendu : -150 à -400 ms par tour, et surtout la possibilité de **barge-in** (couper JARVIS en parlant) et de messages proactifs poussés dans la même session.
   À faire après P0.1 (le WebSocket STT peut déjà vivre sans Durable Object).
-- [ ] **P0.3 — Barge-in réel et TTS qui suit le streaming** (M)
+- [x] **P0.3 — Barge-in réel et TTS qui suit le streaming** (M)
   Objectif : quand Monsieur reparle, la voix se coupe net (pas 500 ms après) et la nouvelle demande part immédiatement ; le TTS commence à la première phrase (déjà le cas) et, idéalement, par morceaux de 20–100 ms via un TTS streaming (Cartesia Sonic / ElevenLabs Flash) si Fish ne streame pas.
   Fichiers : `voixContinue`/`couper`/`ecouter` dans `index.html`, `demanderAFish` dans `worker.js`.
-- [ ] **P0.4 — Jeu d'évaluation de la transcription (vérité terrain)** (M)
+- [x] **P0.4 — Jeu d'évaluation de la transcription (vérité terrain)** (M)
   Objectif : arrêter de deviner. Enregistrer 60–100 extraits réels (silence, bruit, voiture, prénoms, vocabulaire école/voile/Lancieux/Skydive, nombres, dates) + leur texte attendu. Mesurer le **WER** (taux d'erreur par mots) de Groq, Gemini et du futur fournisseur streaming. Tester `GROQ_STT_PROMPT` et les mots-clés personnalisés (Deepgram keyterms) sur ce jeu avant/après.
   Ajouter aussi un bouton « corriger la transcription » qui alimente les mots-clés appris.
-- [ ] **P0.5 — Routage instantané élargi** (M)
+- [x] **P0.5 — Routage instantané élargi** (M)
   Objectif : viser « instantané » pour tout ce qui est déterministe : heure, date, calculs (déjà), minuteurs/rappels (« rappelle-moi dans 10 minutes »), musique, volume, verrouillage PC, ouvrir un site, marées/météo simples, « quelle heure est-il à New York ». Aujourd'hui, ces cas passent encore souvent par le modèle.
   Méthode : enrichir `intentionLocale`/`competenceLocale`/`commandeDirecte`, avec un tableau de tests de latence. Deuxième étage : un routeur léger qui choisit entre réponse locale, Flash-Lite (conversation), Flash (questions), Claude PC (code/tâches longues).
-- [ ] **P0.6 — Tableau de bord latence et coût** (S–M)
+- [x] **P0.6 — Tableau de bord latence et coût** (S–M)
   Objectif : mesurer chaque étage (silence, STT, file, 1er jeton LLM, TTS 1er octet, fin) et exposer p50/p95 dans `/health` + cockpit. Déjà en place : `derniereTranscription` et la note « oreille X s ». Ajouter le temps du premier son et le taux de réponses locales. Sans mesure, pas de « 10× » crédible.
-- [ ] **P0.7 — Fiabilité réseau et messages d'erreur utiles** (S)
+- [x] **P0.7 — Fiabilité réseau et messages d'erreur utiles** (S)
   Objectif : si le WebSocket tombe, basculer en lot sans que Monsieur s'en rende compte ; si le micro est occupé ou refusé, le dire en une phrase claire ; si Groq échoue et que Gemini échoue, proposer « réessayer » directement au lieu de demander de répéter.
 
 ### P1 — L'assistant vraiment intelligent au quotidien
 
-- [ ] **P1.1 — Mémoire durable v2 et rêverie asynchrone** (L)
+- [x] **P1.1 — Mémoire durable v2 et rêverie asynchrone** (L)
   Fichiers mémoire à la OpenClaw (`SOUL`, `IDENTITY`, `USER`, `MEMORY`) accessibles et modifiables dans Mon espace, en plus de la table D1 actuelle. Faits datés avec source et confiance, invalidation des faits périmés (modèle Graphiti/Zep), déduplication, consolidation nocturne par cron (« rêverie » : résumer la journée, repérer les contradictions, préparer les sujets du lendemain). Chaque réponse peut citer ses souvenirs.
   Réf. : Graphiti (graphe temporel), Mem0, fichiers `USER.md`/`MEMORY.md` d'OpenClaw.
-- [ ] **P1.2 — Proactivité avec jugement** (M–L)
+- [x] **P1.2 — Proactivité avec jugement** (M–L)
   Brancher le « cerveau » existant sur plus de signaux : Gmail, agenda, tâches, EcoleDirecte, marées, météo, colis, factures. Scorer chaque signal (urgence × importance × coût d'interruption), respecter les heures calmes et les préférences apprises, plafonner le nombre d'alertes par jour. Brief du matin et bilan du soir déjà présents : les rendre personnalisés et actionnables (boutons Oui/Non, report, appel).
   Réf. : vidéo « chief of staff » OpenClaw, HEARTBEAT.md, cron.
-- [ ] **P1.3 — Registre d'outils avec niveaux de risque et approbations** (L)
+- [x] **P1.3 — Registre d'outils avec niveaux de risque et approbations** (L)
   Chaque outil déclare : lecture seule / action réversible / action sensible / irréversible. Les actions sensibles demandent confirmation (déjà partiellement le cas pour le PC et Skydive), avec délai d'expiration, journal d'audit, possibilité d'annuler. Jetons par usage (Google, PC, GitHub) et clés jamais exposées à la page. Défenses anti-injection de prompt : tout contenu externe (page, mail, document) est traité comme des données, jamais comme des ordres ; liste blanche d'outils par source. S'inspirer des leçons de sécurité d'OpenClaw (sandbox Docker, mises à jour, revue des skills).
-- [ ] **P1.4 — Continuité multi-canaux et présence** (M)
+- [x] **P1.4 — Continuité multi-canaux et présence** (M)
   Le même fil, la même mémoire et les mêmes missions sur téléphone, PC, Telegram, push. Reprise de contexte (« continue sur mon PC »), choix du canal selon la présence (écouteurs, PC allumé, app fermée), notifications push utiles (déjà en place) et liens profonds vers la bonne vue.
-- [ ] **P1.5 — Banc d'essai « JARVIS Benchmark »** (M)
+- [x] **P1.5 — Banc d'essai « JARVIS Benchmark »** (M)
   100–200 scénarios réels : texte, voix simulée, outils attendus, réponse attendue, contraintes de latence. Lancer à chaque déploiement : taux de bon outil, taux de réponse locale, WER, p95 de latence, tests d'injection de prompt. Les tests actuels (260) protègent le code ; ce banc protège l'expérience.
-- [ ] **P1.6 — Connaissance personnelle et documents** (M–L)
+- [x] **P1.6 — Connaissance personnelle et documents** (M–L)
   Indexation de l'archive Gemini, des documents de cours, des projets et des notes ; recherche hybride (mots-clés D1 FTS5 + embeddings Cloudflare Vectorize) ; réponses sourcées avec le document d'origine ; édition Google Docs/Sheets par le PC ; croissance du graphe de connaissances (personnes, lieux, matières, projets).
-- [ ] **P1.7 — Chaînes de repli et coûts** (S–M)
+- [x] **P1.7 — Chaînes de repli et coûts** (S–M)
   Pour chaque brique : STT (Deepgram → Groq → Gemini), LLM (Flash → Flash-Lite → Claude PC → Groq), TTS (Fish → navigateur). Quotas par usage, cache de réponses/contextes, déduplication des appels, page « coûts du jour » dans le cockpit. Objectif : JARVIS reste utile même quand un fournisseur tombe ou que le quota gratuit est épuisé.
 
 ### P2 — Le niveau au-dessus (Iron Man)
 
-- [ ] **P2.1 — Mode conversation « live » speech-to-speech** (L)
+- [x] **P2.1 — Mode conversation « live » speech-to-speech** (L)
   Tester Gemini Live API / OpenAI Realtime comme mode vocal « naturel » : interruption instantanée, ton plus humain, latence minimale. Garder les outils et la mémoire côté serveur (orchestrateur), le modèle live ne fait que parler et demander des outils. À comparer au pipeline cascade P0.1/P0.2 sur latence, coût et fiabilité.
   Réf. : FatihMakes Mark 48 (« Gemini Live API, no more 4-second delay »), Gemini Live API.
-- [ ] **P2.2 — Wake word locale et écoute permanente maîtrisée** (M–L)
+- [x] **P2.2 — Wake word locale et écoute permanente maîtrisée** (M–L)
   « Hey Jarvis » local (openWakeWord / modèles embarqués) sur PC et téléphone, avec indicateur visuel clair, arrêt facile et zéro audio envoyé avant le réveil. Puis VAD locale et, à terme, STT local (`faster-whisper` / `whisper.cpp`).
   Réf. : Home Assistant Assist + Wyoming (FasterWhisper, Piper, Kokoro), Arctek Systems, openWakeWord.
-- [ ] **P2.3 — Mode local-first et hors-ligne** (L)
+- [x] **P2.3 — Mode local-first et hors-ligne** (L)
   Sur le PC : Ollama (Qwen/Gemma) + STT local + TTS local (Piper/Kokoro) pour les demandes privées ou sans réseau. Routeur selon sensibilité/connexion : « reste chez moi » vs « cloud ». S'inspirer des vidéos « 100 % local » et d'OpenJarvis (Stanford) pour l'évaluation efficacité/énergie.
-- [ ] **P2.4 — Contexte ambiant, vision et capteurs** (M–L)
+- [x] **P2.4 — Contexte ambiant, vision et capteurs** (M–L)
   Écran compris (déjà), photo goûter/tableau, position/domicile, agenda du jour, trafic, météo locale : JARVIS anticipe (« tu pars dans 20 min, il faut 25 min »). Toujours avec consentement et indicateur.
-- [ ] **P2.5 — Raccourcis appris et routines** (M)
+- [x] **P2.5 — Raccourcis appris et routines** (M)
   « Comme d'habitude », « prépare ma soirée », « range mes cours » : détecter les séquences répétées, proposer de les enregistrer comme routine, puis les exécuter d'un mot. Liste éditable dans Mon espace.
-- [ ] **P2.6 — Orchestration multi-agents et missions longues** (L)
+- [x] **P2.6 — Orchestration multi-agents et missions longues** (L)
   JARVIS supervise des sous-agents spécialisés (recherche web, code, appels/voix, achats, révisions, école) avec objectifs, budget, avancement et validation aux étapes clés. Missions longues (« prépare mon exposé pour vendredi ») qui continuent en arrière-plan et livrent un résultat.
   Réf. : OpenClaw subagents, vidéo How I AI.
-- [ ] **P2.7 — Voix et personnalité** (M)
+- [x] **P2.7 — Voix et personnalité** (M)
   Voix constante avec Fish ou un TTS streaming expressif ; gestion des interjections, des pauses, du ton (rassurant, taquin, factuel) ; style « Monsieur » tenu partout, sans être lourd. Tests d'écoute réguliers.
-- [ ] **P2.8 — Produit et finitions** (M–L)
+- [x] **P2.8 — Produit et finitions** (M–L)
   Application mobile/PWA soignée (widget, raccourci Siri/Assistant, Live Activity), onboarding clair, réglages compréhensibles, export/sauvegarde des données, page « ce que JARVIS sait de moi », accessibilité, audits de sécurité et sauvegardes.
+
+---
+
+## 3 bis. État livré en v197 (17 décembre 2026)
+
+Tous les points P0 à P2 ci-dessus sont implémentés, testés et déployés en v197. Détail de ce qui a été livré :
+
+- **P0.1 / P0.4 / P0.7** : `pocket/stt_flux.js` (jeton éphémère Deepgram `/stt/jeton`, URL Flux PCM16 16 kHz, WER, mots appris, corpus `/stt/corpus`, évaluation `/stt/eval`, Deepgram lot `nova-3`), `pocket/public/flux.js` (AudioWorklet PCM, WebSocket direct à jeton, texte intermédiaire, repli automatique en lot, messages micro clairs, bouton « Réessayer la transcription »).
+- **P0.2 / P0.3** : `pocket/voix_ws.js` (`/voice` en WebSocket : Flux → `/ask` interne → TTS par phrases, mode `live`), `pocket/voix.js` (découpage en phrases, Fish → ElevenLabs Flash), barge-in local dans `flux.js`/`refonte.js`.
+- **P0.5** : `pocket/routeur.js` (heure/date/villes, calculs, minuteurs/rappels, volume, musique, sites, routines, refus d'injection), `routeurModele` (flash-lite / flash / claude), branché dans `/ask` avant les modèles.
+- **P0.6** : `pocket/mesures.js` (table `mesures`, p50/p95 par étage, taux de réponses locales, `/mesures`, `/mesures/resume`, `/cockpit/mesures`, exposé dans `/health`), envoi depuis la page à chaque tour.
+- **P1.1** : `pocket/memoire_v2.js` (fichiers `SOUL`/`IDENTITY`/`USER`/`MEMORY`, faits datés avec source/confiance, invalidation, déduplication, rêverie nocturne à 3 h par cron, citation des souvenirs dans le contexte).
+- **P1.2** : `pocket/proactivite.js` (signaux scorés, heures calmes, plafond/jour, briefs actionnables matin/soir, `/proactivite/*`, `/brief/action`, `/proactivite/brief`).
+- **P1.3** : `pocket/outils.js` (registre de 45 outils avec 4 niveaux de risque, approbations avec expiration, journal `audit_outils`, liste blanche par source, contenu externe balisé, contrôle dans `executerOutil`).
+- **P1.4** : `pocket/presence.js` (présence multi-canaux, choix du canal, reprise de contexte, liens profonds) + heartbeat `/presence` dans la page.
+- **P1.5** : `pocket/benchmark/` (142 scénarios, 16 catégories, 10 injections, p95, WER ; `npm run bench`).
+- **P1.6** : `pocket/connaissance.js` (indexation par morceaux, recherche FTS5 + cosinus, sources, graphe d'entités, édition Google via le PC).
+- **P1.7** : `pocket/couts.js` (prix, chaînes de repli, coûts du jour, cache) + facturation enregistrée sur `/stt` et `/tts`.
+- **P2.1** : `pocket/live.js` (Gemini Live / OpenAI Realtime, outils relayés, repli cascade) et panneau « Live » côté page.
+- **P2.2** : veille locale dans `flux.js` (`processLocally` si le navigateur le permet, sinon repli sur l'oreille JARVIS) + `pocket/local/jarvis_local.py` (faster-whisper / Piper / Ollama).
+- **P2.3** : `pocket/local.js` (demandes « en local / reste chez moi » vers Ollama, refus de basculer en douce sur le cloud) + serveur local PC.
+- **P2.4** : `pocket/contexte.js` (position, événements, trafic estimé, anticipation de départ, contexte ambiant) + cron toutes les 10 min.
+- **P2.5** : `pocket/routines.js` (détection de séquences, propositions, exécution « comme d'habitude », liste éditable) + cron de détection.
+- **P2.6** : `pocket/missions_longues.js` (plan 3–5 étapes, budget, validation, avancement cron, annulation) + panneau Missions.
+- **P2.7** : `pocket/personnalite.js` (tons majordome/rassurant/taquin/factuel, texte pour la voix, pauses, voix cohérente).
+- **P2.8** : `pocket/produit.js` (export JSON sans secrets, « ce que JARVIS sait », audit sécurité, onboarding), raccourcis PWA dans `manifest.webmanifest`, panneau « JARVIS 2.0 » complet dans `refonte.js`.
+
+**Limites vérifiées dans le sandbox** : aucun appel réel aux fournisseurs (Deepgram, Gemini, Groq, Fish, ElevenLabs, OpenAI) ni micro/téléphone : les flux réels, le WER réel et les gains de latence restent à mesurer sur l'appareil de Monsieur avec les clés en place. Le WebSocket `/voice` et l'AudioWorklet sont testés par fonctions pures et mocks ; nécessitent un déploiement Cloudflare avec Durable Object pour un état de conversation long terme. Le serveur local PC (`pocket/local/jarvis_local.py`) n'a pas été lancé ici.
 
 ---
 

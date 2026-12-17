@@ -11,5 +11,10 @@
   "icons": [
     { "src": "icons/logo-jarvis-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icons/logo-jarvis-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Parler à JARVIS", "short_name": "Parler", "url": "/?demande=1", "icons": [{ "src": "icons/logo-jarvis-192.png", "sizes": "192x192" }] },
+    { "name": "Brief du matin", "short_name": "Brief", "url": "/?vue=brief", "icons": [{ "src": "icons/logo-jarvis-192.png", "sizes": "192x192" }] },
+    { "name": "Veille", "short_name": "Veille", "url": "/?veille=1", "icons": [{ "src": "icons/logo-jarvis-192.png", "sizes": "192x192" }] }
   ]
 }
