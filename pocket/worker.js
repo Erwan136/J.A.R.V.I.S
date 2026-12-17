@@ -1,7 +1,7 @@
 import { griffin } from "@winding-labs/griffin";
 import { espaceAction, espaceExecuter, espacePreparer, routinesExecuter, poulsEspace, pcPrendre, pcResultat, relaisClaude, pcEnLigne, pcNoterVu, ATTENTE_CLAUDE_MS, agentCapture, agentCapturesLire, agentCaptureSupprimer, commandeDirecte, intentionLocale, reponseLocale, ESPACE_OUTILS, CONSIGNE_ESPACE } from "./espace_serveur.js";
 import { skydiveAction, skydiveAgent } from "./skydive.js";
-import { freefallAction, freefallAgent, freefallExecuter } from "./freefall.js";
+import { freefallAction, freefallAgent } from "./freefall.js";
 import { CATALOGUE } from "./catalogue.js";
 import * as dim from "./dimensions.js";
 import * as agents from "./agents.js";
@@ -602,7 +602,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v198";
+const VERSION = "v199";
 // Phrases d'attente : le client precharge leur voix pour qu'elles sortent
 // instantanement (memes textes dans public/index.html).
 export const ACK_RECHERCHE = "Je suis en train de rechercher ça sur le net, Monsieur.";
@@ -5776,8 +5776,8 @@ async function executerOutil(nom, args, env, attente) {
     return res;
   }
   if (nom === "freefall") {
-    const res = await freefallExecuter({ env }, a0);
-    if (!/^Freefall n'est pas joignable/i.test(String(res || ""))) freefallLancee = true;
+    const res = await espaceExecuter({ env, jetonGoogle, jetonGoogle2, envoyerTelegram }, nom, a0);
+    if (!/^Freefall (n'est pas joignable|:)/i.test(String(res || ""))) freefallLancee = true;
     return res;
   }
   try {

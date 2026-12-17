@@ -400,6 +400,8 @@ class McpStdio:
         self.initialise = True
 
     def appel(self, methode, params=None, timeout=60):
+        if self.proc is None or self.proc.poll() is not None:
+            self.fermer()
         for essai in (0, 1):
             if not self.initialise:
                 self.initialiser_client()
@@ -567,6 +569,20 @@ class McpFreefall:
             return False
         return self.tenter_connexion()
 
+    def reinitialiser(self):
+        """Oublie le transport courant (serveur MCP arrete ou redemarre)."""
+        c = self.client
+        if isinstance(c, McpStdio):
+            try:
+                c.fermer()
+            except Exception:  # noqa: BLE001
+                pass
+        self.client = None
+        self.transport = ""
+        self.outils = []
+        self.dernier_test = 0.0
+        self.derniere_erreur = "MCP Freefall : reconnexion en cours"
+
     def rafraichir_outils(self):
         if self.client is None:
             return []
@@ -683,7 +699,19 @@ class McpFreefall:
             self.dernier_test = 0
             if not self.assurer():
                 raise ConnectionError("Freefall MCP injoignable : " + (self.derniere_erreur or "inconnu"))
-        resultat = self.client.appel("tools/call", {"name": outil, "arguments": args or {}}, timeout=90)
+        try:
+            resultat = self.client.appel("tools/call", {"name": outil, "arguments": args or {}}, timeout=90)
+        except ConnectionError as e:
+            # Le serveur local s'est arrete ou a redemarre : on jette le client
+            # mort et on se reconnecte (HTTP puis stdio).
+            self.reinitialiser()
+            if not self.tenter_connexion():
+                raise ConnectionError("Freefall MCP injoignable : " + (self.derniere_erreur or str(e)[:160])) from e
+            # Les commandes qui agissent sur le PC ne sont JAMAIS rejouees a
+            # l'aveugle (un clic ou une saisie en double serait dangereux).
+            if outil in ("freefall_act", "freefall_point", "freefall_run_task"):
+                raise ConnectionError("Freefall MCP s'est reconnecte apres un arret : relance la demande (elle n'a pas ete rejouee pour eviter un doublon).") from e
+            resultat = self.client.appel("tools/call", {"name": outil, "arguments": args or {}}, timeout=90)
         normalise = normaliser_resultat_mcp(resultat)
         donnees = normalise.get("donnees")
         if isinstance(donnees, dict):
@@ -750,9 +778,16 @@ def principal():
     else:
         log("Commande freefall introuvable pour l'instant (MCP HTTP peut suffire).")
     premiere = True
+    en_attente = None
     try:
         while True:
             try:
+                # Un resultat deja execute mais non transmis (reseau coupe) est
+                # renvoye en priorite : la commande n'est jamais perdue ni rejouee.
+                if en_attente is not None:
+                    post("/freefall/agent", en_attente, timeout=30)
+                    en_attente = None
+                    continue
                 if client.client is None and (premiere or time.time() - client.dernier_test > 25):
                     client.tenter_connexion()
                 premiere = False
@@ -771,14 +806,19 @@ def principal():
                         res = {"ok": False, "erreur": type(e).__name__ + " : " + str(e)[:300]}
                         ok = False
                         erreur = str(res.get("erreur") or "")[:400]
-                    post("/freefall/agent", {"action": "resultat", "id": cmd.get("id"), "ok": ok, "resultat": res, "erreur": erreur}, timeout=30)
+                    en_attente = {"action": "resultat", "id": cmd.get("id"), "ok": ok, "resultat": res, "erreur": erreur}
+                    post("/freefall/agent", en_attente, timeout=30)
+                    en_attente = None
                     continue
                 time.sleep(1.1)
             except urllib.error.HTTPError as e:
                 log("Le serveur JARVIS a refuse (" + str(e.code) + "). Verifie JARVIS_CLE.")
                 time.sleep(3)
             except Exception as e:  # noqa: BLE001
-                log("Reseau ou erreur : " + type(e).__name__ + " : " + str(e)[:160])
+                if en_attente is not None:
+                    log("Resultat non transmis, nouvel essai au prochain tour : " + type(e).__name__ + " : " + str(e)[:120])
+                else:
+                    log("Reseau ou erreur : " + type(e).__name__ + " : " + str(e)[:160])
                 time.sleep(2)
     except KeyboardInterrupt:
         print("\nArrete.")

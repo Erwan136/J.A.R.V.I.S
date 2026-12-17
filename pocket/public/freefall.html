@@ -7,9 +7,9 @@
 <meta name="theme-color" content="#faf9f5" />
 <link rel="icon" type="image/png" sizes="64x64" href="/icons/logo-jarvis-64.png" />
 <link rel="manifest" href="/manifest.webmanifest" />
-<link rel="stylesheet" href="/coquille.css?v=198" />
-<link rel="stylesheet" href="/skydive.css?v=198" />
-<link rel="stylesheet" href="/freefall.css?v=198" />
+<link rel="stylesheet" href="/coquille.css?v=199" />
+<link rel="stylesheet" href="/skydive.css?v=199" />
+<link rel="stylesheet" href="/freefall.css?v=199" />
 </head>
 <body class="sk-page ff-page">
 <header class="sk-tete">
@@ -59,6 +59,10 @@
         <button type="button" class="ff-mode" data-mode="drive">Drive</button>
         <button type="button" class="ff-mode" data-mode="guide">Guide</button>
       </div>
+      <div class="ff-avance">
+        <input id="ff-provider" type="text" autocomplete="off" placeholder="Fournisseur (optionnel : openai, anthropic, gemini, ollama…)" aria-label="Fournisseur Freefall" />
+        <input id="ff-decideur" type="text" autocomplete="off" placeholder="Décideur (optionnel : modèle qui planifie)" aria-label="Décideur Freefall" />
+      </div>
       <div class="sk-depart-bas">
         <button class="sk-mic" id="ff-mic" type="button" title="Parler" aria-label="Parler">🎤</button>
         <span class="sk-depart-aide">Entrée pour lancer · Maj+Entrée pour un retour à la ligne</span>
@@ -102,6 +106,10 @@
         </div>
         <div class="ff-taches-bloc">
           <div class="ff-sous-titre"><h3>Tâches Freefall</h3><button type="button" class="ff-mini" id="ff-rafraichir-taches">Actualiser</button></div>
+          <div class="ff-statut-ligne">
+            <input id="ff-statut-id" type="number" min="0" inputmode="numeric" placeholder="N° de tâche" aria-label="Numéro de tâche Freefall" />
+            <button type="button" class="ff-mini" id="ff-statut">Voir le statut (freefall_task_status)</button>
+          </div>
           <div id="ff-taches-liste" class="ff-liste-taches"><p class="ff-vide">Aucune tâche chargée. « Actualiser » interroge Freefall.</p></div>
         </div>
       </div>
@@ -131,6 +139,9 @@ press enter'></textarea>
               <label>Options (séparées par des virgules, pour choice)<input id="ff-dec-options" type="text" placeholder="oui, non, peut-être" /></label>
               <label>Niveaux 2 à 10 (pour score)<input id="ff-dec-levels" type="number" min="2" max="10" placeholder="5" /></label>
             </div>
+            <label class="ff-plein">Autres questions en JSON (optionnel, 1 à 8 — remplace le formulaire)
+              <textarea id="ff-dec-json" rows="2" spellcheck="false" placeholder='[{"name":"q1","kind":"predicate","instructions":"Le bouton Envoyer est-il visible ?"}]'></textarea>
+            </label>
             <div class="ff-ligne-btn"><button type="button" class="sk-bouton-discret" id="ff-decider">Poser la question</button></div>
           </details>
           <details class="ff-outil">
@@ -177,6 +188,6 @@ press enter'></textarea>
 </main>
 
 <div class="sk-toast" id="ff-toast" hidden></div>
-<script src="/freefall.js?v=198"></script>
+<script src="/freefall.js?v=199"></script>
 </body>
 </html>

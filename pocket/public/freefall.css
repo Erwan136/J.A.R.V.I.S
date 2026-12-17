@@ -28,6 +28,14 @@
 .ff-mode:hover { border-color: rgba(59, 110, 165, 0.4); color: var(--texte, #1f1e1d); }
 .ff-mode.actif { background: #eaf2fa; border-color: rgba(59, 110, 165, 0.45); color: #264a73; font-weight: 600; }
 .ff-aide-modes { margin: 10px auto 0; max-width: 640px; font-size: 11px; color: var(--faible, #9a958a); line-height: 1.5; text-align: center; }
+.ff-avance { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 6px 4px 0; }
+.ff-avance input, .ff-statut-ligne input {
+  width: 100%; min-width: 0; border: 1px solid var(--trait, #e7e3d9); border-radius: 9px;
+  background: #fff; padding: 6px 9px; font-size: 12px; color: var(--texte, #1f1e1d); outline: none; font-family: inherit;
+}
+.ff-avance input:focus, .ff-statut-ligne input:focus { border-color: rgba(59, 110, 165, 0.5); background: #fff; }
+.ff-statut-ligne { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.ff-statut-ligne input { flex: 1 1 100px; max-width: 150px; padding: 5px 8px; }
 .ff-raccourcis { margin-top: 16px; text-align: center; }
 
 /* Barre du tableau de bord */
@@ -128,6 +136,7 @@ button:disabled { opacity: 0.55; cursor: wait; }
 }
 @media (max-width: 520px) {
   .ff-grille-champs { grid-template-columns: 1fr; }
+  .ff-avance { grid-template-columns: 1fr; padding-left: 0; padding-right: 0; }
   .ff-modes { padding-left: 0; padding-right: 0; }
   .ff-mode { font-size: 11px; padding: 5px 9px; }
   .ff-barre-boutons button { padding: 6px 10px; font-size: 11.5px; }

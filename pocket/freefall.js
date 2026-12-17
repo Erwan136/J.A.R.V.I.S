@@ -105,8 +105,16 @@ async function dbExec(ctx, sql, binds) {
 }
 
 const pretes = new WeakSet();
-let dernierBattementMs = 0;
-let derniersInfosEcrits = "";
+// Memo par base D1 : deux bases (tests, plusieurs ponts) ne partagent pas
+// leur cadence de battement ni le dernier etat ecrit.
+const memoParDb = new WeakMap();
+function memoDb(ctx) {
+  const db = ctx && ctx.env && ctx.env.DB;
+  if (!db || typeof db !== "object") return { battementMs: 0, infos: "" };
+  let m = memoParDb.get(db);
+  if (!m) { m = { battementMs: 0, infos: "" }; memoParDb.set(db, m); }
+  return m;
+}
 
 export async function freefallPreparer(ctx) {
   const db = ctx && ctx.env && ctx.env.DB;
@@ -415,8 +423,8 @@ export async function freefallExecuter(ctx, o) {
   }
   const row = await attendreAppel(ctx, cree.id, DELAI_APPEL_MS);
   if (!row) {
-    return "Freefall : la demande « " + appel.outil + " » est partie sur le PC, mais l'agent n'a pas encore répondu (MCP Freefall injoignable ou occupé). "
-      + "Vérifie que Freefall tourne et que le pont Freefall-PC.cmd est lancé ; le résultat s'affichera dans la page Freefall.";
+    return "Freefall : la demande « " + appel.outil + " » (n°" + cree.id + ") est partie sur le PC, mais l'agent n'a pas encore répondu (MCP Freefall injoignable ou occupé). "
+      + "Ne la relance pas tout de suite : elle est peut-être encore en cours. Vérifie que Freefall tourne et que le pont Freefall-PC.cmd est lancé ; le résultat s'affichera dans la page Freefall.";
   }
   return formaterResultat(row);
 }
@@ -470,16 +478,17 @@ export async function freefallAgent(ctx, o) {
     return { ok: true, id };
   }
 
-  // Battement de coeur : au plus une ecriture toutes les 5 s.
-  if (nowMs - dernierBattementMs > 5000 || action === "infos") {
-    dernierBattementMs = nowMs;
+  // Battement de coeur : au plus une ecriture toutes les 5 s (par base).
+  const memo = memoDb(ctx);
+  if (nowMs - memo.battementMs > 5000 || action === "infos") {
+    memo.battementMs = nowMs;
     await ecrireEtatCle(ctx, "freefall_vu", String(nowMs));
   }
   if (o && o.infos && typeof o.infos === "object") {
     const infos = assainirInfos(o.infos);
     const json = JSON.stringify(infos);
-    if (json !== derniersInfosEcrits) {
-      derniersInfosEcrits = json;
+    if (json !== memo.infos) {
+      memo.infos = json;
       await ecrireEtatCle(ctx, "freefall_infos", json.slice(0, 8000));
     }
   }

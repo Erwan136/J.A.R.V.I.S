@@ -220,9 +220,11 @@ export const ESPACE_OUTILS = [
         action: { type: "STRING", enum: ["tache", "voir", "taches", "statut", "agir", "decider", "pointer", "stop", "mode", "etat", "capacites", "modeles"], description: "tache (defaut) pour lancer une mission, voir pour observer l'ecran, taches/statut pour suivre, agir pour des lignes de commande, decider pour des questions fermees, pointer pour designer un element, stop pour arreter, mode pour changer de mode, etat/diagnostic, capacites, modeles" },
         texte: { type: "STRING", description: "Pour action=tache : la mission complete a confier a Freefall, avec le contexte utile" },
         mode: { type: "STRING", enum: ["dry-run", "background", "drive", "guide"], description: "Mode Freefall (optionnel pour une tache, obligatoire pour action=mode). dry-run montre sans agir, background agit dans l'app, drive utilise la vraie souris (accord requis dans Freefall), guide montre et explique" },
+        provider: { type: "STRING", description: "Pour action=tache : fournisseur ou modele Freefall a utiliser (ex. openai, anthropic, gemini, ollama), si Monsieur le demande" },
+        decider: { type: "STRING", description: "Pour action=tache : decideur Freefall (le modele qui planifie), si Monsieur le demande" },
         id: { type: "INTEGER", description: "Pour action=statut : identifiant numerique de la tache Freefall" },
         lignes: { type: "STRING", description: "Pour action=agir : lignes de commande Freefall, une par ligne (click X Y, type \"texte\", press enter, scroll X Y DX DY, open \"Safari\", wait MS, done \"resume\"...)" },
-        questions: { type: "ARRAY", description: "Pour action=decider : 1 a 8 questions fermees sur l'ecran", items: { type: "OBJECT", properties: { name: { type: "STRING" }, kind: { type: "STRING", enum: ["predicate", "choice", "score"] }, instructions: { type: "STRING" }, options: { type: "ARRAY", items: { type: "STRING" } }, levels: { type: "INTEGER" } }, required: ["instructions"] } },
+        questions: { type: "ARRAY", description: "Pour action=decider : 1 a 8 questions fermees sur l'ecran (predicate, choice ou score)", items: { type: "OBJECT", properties: { name: { type: "STRING" }, kind: { type: "STRING", enum: ["predicate", "choice", "score"] }, instructions: { type: "STRING" }, options: { type: "ARRAY", items: { type: "STRING" } }, levels: { type: "INTEGER" } }, required: ["instructions"] } },
         instruction: { type: "STRING", description: "Pour action=pointer : le geste court a confier au pointeur (ex. : Clique sur le bouton Appliquer)" },
       },
       required: ["action"],
@@ -1147,6 +1149,8 @@ async function outilFreefall(ctx, a) {
   const sortie = await freefallExecuter(ctx, Object.assign({}, args, { action }));
   return String(sortie || "Freefall n'a rien renvoye.").slice(0, 8000);
 }
+
+export { outilFreefall };
 
 export async function espaceExecuter(ctx, nom, args) {
   try {

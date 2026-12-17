@@ -21,15 +21,16 @@
     etat: $("ff-etat"), etatTexte: $("ff-etat-texte"),
     accueil: $("ff-accueil"), live: $("ff-live"),
     onboarding: $("ff-onboarding"), onboardEtat: $("ff-onboarding-etat"),
-    verifier: $("ff-verifier"), depart: $("ff-depart"), objectif: $("ff-objectif"),
+    verifier: $("ff-verifier"), depart: $("ff-depart"),     objectif: $("ff-objectif"), provider: $("ff-provider"), decideur: $("ff-decideur"),
     mic: $("ff-mic"), idees: $("ff-idees"), raccourcis: $("ff-raccourcis"), ouvrir: $("ff-ouvrir"),
     barreEtat: $("ff-barre-etat"), modeBadge: $("ff-mode-badge"),
     observer: $("ff-observer"), stop: $("ff-stop"), diagnostic: $("ff-diagnostic"), nouvelle: $("ff-nouvelle"),
     ecran: $("ff-ecran"), image: $("ff-image"), voile: $("ff-voile-vide"), ecranMeta: $("ff-ecran-meta"),
     tachesListe: $("ff-taches-liste"), rafraichirTaches: $("ff-rafraichir-taches"),
+    statutId: $("ff-statut-id"), statut: $("ff-statut"),
     lignes: $("ff-lignes"), agir: $("ff-agir"),
     decNom: $("ff-dec-nom"), decKind: $("ff-dec-kind"), decInstructions: $("ff-dec-instructions"),
-    decOptions: $("ff-dec-options"), decLevels: $("ff-dec-levels"), decider: $("ff-decider"),
+    decOptions: $("ff-dec-options"), decLevels: $("ff-dec-levels"), decJson: $("ff-dec-json"), decider: $("ff-decider"),
     pointInstruction: $("ff-point-instruction"), pointer: $("ff-pointer"),
     modeSelect: $("ff-mode-select"), mode: $("ff-mode"),
     capacites: $("ff-capacites"), modeles: $("ff-modeles"), infosMcp: $("ff-infos-mcp"),
@@ -265,7 +266,8 @@
   function apresResultat(outil, a) {
     var r = a && a.resultat;
     if (!r || typeof r !== "object") return;
-    if (r.ecran) chargerEcran(false).catch(function () {});
+    // La capture n'est telechargee que si ecran_version a change (dans chargerEtat) :
+    // pas de nouveau telechargement d'image a chaque rafraichissement de l'etat.
     if (r.donnees && typeof r.donnees === "object") {
       if (r.donnees.mode && MODES.indexOf(r.donnees.mode) >= 0) {
         if (etat && etat.infos) etat.infos.mode = r.donnees.mode;
@@ -292,8 +294,10 @@
         apresResultat(outil, a);
         if (a.statut === "erreur" && !silencieux) toast("Freefall : " + (a.erreur || "échec"), true);
       } else if (!silencieux) {
-        afficherResultat(outil, "Pas de réponse à temps.\nVérifie que Freefall tourne sur le PC et que Freefall-PC.cmd est lancé\n(MCP local : freefall mcp --http 127.0.0.1:8766).");
-        toast("Freefall n'a pas répondu à temps", true);
+        afficherResultat(outil, "Pas de réponse à temps pour l'appel n°" + idAppel + ".\n"
+          + "La demande est peut-être encore en cours sur le PC : ne la relance pas tout de suite.\n"
+          + "Suis-la dans le journal ou la page Freefall. Vérifie que Freefall tourne sur le PC\net que Freefall-PC.cmd est lancé (MCP local : freefall mcp --http 127.0.0.1:8766).");
+        toast("Freefall n'a pas répondu à temps (n°" + idAppel + ")", true);
       }
       return a;
     }).catch(function (e) {
@@ -379,6 +383,10 @@
     ouvrirConsole();
     var args = { text: texte };
     if (modeChoisi && MODES.indexOf(modeChoisi) >= 0) args.mode = modeChoisi;
+    var provider = el.provider ? el.provider.value.trim() : "";
+    var decideur = el.decideur ? el.decideur.value.trim() : "";
+    if (provider) args.provider = provider;
+    if (decideur) args.decider = decideur;
     if (!enLigne) toast("Agent Freefall hors ligne : la tâche partira dès qu'il sera lancé.");
     appeler("freefall_run_task", args, { silencieux: false }).then(function (a) {
       if (a && a.statut === "fait") {
@@ -481,6 +489,12 @@
     surClic("ff-rafraichir-taches", function () {
       rafraichirTaches(false).then(function (a) { if (a) toast("Tâches actualisées."); });
     });
+    surClic("ff-statut", function () {
+      var brut = el.statutId ? String(el.statutId.value).trim() : "";
+      var id = Number(brut);
+      if (brut === "" || !Number.isInteger(id) || id < 0) { toast("Entre le numéro numérique d'une tâche Freefall."); return; }
+      appeler("freefall_task_status", { id: id }, {});
+    });
     surClic("ff-agir", function () {
       var lignes = String(el.lignes ? el.lignes.value : "").split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
       if (!lignes.length) { toast("Écris au moins une commande (ex. : scroll 640 400 0 3)."); return; }
@@ -489,21 +503,31 @@
       });
     });
     surClic("ff-decider", function () {
-      var nom = (el.decNom && el.decNom.value.trim()) || "q1";
-      var kind = (el.decKind && el.decKind.value) || "predicate";
-      var instructions = el.decInstructions ? el.decInstructions.value.trim() : "";
-      if (!instructions) { toast("Écris la question à poser au modèle."); return; }
-      var q = { name: nom, kind: kind, instructions: instructions };
-      if (kind === "choice") {
-        var options = String(el.decOptions ? el.decOptions.value : "").split(",").map(function (x) { return x.trim(); }).filter(Boolean);
-        if (!options.length) { toast("Ajoute des options séparées par des virgules."); return; }
-        q.options = options;
+      var questions = [];
+      var json = el.decJson ? el.decJson.value.trim() : "";
+      if (json) {
+        var liste;
+        try { liste = JSON.parse(json); } catch (e) { toast("Questions JSON invalide : " + String((e && e.message) || e), true); return; }
+        if (!Array.isArray(liste) || !liste.length) { toast("Questions JSON : une liste de 1 à 8 questions est attendue."); return; }
+        questions = liste;
+      } else {
+        var nom = (el.decNom && el.decNom.value.trim()) || "q1";
+        var kind = (el.decKind && el.decKind.value) || "predicate";
+        var instructions = el.decInstructions ? el.decInstructions.value.trim() : "";
+        if (!instructions) { toast("Écris la question à poser au modèle."); return; }
+        var q = { name: nom, kind: kind, instructions: instructions };
+        if (kind === "choice") {
+          var options = String(el.decOptions ? el.decOptions.value : "").split(",").map(function (x) { return x.trim(); }).filter(Boolean);
+          if (!options.length) { toast("Ajoute des options séparées par des virgules."); return; }
+          q.options = options;
+        }
+        if (kind === "score") {
+          var n = Number(el.decLevels ? el.decLevels.value : 5);
+          if (Number.isInteger(n) && n >= 2 && n <= 10) q.levels = n;
+        }
+        questions = [q];
       }
-      if (kind === "score") {
-        var n = Number(el.decLevels ? el.decLevels.value : 5);
-        if (Number.isInteger(n) && n >= 2 && n <= 10) q.levels = n;
-      }
-      appeler("freefall_decide", { questions: [q] }, {});
+      appeler("freefall_decide", { questions: questions }, {});
     });
     surClic("ff-pointer", function () {
       var instruction = el.pointInstruction ? el.pointInstruction.value.trim() : "";

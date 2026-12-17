@@ -77,7 +77,7 @@ class D1Souple {
 function neuf() { return { env: { DB: new D1() } }; }
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
-test("v198 : Freefall déclare ses modes, ses outils et normalise les appels", () => {
+test("v199 : Freefall déclare ses modes, ses outils et normalise les appels", () => {
   assert.deepEqual(FREEFALL_MODES, ["dry-run", "background", "drive", "guide"]);
   assert.equal(FREEFALL_OUTILS.length, 12);
   for (const nom of ["freefall_observe", "freefall_run_task", "freefall_task_status", "freefall_tasks",
@@ -130,7 +130,7 @@ test("v198 : Freefall déclare ses modes, ses outils et normalise les appels", (
   assert.match(REGISTRE_OUTILS.freefall.description, /Freefall/);
 });
 
-test("v198 : Freefall tourne de bout en bout dans D1 (appel, poll, resultat, capture)", async () => {
+test("v199 : Freefall tourne de bout en bout dans D1 (appel, poll, resultat, capture)", async () => {
   const c = neuf();
   assert.equal((await freefallEnLigne(c)).en_ligne, false);
   let etat = await freefallAction(c, { op: "etat" });
@@ -222,7 +222,7 @@ test("v198 : Freefall tourne de bout en bout dans D1 (appel, poll, resultat, cap
   assert.match(txt, /"statut":"done"/);
 });
 
-test("v198 : outil freefall, routes du worker et flux lancent Freefall", async () => {
+test("v199 : outil freefall, routes du worker et flux lancent Freefall", async () => {
   const db = new D1Souple();
   const env = { DB: db, GEMINI_API_KEY: "gem", SERPER_API_KEY: "s", APP_TOKEN: "jeton-test" };
   const partage = { env, jetonGoogle: async () => null, jetonGoogle2: async () => null };
@@ -329,7 +329,7 @@ test("v198 : outil freefall, routes du worker et flux lancent Freefall", async (
   }
 });
 
-test("v198 : pont PC Freefall, lanceurs Windows et pages sont coherents", () => {
+test("v199 : pont PC Freefall, lanceurs Windows et pages sont coherents", () => {
   const py = path.join(RACINE, "freefall_pc.py");
   const pub = path.join(POCKET, "public", "freefall-pc.py");
   assert.equal(fs.readFileSync(pub, "utf8"), fs.readFileSync(py, "utf8"), "la copie publique est identique");
@@ -394,8 +394,8 @@ print(json.dumps(out))
   assert.equal(cmdPub.toString("utf8"), cmdRacine.toString("utf8"), "les deux lanceurs sont identiques");
 
   const html = fs.readFileSync(path.join(POCKET, "public", "freefall.html"), "utf8");
-  assert.match(html, /freefall\.css\?v=198/);
-  assert.match(html, /freefall\.js\?v=198/);
+  assert.match(html, /freefall\.css\?v=199/);
+  assert.match(html, /freefall\.js\?v=199/);
   assert.match(html, /Freefall-PC\.cmd/);
   assert.match(html, /freefall-pc\.py/);
   const front = fs.readFileSync(path.join(POCKET, "public", "freefall.js"), "utf8");
@@ -406,11 +406,128 @@ print(json.dumps(out))
   assert.match(page, /o\.fin && o\.freefall/);
   assert.match(page, /location\.href = "\/freefall"/);
   const sw = fs.readFileSync(path.join(POCKET, "public", "sw.js"), "utf8");
-  assert.match(sw, /jarvis-coquille-v82/);
-  assert.match(sw, /\/freefall\.js\?v=198/);
-  assert.match(sw, /\/freefall\.css\?v=198/);
+  assert.match(sw, /jarvis-coquille-v83/);
+  assert.match(sw, /\/freefall\.js\?v=199/);
+  assert.match(sw, /\/freefall\.css\?v=199/);
   const workerSrc = fs.readFileSync(path.join(POCKET, "worker.js"), "utf8");
   assert.match(workerSrc, /freefall: freefallLancee/);
   assert.match(workerSrc, /\/freefall\/agent/);
-  assert.match(workerSrc, /const VERSION = "v198"/);
+  assert.match(workerSrc, /const VERSION = "v199"/);
+  assert.doesNotMatch(workerSrc, /import \{[^}]*freefallExecuter/ , "un seul executeur : espaceExecuter");
+
+  // Page : statut de tache, fournisseur/decideur, questions multiples ; pas de telechargement d'image a chaque tour.
+  assert.match(html, /id="ff-statut"/);
+  assert.match(html, /id="ff-statut-id"/);
+  assert.match(html, /id="ff-provider"/);
+  assert.match(html, /id="ff-decideur"/);
+  assert.match(html, /id="ff-dec-json"/);
+  assert.match(front, /freefall_task_status/);
+  assert.doesNotMatch(front, /if \(r\.ecran\) chargerEcran\(false\)/);
+  assert.match(front, /questions: questions/);
+  const espaceSrc = fs.readFileSync(path.join(POCKET, "espace_serveur.js"), "utf8");
+  assert.match(espaceSrc, /provider: \{ type: "STRING"/);
+  assert.match(espaceSrc, /decider: \{ type: "STRING"/);
+});
+
+test("v199 : le pont MCP HTTP se reconnecte apres un arret du serveur sans rejouer les actions", () => {
+  const py = path.join(RACINE, "freefall_pc.py");
+  const script = `
+import importlib.util, json, os, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+spec = importlib.util.spec_from_file_location("freefall_pc", ${JSON.stringify(py)})
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+appels = []
+class H(BaseHTTPRequestHandler):
+    panne_act = False
+    def log_message(self, *a):
+        pass
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            charge = json.loads(self.rfile.read(n).decode("utf-8"))
+        except Exception:
+            charge = {}
+        meth = charge.get("method")
+        if meth == "notifications/initialized":
+            self.send_response(202); self.end_headers(); return
+        if meth == "initialize":
+            res = {"protocolVersion": "2025-03-26", "capabilities": {}, "serverInfo": {"name": "faux", "version": "1"}}
+            out = {"jsonrpc": "2.0", "id": charge.get("id"), "result": res}
+        elif meth == "tools/list":
+            out = {"jsonrpc": "2.0", "id": charge.get("id"), "result": {"tools": [{"name": "freefall_tasks"}, {"name": "freefall_observe"}, {"name": "freefall_act"}]}}
+        elif meth == "tools/call":
+            nom = (charge.get("params") or {}).get("name")
+            appels.append(nom)
+            if nom == "freefall_act" and H.panne_act:
+                H.panne_act = False
+                self.close_connection = True
+                try:
+                    self.connection.close()
+                except Exception:
+                    pass
+                return
+            out = {"jsonrpc": "2.0", "id": charge.get("id"), "result": {"content": [{"type": "text", "text": json.dumps({"ok": True, "outil": nom})}]}}
+        else:
+            out = {"jsonrpc": "2.0", "id": charge.get("id"), "error": {"message": "inconnu"}}
+        corps = json.dumps(out).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(corps)))
+        self.end_headers()
+        self.wfile.write(corps)
+def demarrer(port=0):
+    srv = ThreadingHTTPServer(("127.0.0.1", port), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+srv = demarrer()
+port = srv.server_address[1]
+os.environ["FREEFALL_MCP_URL"] = "http://127.0.0.1:" + str(port) + "/mcp"
+os.environ["FREEFALL_MCP_TOKEN"] = "t" * 40
+os.environ["FREEFALL_AUTO_MCP"] = "0"
+os.environ["FREEFALL_BIN"] = ""
+client = m.McpFreefall()
+r1 = client.appel_outil("freefall_tasks", {})
+t1 = client.transport
+srv.shutdown(); srv.server_close()
+err_panne = ""
+try:
+    client.appel_outil("freefall_tasks", {})
+except Exception as e:
+    err_panne = type(e).__name__ + ":" + str(e)
+srv2 = demarrer(port)
+time.sleep(0.15)
+r2 = client.appel_outil("freefall_tasks", {})
+t2 = client.transport
+H.panne_act = True
+err_act = ""
+try:
+    client.appel_outil("freefall_act", {"lines": ["wait 10"]})
+except Exception as e:
+    err_act = type(e).__name__ + ":" + str(e)
+r3 = client.appel_outil("freefall_tasks", {})
+srv2.shutdown(); srv2.server_close()
+out = {
+  "ok1": r1.get("ok"), "ok2": r2.get("ok"), "ok3": r3.get("ok"),
+  "t1": t1, "t2": t2, "transport": client.transport,
+  "down": err_panne,
+  "act_appels": appels.count("freefall_act"),
+  "tasks": appels.count("freefall_tasks"),
+  "err_act": err_act,
+}
+print(json.dumps(out))
+`;
+  const r = spawnSync("python3", ["-c", script], { encoding: "utf8", timeout: 30000 });
+  assert.equal(r.status, 0, r.stderr || "python");
+  const d = JSON.parse(r.stdout.trim().split("\n").pop());
+  assert.equal(d.ok1, true);
+  assert.equal(d.t1, "http");
+  assert.match(d.down, /ConnectionError/);
+  assert.equal(d.ok2, true, "reconnexion HTTP apres redemarrage du serveur MCP");
+  assert.equal(d.t2, "http");
+  assert.equal(d.transport, "http");
+  assert.equal(d.ok3, true, "les appels suivants marchent apres la reconnexion");
+  assert.equal(d.act_appels, 1, "une commande qui agit n'est jamais rejouee automatiquement");
+  assert.match(d.err_act, /ConnectionError/);
+  assert.match(d.err_act, /relance la demande/);
+  assert.equal(d.tasks, 3);
 });
