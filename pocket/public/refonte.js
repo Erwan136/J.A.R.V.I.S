@@ -1,4 +1,4 @@
-/* JARVIS — panneau « JARVIS 2.0 » (v199, P0 a P2).
+/* JARVIS — panneau « JARVIS 2.0 » (v200, P0 a P2).
  *
  * Un seul bouton flottant ouvre un panneau a onglets qui donne acces a tous
  * les nouveaux modules : memoire v2, proactivite, securite et approbations,
@@ -48,9 +48,48 @@
     try { d.ws && d.ws.close(); } catch (e) {}
     try { d.detacher && d.detacher(); } catch (e) {}
     try { d.flux && d.flux.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
-    try { d.srcAudio && d.srcAudio.stop(); } catch (e) {}
+    arreterAudioDirect(d);
     try { d.surBarge && clearInterval(d.surBarge); } catch (e) {}
     majBoutonDirect();
+  }
+
+  // Vide la file audio et coupe le son en cours immediatement (barge-in).
+  function arreterAudioDirect(d) {
+    if (!d) return;
+    d.epoque = (d.epoque || 0) + 1;
+    d.fileTts = [];
+    d.enLecture = false;
+    d.lecture = false;
+    d.repond = false;
+    d.fini = false;
+    var src = d.srcAudio;
+    d.srcAudio = null;
+    try { if (src) src.stop(); } catch (e) {}
+  }
+
+  function majDirectVive(txt, etat) {
+    var el = document.getElementById("jr-direct-vive");
+    if (!el) { if (txt) dire(txt); return; }
+    el.dataset.etat = etat || "";
+    el.textContent = String(txt || "");
+  }
+
+  // Lit les morceaux TTS dans l'ordre, un seul a la fois (pas de chevauchement).
+  function lancerFileDirect(d) {
+    if (d.enLecture || !d.fileTts.length) return;
+    var epoque = d.epoque || 0;
+    d.enLecture = true;
+    (async function () {
+      while (direct === d && d.enLecture && epoque === (d.epoque || 0) && d.fileTts.length) {
+        var item = d.fileTts.shift();
+        if (!item || item.epoque !== epoque) continue;
+        await jouerDirect(d, item.audio);
+      }
+      if (direct === d && epoque === (d.epoque || 0)) {
+        d.enLecture = false;
+        if (!d.lecture && d.fini) { d.repond = false; d.fini = false; }
+      }
+    })();
   }
 
   function majBoutonDirect() {
@@ -64,16 +103,17 @@
         d.ctxAudio = d.ctxAudio || new (window.AudioContext || window.webkitAudioContext)();
         var ctx = d.ctxAudio;
         if (ctx.state === "suspended") { try { ctx.resume().catch(function () {}); } catch (e) {} }
+        var epoque = d.epoque || 0;
         ctx.decodeAudioData(audio.slice ? audio.slice(0) : audio).then(function (buf) {
-          if (!direct) { ok(); return; }
+          if (!direct || direct !== d || epoque !== (d.epoque || 0)) { ok(); return; }
           var src = ctx.createBufferSource();
           src.buffer = buf;
           src.connect(ctx.destination);
           d.srcAudio = src;
           d.lecture = true;
-          src.onended = function () { d.lecture = false; if (d.srcAudio === src) d.srcAudio = null; ok(); };
+          src.onended = function () { if (d.srcAudio === src) { d.srcAudio = null; d.lecture = false; } ok(); };
           src.start(0);
-          setTimeout(function () { d.lecture = false; ok(); }, 30000);
+          setTimeout(function () { if (d.srcAudio === src) { d.srcAudio = null; d.lecture = false; } ok(); }, 30000);
         }).catch(function () { ok(); });
       } catch (e) { ok(); }
     });
@@ -83,21 +123,31 @@
     arreterDirect();
     if (!window.JarvisFlux || !window.JarvisFlux.fluxPossible()) { toast("vocal direct indisponible sur ce navigateur"); return; }
     var proto = location.protocol === "https:" ? "wss:" : "ws:";
-    var d = { mode: mode === "live" ? "live" : "cascade", ws: null, fileAudio: [], enFile: false, lecture: false, srcAudio: null };
+    var d = { mode: mode === "live" ? "live" : "cascade", ws: null, fileAudio: [], lecture: false, srcAudio: null, fileTts: [], enLecture: false, epoque: 0, reponse: "", repond: false, fini: false };
     direct = d;
     majBoutonDirect();
     try {
       var flux = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      // Un arret ou un autre demarrage pendant la demande de micro ne doit pas
+      // laisser un micro orphelin ni lancer deux sessions.
+      if (direct !== d) { try { flux.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} return; }
       d.flux = flux;
       var AC = window.AudioContext || window.webkitAudioContext;
       d.ctx = new AC();
       if (d.ctx.state === "suspended") { try { await d.ctx.resume(); } catch (e) {} }
+      if (direct !== d) { try { flux.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} try { d.ctx.close(); } catch (e) {} return; }
       var src = d.ctx.createMediaStreamSource(flux);
       var attache = await window.JarvisFlux.attacherPcm(d.ctx, src, function (buffer) {
         if (!direct || direct !== d) return;
         if (d.ws && d.ws.readyState === 1) { try { d.ws.send(buffer); } catch (e) {} }
         else if (d.fileAudio.length < 80) d.fileAudio.push(buffer);
       });
+      if (direct !== d) {
+        try { attache && attache.detacher && attache.detacher(); } catch (e) {}
+        try { flux.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+        try { d.ctx.close(); } catch (e) {}
+        return;
+      }
       d.detacher = attache.detacher;
       var ws = new WebSocket(proto + "//" + location.host + "/voice");
       d.ws = ws;
@@ -113,9 +163,26 @@
         if (!m || !m.type) return;
         if (m.type === "bienvenue") { dire("vocal direct prêt"); return; }
         if (m.type === "pret") { dire("direct : " + (m.fournisseur || m.mode || "")); return; }
-        if (m.type === "interim" || m.type === "eager" || m.type === "reprise") { dire("… " + (m.texte || "")); return; }
-        if (m.type === "final") { dire("« " + (m.texte || "") + " »"); return; }
-        if (m.type === "token" || m.type === "ack") return;
+        if (m.type === "interim" || m.type === "eager" || m.type === "reprise") {
+          majDirectVive("… " + (m.texte || ""), "ecoute"); return;
+        }
+        if (m.type === "final") {
+          d.reponse = "";
+          d.repond = true;
+          d.fini = false;
+          majDirectVive("« " + (m.texte || "") + " »", "final"); return;
+        }
+        if (m.type === "ack") { d.reponse = String(m.texte || ""); d.repond = true; majDirectVive(d.reponse, "parle"); return; }
+        if (m.type === "token") {
+          d.reponse = (d.reponse + String(m.texte || "")).slice(-1200);
+          d.repond = true;
+          majDirectVive(d.reponse, "parle"); return;
+        }
+        if (m.type === "fin") {
+          d.fini = true;
+          if (!d.lecture && !d.enLecture && !d.fileTts.length) { d.repond = false; d.fini = false; }
+          return;
+        }
         if (m.type === "tts_erreur") { dire("voix indisponible : " + (m.message || "")); return; }
         if (m.type === "tts" && m.audio) {
           var bin = atob(m.audio);
@@ -128,17 +195,17 @@
             var pcm = new Int16Array(octets.buffer, 0, Math.floor(octets.length / 2));
             if (window.JarvisFlux && JarvisFlux.pcm16VersWav) donneesAudio = JarvisFlux.pcm16VersWav(pcm, taux);
           }
-          d.enFile = true;
-          await jouerDirect(d, donneesAudio);
-          d.enFile = false;
+          d.repond = true;
+          d.fileTts.push({ audio: donneesAudio, epoque: d.epoque || 0 });
+          lancerFileDirect(d);
           return;
         }
-        if (m.type === "coupe") { try { d.srcAudio && d.srcAudio.stop(); } catch (e) {} d.lecture = false; dire("voix coupée"); return; }
+        if (m.type === "coupe") { arreterAudioDirect(d); majDirectVive("voix coupée", ""); return; }
         if (m.type === "indisponible" || m.type === "erreur") { dire("direct indisponible : " + (m.raison || m.message || "")); arreterDirect(); return; }
         if (m.type === "info") { dire(m.message || ""); }
       };
       ws.onerror = function () { dire("direct en erreur"); arreterDirect(); };
-      ws.onclose = function () { if (direct === d) { direct = null; d.detacher && d.detacher(); d.flux && d.flux.getTracks().forEach(function (t) { t.stop(); }); majBoutonDirect(); } };
+      ws.onclose = function () { if (direct === d) arreterDirect(); };
       // Barge-in local : parler par-dessus JARVIS coupe sa voix.
       var ana = d.ctx.createAnalyser();
       ana.fftSize = 1024;
@@ -146,19 +213,23 @@
       var tampon = new Float32Array(1024);
       var fort = 0;
       d.surBarge = setInterval(function () {
-        if (!direct || direct !== d || !d.lecture) { fort = 0; return; }
+        // Actif pendant la voix mais aussi pendant les blancs entre phrases
+        // et juste avant le premier TTS (reponse en cours).
+        if (!direct || direct !== d || !(d.lecture || d.repond)) { fort = 0; return; }
         ana.getFloatTimeDomainData(tampon);
         var s = 0;
         for (var k = 0; k < tampon.length; k++) s += tampon[k] * tampon[k];
         var rms = Math.sqrt(s / tampon.length);
-        if (rms > 0.055) fort += 1; else fort = 0;
+        // 3 mesures de 60 ms au-dessus du seuil = ~180 ms : la voix s'arrete
+        // avant 300 ms, et l'annulation d'echo evite de se couper soi-meme.
+        if (rms > 0.05) fort += 1; else fort = 0;
         if (fort >= 3) {
           fort = 0;
           try { ws.send(JSON.stringify({ type: "stop" })); } catch (e) {}
-          try { d.srcAudio && d.srcAudio.stop(); } catch (e) {}
-          d.lecture = false;
+          arreterAudioDirect(d);
+          majDirectVive("je vous écoute…", "ecoute");
         }
-      }, 120);
+      }, 60);
       toast("mode " + d.mode + " : parle, JARVIS répond en direct");
     } catch (e) {
       arreterDirect();
@@ -209,6 +280,8 @@
       ".jr-corps li{margin:4px 0}",
       ".jr-aide{opacity:.65;font-size:12px}",
       ".jr-ok{color:#1c6b3a}.jr-ko{color:#a02b1f}",
+      ".jr-vive{min-height:22px;margin:10px 0 0;padding:8px 10px;border:1px solid rgba(28,26,23,.14);border-radius:8px;background:#fff;font:13px/1.5 system-ui,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere}",
+      ".jr-vive:empty{display:none}.jr-vive[data-etat=\"ecoute\"]{border-color:rgba(59,110,165,.4)}",
     ].join("");
     document.head.appendChild(style);
     var fab = document.createElement("button");
@@ -442,6 +515,7 @@
       + '<li>Premier jeton : p50 ' + esc(p50.premierJetonMs != null ? p50.premierJetonMs + " ms" : "—") + ' · p95 ' + esc(p95.premierJetonMs != null ? p95.premierJetonMs + " ms" : "—") + '</li>'
       + '<li>Premier son : p50 ' + esc(p50.premierSonMs != null ? p50.premierSonMs + " ms" : "—") + ' · p95 ' + esc(p95.premierSonMs != null ? p95.premierSonMs + " ms" : "—") + '</li>'
       + '<li>Fin du tour : p50 ' + esc(p50.finMs != null ? p50.finMs + " ms" : "—") + ' · p95 ' + esc(p95.finMs != null ? p95.finMs + " ms" : "—") + '</li>'
+      + '<li>Barge-in (coupure) : p50 <b>' + esc(p50.interruptionMs != null ? p50.interruptionMs + " ms" : "—") + '</b> · p95 ' + esc(p95.interruptionMs != null ? p95.interruptionMs + " ms" : "—") + ' · ' + esc(d.bargeIn || 0) + ' interruption(s)</li>'
       + '</ul><p class="jr-aide">Réponses locales : ' + esc(d.tauxLocal != null ? Math.round(d.tauxLocal * 100) + " %" : "—") + '</p>';
     var four = d.fournisseurs || {};
     if (Object.keys(four).length) {
@@ -636,6 +710,7 @@
       + '<div class="jr-ligne"><button type="button" class="jr-btn" id="jr-direct-live">Démarrer le mode Live</button>'
       + '<button type="button" class="jr-btn" id="jr-direct-cascade">Démarrer le vocal direct</button>'
       + '<button type="button" id="jr-direct-stop">Arrêter</button></div>'
+      + '<p id="jr-direct-vive" class="jr-vive" aria-live="polite"></p>'
       + '<h3>Mode local (Ollama sur le PC)</h3>'
       + '<p class="jr-aide">' + (local.joignable ? "Serveur local joignable : " + esc(local.modele || local.adresse || "") : "Serveur local non joignable" + (local.adresse ? " (" + esc(local.adresse) + ")" : "") + ". Dis « en local » pour rester chez toi.") + '</p>'
       + '<h3>Présence et reprise</h3><p class="jr-aide">Le téléphone et le PC se signalent. Reprends la conversation ici :</p>'

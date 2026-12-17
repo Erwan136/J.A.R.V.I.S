@@ -179,6 +179,35 @@
   .fil { flex: 1 1 auto; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 6px 14px 18px; display: flex; flex-direction: column; gap: 12px; }
   .fil::-webkit-scrollbar { width: 3px; }
   .fil::-webkit-scrollbar-thumb { background: rgba(95, 230, 255, 0.25); }
+
+  /* Transcription vive : le texte apparait pendant la phrase, puis la bulle
+     utilisateur le remplace quand le tour est fini. */
+  .vive {
+    display: flex; align-items: flex-start; gap: 10px; margin: 0 0 8px;
+    padding: 10px 12px; border: 1px solid rgba(255, 179, 71, 0.42); border-radius: 12px;
+    background: rgba(28, 22, 10, 0.92); color: #f4e6cf;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+    animation: vive-entre 0.18s ease both;
+  }
+  .vive[hidden] { display: none !important; }
+  .vive-texte {
+    flex: 1 1 auto; min-width: 0; margin: 0; font-family: var(--sans); font-size: 15.5px; line-height: 1.5;
+    max-height: 5.4em; overflow-y: auto; overflow-wrap: anywhere; white-space: pre-wrap;
+    scrollbar-width: thin; transition: opacity 0.12s ease;
+  }
+  .vive-texte::after {
+    content: "▍"; margin-left: 2px; color: var(--gold); animation: vive-clignote 0.85s steps(1) infinite;
+  }
+  .vive[data-etat="final"] .vive-texte::after { content: ""; }
+  .vive[data-etat="final"] { border-color: rgba(95, 230, 255, 0.4); }
+  .vive-onde { display: inline-flex; align-items: center; gap: 2px; height: 20px; flex: 0 0 auto; padding-top: 3px; }
+  .vive-onde i { width: 2.5px; height: 7px; border-radius: 2px; background: var(--gold); animation: vive-onde 0.7s ease-in-out infinite; }
+  .vive-onde i:nth-child(2) { animation-delay: 0.12s; }
+  .vive-onde i:nth-child(3) { animation-delay: 0.24s; }
+  .vive[data-etat="final"] .vive-onde i { animation-play-state: paused; background: var(--cy); }
+  @keyframes vive-entre { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  @keyframes vive-clignote { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+  @keyframes vive-onde { 0%, 100% { transform: scaleY(0.55); } 50% { transform: scaleY(1.7); } }
   .vide { margin: auto; text-align: center; color: var(--muted); font-size: 11px; letter-spacing: 0.16em; line-height: 2; text-transform: uppercase; }
   .vide b { display: block; color: var(--cy); font-weight: 500; letter-spacing: 0.3em; margin-bottom: 10px; }
 
@@ -551,9 +580,9 @@
     .md { font-size: 14.5px; }
   }
 </style>
-<link rel="stylesheet" href="espace.css?v=199" />
-<link rel="stylesheet" href="coquille.css?v=199" />
-<link rel="stylesheet" href="bureau.css?v=199" />
+<link rel="stylesheet" href="espace.css?v=200" />
+<link rel="stylesheet" href="coquille.css?v=200" />
+<link rel="stylesheet" href="bureau.css?v=200" />
 </head>
 <body>
 <button id="disposition-flottant" type="button" title="mise en page de l'accueil">☷</button>
@@ -570,13 +599,13 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v199 &middot; automatique</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v200 &middot; automatique</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="matiere-bouton" type="button" title="dossiers et mes chats Gemini">Dossiers</button>
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
     <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="demander une modification de JARVIS" style="display:none">✎<i id="nb-props" hidden></i></button>
-    <a class="hud-bouton" href="/atelier_page?v=199" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
+    <a class="hud-bouton" href="/atelier_page?v=200" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
     <button class="hud-bouton" id="questionnaire-bouton" type="button" title="questionnaire de configuration">📋</button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <a class="hud-bouton" href="/agents_page" title="agents IA" style="text-decoration:none">🤖</a>
@@ -681,6 +710,10 @@
 </main>
 
 <div class="composeur" id="composeur">
+<div id="transcription-vive" class="vive" data-etat="ecoute" hidden aria-live="polite">
+  <span class="vive-onde" aria-hidden="true"><i></i><i></i><i></i></span>
+  <p class="vive-texte" id="vive-texte"></p>
+</div>
 <div id="statut">prêt</div>
 <div class="barre-mode">
   <button class="mode" data-mode="questions">Questions</button>
@@ -863,7 +896,7 @@
   <div class="panneau">
     <div class="panneau-tete">
       <b>Modifications du code</b>
-      <a href="/atelier_page?v=199" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
+      <a href="/atelier_page?v=200" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
       <button id="fermer-propositions" type="button" title="fermer">✕</button>
     </div>
     <form class="demande-agent" id="demande-agent">
@@ -1262,6 +1295,11 @@ let capture = null;
 let controleur = null;
 let autoCoupe = false;
 let lectureId = 0;
+// Tour de parole en cours (pour garder seulement ce que JARVIS a prononce
+// quand Monsieur l'interrompt) et ecoute de barge-in (micro + VAD local).
+let fenetreReponse = null;
+let barge = null;
+let bargeCoupe = false;
 let joint = null;
 let ecranFlux = null;
 const filChat = [];
@@ -1330,9 +1368,10 @@ let messages = filChat;
 
 const SEUIL_PAROLE = 0.03;
 const SEUIL_SILENCE = 0.015;
-// 550 ms de silence suffisent pour clore une phrase (contre 800 ms avant) :
-// la parole part plus vite vers l'oreille sans couper les hesitations courtes.
-const SILENCE_MS = 550;
+// Filet de securite seulement : Deepgram Flux detecte lui-meme la fin de tour
+// (EndOfTurn) et coupe le micro plus tot. Si le flux n'est pas la, 380 ms de
+// silence closent la phrase (cible 200-400 ms d'un mode vocal temps reel).
+const SILENCE_MS = 380;
 const MIN_MS = 300;
 const MAX_MS = 20000;
 
@@ -1359,6 +1398,50 @@ function modeAffichage(m, texte) {
   reacteur.classList.remove("pense", "parle", "ecoute");
   if (m) reacteur.classList.add(m);
   if (texte) statut.textContent = texte;
+}
+
+/* ---------- transcription vive (comme le mode vocal de Claude) ---------- */
+const vive = document.getElementById("transcription-vive");
+const viveTexte = document.getElementById("vive-texte");
+let viveDernier = "";
+let viveRaf = 0;
+
+function majVive(texte, etat) {
+  if (!vive || !viveTexte) return;
+  const t = String(texte == null ? "" : texte).replace(/\s+/g, " ").trim();
+  if (!t && (!etat || etat === "ecoute")) {
+    // Debut de parole : on montre la barre avec les ondes, sans texte.
+    if (viveRaf && typeof cancelAnimationFrame === "function") { try { cancelAnimationFrame(viveRaf); } catch (e) {} }
+    viveRaf = 0;
+    viveDernier = "";
+    if (viveTexte) viveTexte.textContent = "";
+    vive.hidden = false;
+    vive.dataset.etat = "ecoute";
+    return;
+  }
+  if (!t) return;
+  vive.hidden = false;
+  vive.dataset.etat = etat === "final" ? "final" : "ecoute";
+  if (t === viveDernier) return;
+  viveDernier = t;
+  // Un seul rendu par image : les mises a jour Deepgram arrivent par rafales.
+  if (viveRaf) return;
+  viveRaf = requestAnimationFrame(() => {
+    viveRaf = 0;
+    if (!viveTexte) return;
+    viveTexte.textContent = viveDernier;
+    viveTexte.scrollTop = viveTexte.scrollHeight;
+  });
+}
+
+function fermerVive() {
+  if (viveRaf && typeof cancelAnimationFrame === "function") { try { cancelAnimationFrame(viveRaf); } catch (e) {} }
+  viveRaf = 0;
+  viveDernier = "";
+  if (!vive || !viveTexte) return;
+  vive.hidden = true;
+  vive.dataset.etat = "ecoute";
+  viveTexte.textContent = "";
 }
 
 function enQuestion() { return mode === "questions"; }
@@ -2068,6 +2151,12 @@ function parlerNavigateur(texte) {
 const TTS_FILE_MAX = 2;
 let ttsEnCours = 0;
 const ttsFile = [];
+// Requetes /tts actives : annulees au barge-in pour liberer le reseau et Fish.
+const ttsActifs = new Set();
+function annulerTtsActifs() {
+  ttsActifs.forEach((c) => { try { c.abort(); } catch (e) {} });
+  ttsActifs.clear();
+}
 function dansFileTts(tache) {
   return new Promise((ok, ko) => {
     const lancer = (annule) => {
@@ -2094,19 +2183,39 @@ function chargerTts(texte, discret) {
     // 503 reseau) : la voix ne doit pas s'arreter au milieu d'une phrase.
     for (let essai = 0; essai < 2; essai += 1) {
       if (ttsServeurKo && Date.now() - ttsServeurKo < ttsPauseMs) return null;
-      const options = {};
-      try { if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) options.signal = AbortSignal.timeout(9000); } catch (e) {}
-      const r = await fetch("tts?t=" + encodeURIComponent(cle), options);
-      if (r.ok) { ttsServeurKo = 0; return r.arrayBuffer(); }
-      if (essai === 0 && (r.status === 429 || r.status >= 500)) {
-        await new Promise((ok) => setTimeout(ok, 350));
-        continue;
+      const ctrl = new AbortController();
+      ttsActifs.add(ctrl);
+      const minuteurTts = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, 9000);
+      try {
+        const r = await fetch("tts?t=" + encodeURIComponent(cle), { signal: ctrl.signal });
+        if (ctrl.signal.aborted) return null;
+        if (r.ok) {
+          ttsServeurKo = 0;
+          try {
+            const brut = await r.arrayBuffer();
+            return ctrl.signal.aborted ? null : brut;
+          } catch (e) {
+            if (ctrl.signal.aborted) return null;
+            throw e;
+          }
+        }
+        if (essai === 0 && (r.status === 429 || r.status >= 500)) {
+          await new Promise((ok) => setTimeout(ok, 350));
+          if (ctrl.signal.aborted) return null;
+          continue;
+        }
+        if (!discret) {
+          ttsServeurKo = Date.now();
+          ttsPauseMs = TTS_PAUSE_HTTP_MS;
+        }
+        return null;
+      } catch (e) {
+        if (ctrl.signal.aborted) return null;
+        throw e;
+      } finally {
+        clearTimeout(minuteurTts);
+        ttsActifs.delete(ctrl);
       }
-      if (!discret) {
-        ttsServeurKo = Date.now();
-        ttsPauseMs = TTS_PAUSE_HTTP_MS;
-      }
-      return null;
     }
     return null;
   })
@@ -2147,8 +2256,14 @@ async function prechaufferVoix() {
   }
 }
 
-async function jouerBrut(brut) {
+async function jouerBrut(brut, surDebut) {
   if (!brut || !brut.byteLength) return;
+  let debutSignale = false;
+  const signalerDebut = () => {
+    if (debutSignale) return;
+    debutSignale = true;
+    try { if (typeof surDebut === "function") surDebut(); } catch (e) {}
+  };
   if (ctxAudio) {
     try {
       if (ctxAudio.state === "suspended") {
@@ -2169,6 +2284,7 @@ async function jouerBrut(brut) {
         src.connect(ctxAudio.destination);
         src.onended = () => { if (lecteur === src) lecteur = null; fin(); };
         lecteur = src;
+        signalerDebut();
         src.start(0);
         setTimeout(fin, 60000);
       });
@@ -2180,6 +2296,7 @@ async function jouerBrut(brut) {
     const blob = new Blob([brut], { type: "audio/mpeg" });
     const el = new Audio(URL.createObjectURL(blob));
     lecteur = el;
+    signalerDebut();
     await el.play();
     await new Promise((fin) => { el.onended = fin; el.onerror = fin; setTimeout(fin, 60000); });
     if (lecteur === el) lecteur = null;
@@ -2221,6 +2338,7 @@ function couper() {
   // les places de la nouvelle.
   const enAttente = ttsFile.splice(0);
   enAttente.forEach((lancer) => { try { lancer(true); } catch (e) {} });
+  annulerTtsActifs();
   try { if (voixNavigateurDispo()) window.speechSynthesis.cancel(); } catch (e) {}
   if (!lecteur) return;
   try { if (lecteur.stop) lecteur.stop(); else lecteur.pause(); } catch (e) {}
@@ -2275,11 +2393,9 @@ function demarrerEcouteStop() {
 }
 
 function stopperVoix() {
-  couper();
-  autoCoupe = false;
-  arreterEcouteStop();
-  note("voix coupée — je continue à écrire");
-  setTimeout(() => { if (!capture) ecouter(true, "suite"); }, 500);
+  // Barge-in : on coupe la voix, on arrete la generation en cours et on
+  // repasse tout de suite a l'ecoute (comme le mode vocal de Claude).
+  bargeIn("stop");
 }
 
 function decouper(texte) {
@@ -2336,10 +2452,23 @@ function voixContinue() {
   const mien = ++lectureId;
   let reste = "";
   let paroles = "";
+  let prononce = "";
+  let premierEnvoye = false;
   let chaine = Promise.resolve();
   const dire = (phrase) => {
     const cle = String(phrase || "").trim();
     if (cle.length < 2 || mien !== lectureId) return;
+    // Toute premiere phrase courte (~45 caracteres) : Fish la synthetise plus
+    // vite et le son sort pendant que le modele ecrit la suite.
+    if (!premierEnvoye && cle.length > 48) {
+      let tete = cle.lastIndexOf(", ", 44);
+      if (tete < 16) tete = cle.lastIndexOf(" ", 44);
+      if (tete > 15) {
+        dire(cle.slice(0, tete));
+        dire(cle.slice(tete + 1));
+        return;
+      }
+    }
     // Une phrase longue (poussee d'un bloc) est coupee elle aussi : la
     // premiere synthese part plus vite et la voix demarre sans attendre.
     if (cle.length > 95) {
@@ -2353,6 +2482,7 @@ function voixContinue() {
     }
     // Ce qui est dit sert a reconnaitre l'echo de sa propre voix au micro :
     // sans ca, la detection de parole coupait JARVIS au bout de trois mots.
+    premierEnvoye = true;
     paroles = (paroles + " " + cle).slice(-700);
     chargerTts(cle);
     chaine = chaine.then(async () => {
@@ -2360,8 +2490,15 @@ function voixContinue() {
       phraseEnCours = paroles;
       const brut = await chargerTts(cle);
       if (mien !== lectureId) return;
-      if (!tPremierSonTour && tTourMesure) tPremierSonTour = performance.now() - tTourMesure;
-      if (brut) await jouerBrut(brut);
+      // La phrase n'entre dans l'historique parle qu'au moment ou le son
+      // demarre reellement (pas pendant le decodage ni la synthese).
+      const noterPrononce = () => {
+        if (mien !== lectureId) return;
+        prononce = (prononce + " " + cle).trim();
+        if (!tPremierSonTour && tTourMesure) tPremierSonTour = performance.now() - tTourMesure;
+      };
+      if (!brut) noterPrononce();
+      if (brut) await jouerBrut(brut, noterPrononce);
       else await parlerNavigateur(cle);
       if (mien === lectureId) phraseEnCours = paroles;
     }).catch(() => {});
@@ -2378,6 +2515,16 @@ function voixContinue() {
       reste = "";
       return;
     }
+    // Toute premiere phrase : on n'attend pas 90 caracteres, ~45 suffisent
+    // pour lancer la premiere synthese et le premier son plus vite.
+    if (!premierEnvoye && reste.length > 48) {
+      let tete = reste.lastIndexOf(", ", 44);
+      if (tete < 16) tete = reste.lastIndexOf(" ", 44);
+      if (tete > 15) {
+        dire(reste.slice(0, tete));
+        reste = reste.slice(tete + 1);
+      }
+    }
     // Phrases courtes : Fish synthetise plus vite un petit morceau, et la
     // premiere phrase part des qu'elle est dite au lieu d'attendre la fin.
     if (reste.length > 90) {
@@ -2391,6 +2538,7 @@ function voixContinue() {
   };
   return {
     pousser: (t) => avaler(t, false),
+    prononce: () => prononce,
     finir: async () => { avaler("", true); await chaine; if (mien === lectureId) phraseEnCours = ""; },
   };
 }
@@ -2505,6 +2653,7 @@ async function reponseFlux(texte, image, t0, dejaOuvert, oreilleMs) {
   tracer("repondu", r.status);
   const voix = sonActif ? voixContinue() : null;
   const place = messages.push({ qui: "lui", texte: "", iso: new Date().toISOString() }) - 1;
+  fenetreReponse = { place: place, voix: voix, t0: t0 };
   let complet = "";
   let erreur = "";
   let ackDit = "";
@@ -2517,20 +2666,26 @@ async function reponseFlux(texte, image, t0, dejaOuvert, oreilleMs) {
   let tPremierJeton = 0;
   const rafraichir = (force) => {
     const t = performance.now();
-    if (!force && t - dernier < 120) return;
+    // 60 ms : le texte suit les jetons de tres pres, sans reconstruire la
+    // bulle a chaque caractere sur les vieux telephones.
+    if (!force && t - dernier < 60) return;
     dernier = t;
     if (!majBulle(place)) rendre();
   };
   modeAffichage("parle", "transmission vocale");
   tTourMesure = t0;
   tPremierSonTour = 0;
+  const monControleur = controleur;
   let chien = null;
   let notePatience = false;
   let dernierSigneTrace = false;
   let dernierSigne = performance.now();
   const surveiller = () => {
+    // Un tour remplace (barge-in ou nouveau message) ne doit plus etre surveille.
+    if (!occupe || controleur !== monControleur) return;
     if (chien) clearTimeout(chien);
     chien = setTimeout(() => {
+      if (!occupe || controleur !== monControleur) return;
       // 45 s sans le moindre morceau de reponse, ou 150 s en tout.
       if (performance.now() - t0 > 25000 && !notePatience) {
         notePatience = true;
@@ -2589,18 +2744,25 @@ async function reponseFlux(texte, image, t0, dejaOuvert, oreilleMs) {
       if (voix) voix.pousser(o.t);
     }
   };
-  for (;;) {
-    const { done, value } = await lecteur.read();
-    if (done) break;
-    if (!dernierSigneTrace) { dernierSigneTrace = true; tracer("premier-octet", value ? value.length : 0); }
-    dernierSigne = performance.now();
-    tampon += dec.decode(value, { stream: true });
-    const lignes = tampon.split("\n");
-    tampon = lignes.pop() || "";
-    lignes.forEach(traiter);
+  try {
+    for (;;) {
+      const { done, value } = await lecteur.read();
+      if (done) break;
+      if (!dernierSigneTrace) { dernierSigneTrace = true; tracer("premier-octet", value ? value.length : 0); }
+      dernierSigne = performance.now();
+      tampon += dec.decode(value, { stream: true });
+      const lignes = tampon.split("\n");
+      tampon = lignes.pop() || "";
+      lignes.forEach(traiter);
+    }
+    traiter(tampon);
+  } catch (e) {
+    // Abandon (barge-in) : on libere le lecteur et on ne laisse aucun minuteur.
+    try { lecteur.cancel().catch(() => {}); } catch (x) {}
+    throw e;
+  } finally {
+    if (chien) { clearTimeout(chien); chien = 0; }
   }
-  traiter(tampon);
-  if (chien) clearTimeout(chien);
   complet = complet.trim();
   messages[place].texte = complet || ackDit;
   if (pourquoiEnCours) messages[place].pourquoi = pourquoiEnCours;
@@ -2647,10 +2809,12 @@ async function parler(texte, oreilleMs) {
   }
   occupe = true;
   let minuterie = null;
+  let remplace = false;
   // Tout ce qui suit est protege : la moindre erreur d'affichage ne doit pas
   // laisser la page verrouillee avec un champ desactive.
   try {
   autoCoupe = false;
+  bargeCoupe = false;
   if (capture && capture.but === "veille") {
     veilleBloquee = true;
     arreter();
@@ -2670,12 +2834,14 @@ async function parler(texte, oreilleMs) {
   const t0 = performance.now();
 
   controleur = new AbortController();
+  const monControleur = controleur;
   // Meme en mode question, aucune attente muette de plus de 90 secondes.
   minuterie = setTimeout(() => {
+    if (controleur !== monControleur) return;
     note("pas de réponse en 90 s, j'ai arrêté. Réessaie.", true);
     interrompre();
   }, 90000);
-  if (sonActif && !enQuestion()) demarrerEcouteStop();
+  if (sonActif && !enQuestion()) demarrerBargeIn();
     // Tous les modes passent par le flux : la réponse s'affiche dès le premier
     // mot, au lieu d'attendre la fin de la génération. C'était la cause de la
     // longue attente silencieuse en mode questions.
@@ -2690,18 +2856,27 @@ async function parler(texte, oreilleMs) {
     if (String(e && e.name) !== "AbortError") note(doux, true);
   } finally {
     clearTimeout(minuterie);
-    controleur = null;
-    occupe = false;
-    envoyer.disabled = false;
-    boutonStop.hidden = true;
-    if (window.coquilleRafraichir) window.coquilleRafraichir();
-    arreterEcouteStop();
-    if (!capture) repos();
-    if (rechargementVersion && !occupe) {
-      rechargementVersion = false;
-      setTimeout(() => { try { location.reload(); } catch (e) {} }, 250);
+    // Si un nouveau tour a demarre entre-temps (barge-in + message tape),
+    // l'ancien finally ne doit pas ecraser son etat.
+    if (controleur !== monControleur && controleur) {
+      remplace = true;
+    } else {
+      controleur = null;
+      occupe = false;
+      envoyer.disabled = false;
+      boutonStop.hidden = true;
+      if (window.coquilleRafraichir) window.coquilleRafraichir();
+      arreterEcouteStop();
+      arreterBargeIn();
+      fenetreReponse = null;
+      if (!capture) repos();
+      if (rechargementVersion && !occupe) {
+        rechargementVersion = false;
+        setTimeout(() => { try { location.reload(); } catch (e) {} }, 250);
+      }
     }
   }
+  if (remplace) return;
 
   if (suiteEnAttente) {
     const q = suiteEnAttente;
@@ -2755,11 +2930,15 @@ boutonStop.addEventListener("click", () => {
 
 function interrompre() {
   autoCoupe = true;
+  bargeCoupe = true;
   try { if (controleur) controleur.abort(); } catch (e) {}
   controleur = null;
   suiteEnAttente = "";
   couper();
   arreterEcouteStop();
+  arreterBargeIn();
+  fenetreReponse = null;
+  fermerVive();
   arreter();
   occupe = false;
   envoyer.disabled = false;
@@ -2789,7 +2968,7 @@ function majVoix() {
 function basculerSon() {
   sonActif = !sonActif;
   try { localStorage.setItem("jarvis_son", sonActif ? "1" : "0"); } catch (e) {}
-  if (!sonActif) { couper(); arreterEcouteStop(); }
+  if (!sonActif) { couper(); arreterEcouteStop(); arreterBargeIn(); }
   majVoix();
   if (sonActif) prechaufferVoix();
   toast(sonActif ? "voix des réponses activée" : "réponses muettes");
@@ -4443,6 +4622,187 @@ let urlVad = null;
 let vadCharge = null;
 let veille = null;
 
+/* ---------- barge-in instantane : VAD local continu pendant que JARVIS parle ---------- */
+/* Le micro reste ouvert avec l'annulation d'echo du navigateur. Des que la
+   voix de Monsieur depasse le bruit de fond pendant 70 ms, on coupe tout de
+   suite : audio, synthese, generation LLM, puis on reecoute. */
+const CODE_BARGE = `
+class BargeJarvis extends AudioWorkletProcessor {
+  constructor(o) {
+    super();
+    const p = (o && o.processorOptions) || {};
+    this.seuilMin = p.seuilMin || 0.028;
+    this.dureeMs = p.dureeMs || 70;
+    this.gardeMs = p.gardeMs || 160;
+    this.bruit = 0.006;
+    this.parleMs = 0;
+    this.total = 0;
+    this.debutParle = 0;
+    this.actif = false;
+    this.calme = 0;
+  }
+  process(entrees) {
+    const e = entrees[0] && entrees[0][0];
+    if (!e) return true;
+    let s = 0;
+    for (let i = 0; i < e.length; i++) s += e[i] * e[i];
+    const rms = Math.sqrt(s / e.length);
+    const ms = (e.length / (sampleRate || 48000)) * 1000;
+    this.total += ms;
+    if (this.actif) {
+      if (rms < Math.max(0.012, this.bruit * 1.5)) {
+        this.calme += ms;
+        if (this.calme > 400) { this.actif = false; this.parleMs = 0; this.calme = 0; }
+      } else this.calme = 0;
+      return true;
+    }
+    this.bruit = this.bruit * 0.97 + rms * 0.03;
+    const seuil = Math.max(this.seuilMin, this.bruit * 3.1);
+    if (rms > seuil) {
+      if (this.parleMs <= 0) this.debutParle = this.total;
+      this.parleMs += ms;
+      if (this.total > this.gardeMs && this.parleMs >= this.dureeMs) {
+        this.actif = true;
+        this.parleMs = 0;
+        this.port.postMessage({ type: "barge", ms: Math.max(0, Math.round(this.total - this.debutParle)) });
+      }
+    } else {
+      this.parleMs = Math.max(0, this.parleMs - ms * 0.6);
+    }
+    return true;
+  }
+}
+registerProcessor("barge-jarvis", BargeJarvis);
+`;
+let ctxBarge = null;
+let urlBarge = null;
+let bargeCharge = null;
+
+function bargeSupporte() {
+  return typeof navigator !== "undefined" && !!navigator.mediaDevices
+    && typeof navigator.mediaDevices.getUserMedia === "function"
+    && typeof window !== "undefined"
+    && !!(window.AudioContext || window.webkitAudioContext)
+    && typeof AudioWorkletNode !== "undefined";
+}
+
+async function demarrerBargeIn() {
+  if (!sonActif || enQuestion() || barge || document.visibilityState === "hidden") return;
+  if (!bargeSupporte()) {
+    // Repli : reconnaissance vocale du navigateur (plus lente, mais utile).
+    demarrerEcouteStop();
+    return;
+  }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  let flux = null;
+  try {
+    flux = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+    });
+    // Le tour a pu finir pendant que le navigateur demandait le micro.
+    if (!occupe || !sonActif || enQuestion() || barge || document.visibilityState === "hidden") {
+      try { flux.getTracks().forEach((t) => t.stop()); } catch (e) {}
+      return;
+    }
+    if (!ctxBarge || ctxBarge.state === "closed") ctxBarge = new AC();
+    if (ctxBarge.state === "suspended") { try { await ctxBarge.resume(); } catch (e) {} }
+    if (!urlBarge) urlBarge = URL.createObjectURL(new Blob([CODE_BARGE], { type: "application/javascript" }));
+    if (!bargeCharge) {
+      bargeCharge = ctxBarge.audioWorklet.addModule(urlBarge).catch((e) => { bargeCharge = null; throw e; });
+    }
+    await bargeCharge;
+    if (!occupe || barge) { try { flux.getTracks().forEach((t) => t.stop()); } catch (e) {} return; }
+    // Si le navigateur refuse l'annulation d'echo, le detecteur RMS entendrait
+    // JARVIS lui-meme : on passe au repli avec controle d'echo (echoDeLaVoix).
+    const pisteBarge = flux.getAudioTracks && flux.getAudioTracks()[0];
+    const reglagesBarge = pisteBarge && pisteBarge.getSettings ? pisteBarge.getSettings() : null;
+    if (reglagesBarge && reglagesBarge.echoCancellation === false) {
+      try { flux.getTracks().forEach((t) => t.stop()); } catch (e) {}
+      demarrerEcouteStop();
+      return;
+    }
+    const src = ctxBarge.createMediaStreamSource(flux);
+    const noeud = new AudioWorkletNode(ctxBarge, "barge-jarvis");
+    const muet = ctxBarge.createGain();
+    muet.gain.value = 0;
+    const etatBarge = { flux: flux, src: src, noeud: noeud, muet: muet };
+    noeud.port.onmessage = (ev) => {
+      if (barge !== etatBarge) return;
+      if (ev.data && ev.data.type === "barge" && occupe) {
+        // Le worklet compte le debut de la parole : la mesure inclut la
+        // detection (~70 ms) et pas seulement le nettoyage cote page.
+        bargeIn("vad", performance.now() - Number(ev.data.ms || 0));
+      }
+    };
+    src.connect(noeud);
+    noeud.connect(muet);
+    muet.connect(ctxBarge.destination);
+    barge = etatBarge;
+  } catch (e) {
+    try { if (flux) flux.getTracks().forEach((t) => t.stop()); } catch (x) {}
+    demarrerEcouteStop();
+  }
+}
+
+function arreterBargeIn() {
+  const b = barge;
+  barge = null;
+  if (!b) return;
+  try { b.noeud.port.onmessage = null; b.noeud.disconnect(); } catch (e) {}
+  try { b.muet.disconnect(); } catch (e) {}
+  try { if (b.src) b.src.disconnect(); } catch (e) {}
+  try { b.flux.getTracks().forEach((t) => t.stop()); } catch (e) {}
+}
+
+function reprendreEcouteBarge() {
+  if (capture || document.visibilityState === "hidden") return;
+  if (occupe) { setTimeout(reprendreEcouteBarge, 35); return; }
+  if (!sonActif) return;
+  // L'ecoute repart tout de suite, comme apres la fin d'un tour normal.
+  autoCoupe = false;
+  bargeCoupe = false;
+  ecouter(true);
+}
+
+function bargeIn(raison, tDebut) {
+  if (bargeCoupe) return;
+  if (!occupe && !lecteur) return;
+  const t0 = typeof tDebut === "number" && isFinite(tDebut) ? tDebut : performance.now();
+  bargeCoupe = true;
+  arreterBargeIn();
+  arreterEcouteStop();
+  autoCoupe = true;
+  try { if (controleur) controleur.abort(); } catch (e) {}
+  controleur = null;
+  suiteEnAttente = "";
+  // Seule la partie reellement prononcee reste dans l'historique.
+  try {
+    const fen = fenetreReponse;
+    if (fen && fen.place >= 0 && messages[fen.place] && messages[fen.place].qui !== "moi") {
+      const p = fen.voix && typeof fen.voix.prononce === "function"
+        ? String(fen.voix.prononce() || "").trim() : "";
+      if (p) {
+        // On garde uniquement les phrases reellement prononcees.
+        messages[fen.place].texte = p + (/[.!?…]$/.test(p) ? "" : " …");
+        majBulle(fen.place);
+      } else {
+        // Rien n'a encore ete dit : la bulle de JARVIS disparait de l'historique.
+        messages.splice(fen.place, 1);
+        rendre();
+      }
+    }
+  } catch (e) { /* l'affichage ne doit jamais bloquer la parole */ }
+  couper();
+  occupe = false;
+  envoyer.disabled = false;
+  boutonStop.hidden = true;
+  repos();
+  const ms = Math.round((performance.now() - t0) * 10) / 10;
+  envoyerMesure({ interruptionMs: ms, barge: 1, mode: mode || "fluide", fournisseur: "flux" });
+  note(raison === "stop" ? "voix coupée — je vous écoute" : "je vous écoute");
+  setTimeout(reprendreEcouteBarge, 45);
+}
+
 /* meme logique que l'AudioWorklet, pour les navigateurs qui n'en ont pas */
 function vadJs(videMs) {
   const o = { silenceMs: SILENCE_MS, minMs: MIN_MS, maxMs: MAX_MS + 2000, videMs: videMs || 8000 };
@@ -4507,7 +4867,11 @@ async function ecouter(auto, raison) {
     note("micro non disponible sur ce navigateur", true);
     return;
   }
+  arreterBargeIn();
+  autoCoupe = false;
+  bargeCoupe = false;
   couper();
+  fermerVive();
   modeAffichage("ecoute", but === "veille" ? "veille — dis « hey Jarvis »" : "à l'écoute…");
   micro.classList.add("enregistre");
   micro.textContent = "■";
@@ -4559,6 +4923,7 @@ async function ecouter(auto, raison) {
   let chien = 0;
   let ctx = null, src = null, ana = null, noeud = null, proc = null, muet = null;
   let promesseFlux = null;
+  let texteFluxFinal = "";
   const tampon = new Float32Array(1024);
 
   try {
@@ -4648,7 +5013,22 @@ async function ecouter(auto, raison) {
         ctx: ctx,
         src: src,
         surEtat: (etat, txt) => {
-          if (etat === "interim" && txt) modeAffichage("ecoute", "… " + String(txt).slice(0, 70));
+          // Texte intermediaire complet, mis a jour en douceur dans la barre vive.
+          if (etat === "debut") { majVive("", "ecoute"); return; }
+          if (!txt) return;
+          if (etat === "interim" || etat === "eager" || etat === "final") {
+            majVive(String(txt), etat === "final" ? "final" : "ecoute");
+          }
+        },
+        surFinal: (txt) => {
+          // Deepgram Flux a detecte la fin de tour : on coupe le micro sans
+          // attendre 380 ms de silence local ni CloseStream.
+          texteFluxFinal = String(txt || "").trim();
+          if (!ferme && !motif && capture && capture.flux === flux) {
+            motif = "flux";
+            majVive(texteFluxFinal, "final");
+            arreter();
+          }
         },
       }).catch(() => null);
     } catch (e) { promesseFlux = null; }
@@ -4700,10 +5080,12 @@ async function ecouter(auto, raison) {
       } catch (e) { fluxRes = null; }
       promesseFlux = null;
     }
-    if (fluxRes && fluxRes.ok && String(fluxRes.texte || "").trim() && motif !== "vide" && motif !== "coupe") {
-      await traiterTexte(String(fluxRes.texte).trim(), but, fluxRes.oreilleMs || 0, "flux");
+    const texteEntendu = String((fluxRes && fluxRes.texte) || texteFluxFinal || "").trim();
+    if (fluxRes && fluxRes.ok && texteEntendu && motif !== "vide" && motif !== "coupe") {
+      await traiterTexte(texteEntendu, but, fluxRes.oreilleMs || 0, "flux");
       return;
     }
+    fermerVive();
     const blob = new Blob(morceaux, { type: rec.mimeType || "audio/mp4" });
     // rien dit, ou micro coupe par le telephone : on relance sans passer par le reseau
     if (motif === "vide" || motif === "coupe" || blob.size < 1200) {
@@ -4729,12 +5111,17 @@ async function ecouter(auto, raison) {
 
 /* revenu sur l'appli : on ne laisse pas une capture en plan */
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState !== "visible") return;
+  if (document.visibilityState !== "visible") {
+    // Onglet en arriere-plan : on relache le micro du barge-in.
+    arreterBargeIn();
+    return;
+  }
   if (ctxAudio && ctxAudio.state === "suspended") { try { ctxAudio.resume().catch(() => {}); } catch (e) {} }
   if (capture) {
     if (capture.parle()) arreter();
     return;
   }
+  if (occupe && sonActif && !enQuestion()) { demarrerBargeIn(); return; }
   if (mode === "fluide" && !occupe && !lecteur) setTimeout(() => ecouter(true), 250);
   else veiller(600);
 });
@@ -4792,10 +5179,11 @@ function envoyerMesure(o) {
 }
 
 // Suite d'un tour vocal une fois le texte connu (oreille en flux, en lot ou
-// locale) : veille, ordres, conversation. Extrait de traiterAudio (v199).
+// locale) : veille, ordres, conversation. Extrait de traiterAudio (v200).
 async function traiterTexte(dit, but, oreilleMs, source) {
   const suite = but === "suite";
   const tDebut = performance.now();
+  fermerVive();
   if (but !== "veille") dit = String(dit || "").replace(/^\s*(hey\s+)?jarvis\s*[,.;:!?…-]*\s*/i, "").trim();
   else dit = String(dit || "").trim();
   if (suite) suiteEnCours = false;
@@ -4895,6 +5283,7 @@ async function traiterAudio(blob, but) {
     envoyer.disabled = true;
   }
   try { const rb = document.getElementById("bouton-reessayer"); if (rb) rb.hidden = true; } catch (e) {}
+  fermerVive();
   modeAffichage("pense", "transcription…");
   try {
     const tStt = performance.now();
@@ -6382,11 +6771,11 @@ else verifierAcces();
 })();
 </script>
 <button type="button" id="jarvis-alerte-banniere" hidden style="position:fixed;right:18px;bottom:18px;z-index:99999;max-width:min(380px,calc(100vw - 36px));padding:12px 14px;border-radius:12px;background:#1c1a17;color:#f6f1e7;border:1px solid rgba(245,196,111,.45);box-shadow:0 10px 30px rgba(0,0,0,.28);font:14px/1.45 system-ui,sans-serif;text-align:left;cursor:pointer;"></button>
-<script src="flux.js?v=199"></script>
-<script src="refonte.js?v=199"></script>
-<script src="espace.js?v=199"></script>
-<script src="coquille.js?v=199"></script>
-<script src="bureau.js?v=199"></script>
+<script src="flux.js?v=200"></script>
+<script src="refonte.js?v=200"></script>
+<script src="espace.js?v=200"></script>
+<script src="coquille.js?v=200"></script>
+<script src="bureau.js?v=200"></script>
 <script>
 async function viderHistorique() {
   if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;

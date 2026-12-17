@@ -35,8 +35,20 @@ export function percentile(valeurs, p = 0.5) {
 
 export async function schemaMesures(env) {
   if (!env || !env.DB) return;
-  await dbRun(env, "CREATE TABLE IF NOT EXISTS mesures (id INTEGER PRIMARY KEY AUTOINCREMENT, quand TEXT, oreille_ms REAL DEFAULT 0, silence_ms REAL DEFAULT 0, premier_jeton_ms REAL DEFAULT 0, premier_son_ms REAL DEFAULT 0, fin_ms REAL DEFAULT 0, local INTEGER DEFAULT 0, mode TEXT DEFAULT '', fournisseur TEXT DEFAULT '', voix TEXT DEFAULT '')");
+  await dbRun(env, "CREATE TABLE IF NOT EXISTS mesures (id INTEGER PRIMARY KEY AUTOINCREMENT, quand TEXT, oreille_ms REAL DEFAULT 0, silence_ms REAL DEFAULT 0, premier_jeton_ms REAL DEFAULT 0, premier_son_ms REAL DEFAULT 0, fin_ms REAL DEFAULT 0, interruption_ms REAL DEFAULT 0, barge INTEGER DEFAULT 0, local INTEGER DEFAULT 0, mode TEXT DEFAULT '', fournisseur TEXT DEFAULT '', voix TEXT DEFAULT '')");
   await dbRun(env, "CREATE INDEX IF NOT EXISTS idx_mesures_quand ON mesures(quand)");
+  // Bases existantes (v197-v199) : ajoute les colonnes du barge-in sans perte.
+  let noms = null;
+  try {
+    const cols = await dbAll(env, "PRAGMA table_info(mesures)");
+    noms = (cols || []).map((c) => String(c.name || ""));
+  } catch (e) { /* PRAGMA indisponible : on tente les ALTER directement */ }
+  if (!noms || !noms.length || noms.indexOf("interruption_ms") < 0) {
+    try { await dbRun(env, "ALTER TABLE mesures ADD COLUMN interruption_ms REAL DEFAULT 0"); } catch (e) {}
+  }
+  if (!noms || !noms.length || noms.indexOf("barge") < 0) {
+    try { await dbRun(env, "ALTER TABLE mesures ADD COLUMN barge INTEGER DEFAULT 0"); } catch (e) {}
+  }
 }
 
 export async function enregistrerMesure(env, o = {}) {
@@ -44,8 +56,9 @@ export async function enregistrerMesure(env, o = {}) {
   await schemaMesures(env);
   const n = (v) => Math.max(0, Math.min(600000, Number(v) || 0));
   await dbRun(env,
-    "INSERT INTO mesures (quand, oreille_ms, silence_ms, premier_jeton_ms, premier_son_ms, fin_ms, local, mode, fournisseur, voix) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO mesures (quand, oreille_ms, silence_ms, premier_jeton_ms, premier_son_ms, fin_ms, interruption_ms, barge, local, mode, fournisseur, voix) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     new Date().toISOString(), n(o.oreilleMs), n(o.silenceMs), n(o.premierJetonMs), n(o.premierSonMs), n(o.finMs),
+    n(o.interruptionMs), o.barge ? 1 : 0,
     o.local ? 1 : 0, String(o.mode || "").slice(0, 20), String(o.fournisseur || "").slice(0, 30), String(o.voix || "").slice(0, 20));
   return { ok: true };
 }
@@ -53,7 +66,7 @@ export async function enregistrerMesure(env, o = {}) {
 export async function resumeMesures(env, limite = 500) {
   if (!env || !env.DB) return { ok: false, nombre: 0 };
   await schemaMesures(env);
-  const rows = await dbAll(env, "SELECT quand, oreille_ms, silence_ms, premier_jeton_ms, premier_son_ms, fin_ms, local, mode, fournisseur, voix FROM mesures ORDER BY id DESC LIMIT ?", Math.min(2000, Math.max(1, Number(limite) || 500)));
+  const rows = await dbAll(env, "SELECT quand, oreille_ms, silence_ms, premier_jeton_ms, premier_son_ms, fin_ms, interruption_ms, barge, local, mode, fournisseur, voix FROM mesures ORDER BY id DESC LIMIT ?", Math.min(2000, Math.max(1, Number(limite) || 500)));
   const col = (k) => rows.map((r) => Number(r[k]) || 0);
   const nonZero = (k) => col(k).filter((v) => v > 0);
   const locaux = rows.filter((r) => Number(r.local) === 1).length;
@@ -79,6 +92,7 @@ export async function resumeMesures(env, limite = 500) {
       premierJetonMs: percentile(nonZero("premier_jeton_ms"), 0.5),
       premierSonMs: percentile(nonZero("premier_son_ms"), 0.5),
       finMs: percentile(nonZero("fin_ms"), 0.5),
+      interruptionMs: percentile(nonZero("interruption_ms"), 0.5),
     },
     p95: {
       oreilleMs: percentile(nonZero("oreille_ms"), 0.95),
@@ -86,10 +100,13 @@ export async function resumeMesures(env, limite = 500) {
       premierJetonMs: percentile(nonZero("premier_jeton_ms"), 0.95),
       premierSonMs: percentile(nonZero("premier_son_ms"), 0.95),
       finMs: percentile(nonZero("fin_ms"), 0.95),
+      interruptionMs: percentile(nonZero("interruption_ms"), 0.95),
     },
+    bargeIn: rows.filter((r) => Number(r.barge) === 1).length,
     fournisseurs,
     dernieres: rows.slice(0, 12).map((r) => ({
       quand: r.quand, oreilleMs: r.oreille_ms, premierSonMs: r.premier_son_ms, finMs: r.fin_ms,
+      interruptionMs: r.interruption_ms, barge: !!Number(r.barge),
       local: !!r.local, mode: r.mode, fournisseur: r.fournisseur, voix: r.voix,
     })),
   };

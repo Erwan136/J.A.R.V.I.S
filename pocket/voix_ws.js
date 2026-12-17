@@ -44,36 +44,54 @@ export function decoderMessageFlux(brut) {
 }
 
 // Lit un flux SSE/NDJSON ligne par ligne et appelle onLigne pour chaque objet.
-export async function lireLignesFlux(reponse, onLigne) {
+// Si `arrete()` devient vrai (barge-in), on annule la lecture tout de suite.
+export async function lireLignesFlux(reponse, onLigne, arrete, signal) {
   if (!reponse || !reponse.body) return;
   const lecteur = reponse.body.getReader();
   const dec = new TextDecoder();
   let tampon = "";
-  for (;;) {
-    const { done, value } = await lecteur.read();
-    if (done) break;
-    tampon += dec.decode(value, { stream: true });
-    const lignes = tampon.split("\n");
-    tampon = lignes.pop() || "";
-    for (const ligne of lignes) {
-      const l = ligne.trim();
-      if (!l) continue;
-      try { onLigne(JSON.parse(l)); } catch (e) { /* ligne partielle ignoree */ }
-    }
+  const fini = () => (typeof arrete === "function" && arrete()) || !!(signal && signal.aborted);
+  // Annule le lecteur des que le tour est coupe : un read() en attente se
+  // debloque tout de suite, sans attendre le prochain morceau du LLM.
+  const surAnnule = () => { try { lecteur.cancel().catch(() => {}); } catch (e) {} };
+  if (signal) {
+    if (signal.aborted) { surAnnule(); return; }
+    try { signal.addEventListener("abort", surAnnule, { once: true }); } catch (e) {}
   }
-  const l = tampon.trim();
-  if (l) { try { onLigne(JSON.parse(l)); } catch (e) { /* ignore */ } }
+  try {
+    for (;;) {
+      if (fini()) { try { await lecteur.cancel(); } catch (e) {} return; }
+      const { done, value } = await lecteur.read();
+      if (done) break;
+      if (fini()) { try { await lecteur.cancel(); } catch (e) {} return; }
+      tampon += dec.decode(value, { stream: true });
+      const lignes = tampon.split("\n");
+      tampon = lignes.pop() || "";
+      for (const ligne of lignes) {
+        if (fini()) { try { await lecteur.cancel(); } catch (e) {} return; }
+        const l = ligne.trim();
+        if (!l) continue;
+        try { onLigne(JSON.parse(l)); } catch (e) { /* ligne partielle ignoree */ }
+      }
+    }
+    const l = tampon.trim();
+    if (l && !fini()) { try { onLigne(JSON.parse(l)); } catch (e) { /* ignore */ } }
+  } finally {
+    if (signal) { try { signal.removeEventListener("abort", surAnnule); } catch (e) {} }
+  }
 }
 
 // Execute le tour complet pour un texte deja transcrit : /ask -> jetons ->
 // phrases -> TTS. `envoyer` envoie un objet JSON a la page. Retourne le texte.
 export async function traiterTourVoix(texte, env, deps, envoyer) {
-  const reponse = await deps.repondre({ text: texte, mode: deps.mode || "fluide", canal: "voix" });
+  const signal = deps.signal;
+  const reponse = await deps.repondre({ text: texte, mode: deps.mode || "fluide", canal: "voix" }, signal);
   if (!reponse || !reponse.ok) {
+    if (signal && signal.aborted) return "";
     envoyer({ type: "erreur", message: "reponse indisponible (" + (reponse ? reponse.status : 0) + ")" });
     return "";
   }
-  const arrete = typeof deps.arrete === "function" ? deps.arrete : () => false;
+  const arrete = () => (typeof deps.arrete === "function" && deps.arrete()) || !!(signal && signal.aborted);
   let complet = "";
   let ack = "";
   let local = false;
@@ -88,14 +106,14 @@ export async function traiterTourVoix(texte, env, deps, envoyer) {
     enChaine = enChaine.then(async () => {
       if (arrete()) return;
       try {
-        const tts = await deps.tts(p, env, { demande: texte });
+        const tts = await deps.tts(p, env, { demande: texte, signal: signal });
         if (arrete()) return;
         if (tts && tts.audio && tts.audio.byteLength) {
           envoyer({ type: "tts", audio: base64De(tts.audio), texte: p, premier, fournisseur: tts.fournisseur || "" });
           premier = false;
         }
       } catch (e) {
-        envoyer({ type: "tts_erreur", message: String((e && e.message) || e) });
+        if (!arrete()) envoyer({ type: "tts_erreur", message: String((e && e.message) || e) });
       }
     });
   };
@@ -116,7 +134,7 @@ export async function traiterTourVoix(texte, env, deps, envoyer) {
     }
   };
   await lireLignesFlux(reponse, (o) => {
-    if (!o || typeof o !== "object") return;
+    if (!o || typeof o !== "object" || arrete()) return;
     if (typeof o.ack === "string" && o.ack) {
       ack = o.ack;
       envoyer({ type: "ack", texte: o.ack });
@@ -131,7 +149,8 @@ export async function traiterTourVoix(texte, env, deps, envoyer) {
       if (typeof o.reponse === "string" && o.reponse.trim()) complet = o.reponse;
       if (o.local) local = true;
     }
-  });
+  }, arrete, signal);
+  if (arrete()) return "";
   complet = String(complet || ack || "").trim();
   if (!complet) {
     await enChaine;
@@ -140,7 +159,8 @@ export async function traiterTourVoix(texte, env, deps, envoyer) {
   }
   avaler("", true);
   await enChaine;
-  envoyer({ type: "fin", reponse: complet, local, ack, coupe: arrete() });
+  if (arrete()) return "";
+  envoyer({ type: "fin", reponse: complet, local, ack, coupe: false });
   return complet;
 }
 
@@ -156,7 +176,11 @@ export async function gererVoix(request, env, execution, deps = {}) {
 
   const etat = {
     flux: null, live: null, enCours: false, annule: false, tour: 0, mode: "cascade",
-    canal: "voix", texte: "", tts: deps.tts || demanderTts,
+    canal: "voix", texte: "", tts: deps.tts || demanderTts, controleur: null,
+  };
+  const annulerTour = () => {
+    try { if (etat.controleur) etat.controleur.abort(); } catch (e) {}
+    etat.controleur = null;
   };
   const envoyer = (o) => {
     try { serveur.send(JSON.stringify(o)); } catch (e) { /* socket ferme */ }
@@ -168,19 +192,35 @@ export async function gererVoix(request, env, execution, deps = {}) {
 
   const lancerReponse = async (texte) => {
     const propre = String(texte || "").trim();
-    if (!propre || etat.enCours) return;
+    if (!propre) return;
+    // Un nouveau tour pendant que JARVIS parle interrompt le precedent :
+    // on incremente le tour pour bloquer tous ses jetons et sa voix.
+    if (etat.enCours) {
+      etat.tour += 1;
+      etat.annule = true;
+      annulerTour();
+      envoyer({ type: "coupe" });
+    }
     const monTour = ++etat.tour;
     etat.enCours = true;
     etat.annule = false;
+    const controleur = new AbortController();
+    etat.controleur = controleur;
+    // Tout ce qui sort de l'ancien tour est jete, meme si le flux /ask
+    // continue quelques millisecondes a se vider.
+    const envoyerTour = (o) => { if (monTour === etat.tour) envoyer(o); };
     try {
       await traiterTourVoix(propre, env, {
         repondre: deps.repondre, tts: etat.tts, mode: etat.mode === "live" ? "fluide" : etat.mode,
         arrete: () => etat.annule || monTour !== etat.tour,
-      }, envoyer);
+        signal: controleur.signal,
+      }, envoyerTour);
     } catch (e) {
-      envoyer({ type: "erreur", message: String((e && e.message) || e) });
+      if (monTour === etat.tour && !controleur.signal.aborted) {
+        envoyerTour({ type: "erreur", message: String((e && e.message) || e) });
+      }
     } finally {
-      if (monTour === etat.tour) etat.enCours = false;
+      if (monTour === etat.tour) { etat.enCours = false; if (etat.controleur === controleur) etat.controleur = null; }
     }
   };
 
@@ -207,6 +247,15 @@ export async function gererVoix(request, env, execution, deps = {}) {
         else if (m.type === "reprise") envoyer({ type: "reprise", texte: m.texte });
         else if (m.type === "final") {
           if (m.texte) {
+            // Si Monsieur parle pendant que JARVIS repond, Flux detecte la
+            // fin de sa phrase : on coupe la voix en cours avant de repondre.
+            if (etat.enCours) {
+              etat.tour += 1;
+              etat.annule = true;
+              etat.enCours = false;
+              annulerTour();
+              envoyer({ type: "coupe" });
+            }
             envoyer({ type: "final", texte: m.texte });
             lancerReponse(m.texte);
           }
@@ -265,7 +314,12 @@ export async function gererVoix(request, env, execution, deps = {}) {
     }
     if (m.type === "texte") { await lancerReponse(m.texte); return; }
     if (m.type === "stop") {
+      // Barge-in : stoppe net la generation et la voix du tour en cours, et
+      // libere tout de suite la place pour le tour suivant.
       etat.annule = true;
+      etat.tour += 1;
+      etat.enCours = false;
+      annulerTour();
       envoyer({ type: "coupe" });
       return;
     }

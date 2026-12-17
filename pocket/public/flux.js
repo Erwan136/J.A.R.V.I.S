@@ -72,6 +72,7 @@
         evenement: ev,
         texte: texte,
         interim: ev === "Update" || ev === "EagerEndOfTurn" || ev === "TurnResumed",
+        eager: ev === "EagerEndOfTurn",
         fin: ev === "EndOfTurn",
         debut: ev === "StartOfTurn",
       };
@@ -258,10 +259,15 @@
       if (m.debut) { try { surEtat("debut", ""); } catch (e) {} return; }
       if (m.texte) {
         dernierInterim = m.texte;
-        try { surEtat("interim", m.texte); } catch (e) {}
+        try { surEtat(m.fin ? "final" : (m.eager ? "eager" : "interim"), m.texte); } catch (e) {}
       }
       if (m.fin) {
         finalTexte = m.texte || dernierInterim || finalTexte;
+        // Deepgram Flux a detecte la fin de tour : on previent la page tout
+        // de suite pour couper le micro sans attendre un silence fixe.
+        if (typeof o.surFinal === "function" && finalTexte) {
+          try { o.surFinal(finalTexte); } catch (e) {}
+        }
         resoudreFin();
       }
     };
@@ -297,13 +303,19 @@
       modele: j.modele,
       // La page signale chaque debut de parole pour mesurer l'oreille.
       parole: function () { tFinParole = performance.now(); },
-      // Appelee a la fin de la phrase (silence VAD). Attend EndOfTurn au plus
-      // 1,2 s, sinon rend le dernier texte intermediaire.
+      // Appelee a la fin de la phrase. Si EndOfTurn est deja arrive, le texte
+      // final part immediatement (aucune attente). Sinon on ferme le flux et
+      // on attend le final au plus 600 ms, puis on rend le dernier interimaire.
       terminer: function () {
         if (fini) return Promise.resolve({ ok: !!finalTexte, texte: finalTexte || dernierInterim, oreilleMs: 0, source: "flux" });
         fini = true;
         var t0 = performance.now();
         if (!tFinParole) tFinParole = t0;
+        var texteDeja = String(finalTexte || "").trim();
+        if (texteDeja) {
+          nettoyer();
+          return Promise.resolve({ ok: true, texte: texteDeja, oreilleMs: 0, source: "flux", final: true });
+        }
         if (ws && ws.readyState === 1) {
           try { ws.send(JSON.stringify({ type: "CloseStream" })); } catch (e) {}
         }
@@ -318,7 +330,7 @@
             ok(resultat);
           };
           attenteFin.push(finir);
-          setTimeout(finir, 1200);
+          setTimeout(finir, 600);
         });
       },
       annuler: function () { finalTexte = ""; dernierInterim = ""; erreur = "annule"; nettoyer(); resoudreFin(); },

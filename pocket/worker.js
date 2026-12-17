@@ -602,7 +602,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v199";
+const VERSION = "v200";
 // Phrases d'attente : le client precharge leur voix pour qu'elles sortent
 // instantanement (memes textes dans public/index.html).
 export const ACK_RECHERCHE = "Je suis en train de rechercher ça sur le net, Monsieur.";
@@ -6813,7 +6813,7 @@ export function voixFish(env) {
   return String((env && (env.FISH_VOICE_ID || env.FISH_VOICE_FR || env.FISH_VOICE)) || "").trim();
 }
 
-async function demanderAFish(texte, env) {
+async function demanderAFish(texte, env, opts = {}) {
   const debut = Date.now();
   const noter = (ok, statut, modele, erreur) => {
     derniereVoix = {
@@ -6856,6 +6856,14 @@ async function demanderAFish(texte, env) {
     let r = null;
     let audio = null;
     try {
+      let signalFish = AbortSignal.timeout(delaiMs);
+      const signalTour = opts && opts.signal;
+      if (signalTour) {
+        if (signalTour.aborted) throw new Error("tour annule");
+        try {
+          signalFish = typeof AbortSignal.any === "function" ? AbortSignal.any([signalTour, signalFish]) : signalTour;
+        } catch (e) { signalFish = signalTour; }
+      }
       r = await fetch("https://api.fish.audio/v1/tts", {
         method: "POST",
         headers: {
@@ -6864,10 +6872,12 @@ async function demanderAFish(texte, env) {
           model: m,
         },
         body: JSON.stringify(corpsFish),
-        signal: AbortSignal.timeout(delaiMs),
+        signal: signalFish,
       });
       if (r.ok) audio = await r.arrayBuffer();
     } catch (e) {
+      // Barge-in : on n'essaie pas un autre modele, le tour est fini.
+      if (opts && opts.signal && opts.signal.aborted) throw new Error("tour annule");
       const delai = /abort|timeout/i.test(String((e && (e.name + " " + e.message)) || e));
       dernier = { statut: 0, erreur: delai ? "delai" : "reseau" };
       noter(false, 0, m, dernier.erreur);
@@ -7290,10 +7300,11 @@ async function gererRequete(request, env, execution) {
     // Pipeline vocal unifie (P0.2) : un seul WebSocket pour STT, /ask et TTS.
     if (url.pathname === "/voice") {
       return await gererVoix(request, env, execution, {
-        repondre: (corps) => gererRequete(new Request("https://jarvis.interne/ask?fmt=flux", {
+        repondre: (corps, signal) => gererRequete(new Request("https://jarvis.interne/ask?fmt=flux", {
           method: "POST",
           headers: { "Content-Type": "application/json", "X-Jarvis-Interne": secretInterne() },
           body: JSON.stringify(corps),
+          signal: signal || undefined,
         }), env, execution),
         tts: (texte, e, opts) => demanderTts(texte, e, { fish: demanderAFish, ...(opts || {}) }),
         executerOutil: (nom, args) => executerOutil(nom, args, env, attente),

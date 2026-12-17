@@ -1,4 +1,4 @@
-// JARVIS — tests de la refonte v199 (P0.1 a P2.8).
+// JARVIS — tests de la refonte v200 (P0.1 a P2.8).
 // Les fournisseurs externes (Deepgram, Groq, ElevenLabs, Gemini, Ollama) sont
 // simules : aucun appel reseau reel, aucune cle necessaire.
 import test from "node:test";
@@ -562,7 +562,7 @@ test("P2.3/P2.7/P2.8 : local, personnalite, live, produit (export sans secret, a
 
 /* ---------- P0.x / P2.x cote page : scripts, service worker, manifeste, flux.js ---------- */
 
-test("page v199 : flux.js et refonte.js charges, mesures, reessai, presence, wake word et scripts valides", () => {
+test("page v200 : flux.js et refonte.js charges, mesures, reessai, presence, wake word et scripts valides", () => {
   const page = lire("../public/index.html");
   const sw = lire("../public/sw.js");
   const manifest = JSON.parse(lire("../public/manifest.webmanifest"));
@@ -570,8 +570,8 @@ test("page v199 : flux.js et refonte.js charges, mesures, reessai, presence, wak
   const refonte = lire("../public/refonte.js");
   const work = lire("../worker.js");
 
-  assert.match(page, /<script src="flux\.js\?v=199"><\/script>/);
-  assert.match(page, /<script src="refonte\.js\?v=199"><\/script>/);
+  assert.match(page, /<script src="flux\.js\?v=200"><\/script>/);
+  assert.match(page, /<script src="refonte\.js\?v=200"><\/script>/);
   assert.match(page, /async function traiterTexte\(dit, but, oreilleMs, source\)/);
   assert.match(page, /JarvisFlux\.demarrerSession\(/);
   assert.match(page, /JarvisFlux\.fluxPossible\(\)/);
@@ -579,12 +579,12 @@ test("page v199 : flux.js et refonte.js charges, mesures, reessai, presence, wak
   assert.match(page, /envoyerMesure\(/);
   assert.match(page, /fetch\("mesures"/);
   assert.match(page, /fetch\("\/presence"/);
-  assert.match(page, /const SILENCE_MS = 550;/);
-  assert.doesNotMatch(page, /\?v=(?!199|1\.0)\d+/);
+  assert.match(page, /const SILENCE_MS = 380;/);
+  assert.doesNotMatch(page, /\?v=(?!200|1\.0)\d+/);
 
-  assert.match(sw, /jarvis-coquille-v83/);
-  assert.match(sw, /\/flux\.js\?v=199/);
-  assert.match(sw, /\/refonte\.js\?v=199/);
+  assert.match(sw, /jarvis-coquille-v84/);
+  assert.match(sw, /\/flux\.js\?v=200/);
+  assert.match(sw, /\/refonte\.js\?v=200/);
   assert.match(sw, /voice\|/);
   assert.match(sw, /mesures\|/);
 
@@ -601,7 +601,7 @@ test("page v199 : flux.js et refonte.js charges, mesures, reessai, presence, wak
   assert.match(refonte, /\/export/);
 
   assert.match(work, /url\.pathname === "\/voice"/);
-  assert.match(work, /const VERSION = "v199"/);
+  assert.match(work, /const VERSION = "v200"/);
   assert.match(work, /flux: !!env\.DEEPGRAM_API_KEY/);
   assert.match(work, /memoireV2\.citerSouvenirs/);
   assert.match(work, /demanderTts\(phrase, env, \{ fish: demanderAFish, brut: true \}\)/);
@@ -692,7 +692,7 @@ test("P0.2/P2.1 : /voice relaie l'audio binaire vers Live et le pont Live encode
   }
 });
 
-test("page v199 : panneau 2.0 complet (missions, corpus, onboarding, mesures, reprise, approbations, veille locale)", () => {
+test("page v200 : panneau 2.0 complet (missions, corpus, onboarding, mesures, reprise, approbations, veille locale)", () => {
   const refonte = lire("../public/refonte.js");
   const flux = lire("../public/flux.js");
   const page = lire("../public/index.html");

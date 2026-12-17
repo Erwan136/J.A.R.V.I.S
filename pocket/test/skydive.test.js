@@ -667,6 +667,6 @@ print(json.dumps(out))
   assert.match(cmd, /--boucle/);
   assert.ok(cmd.includes("\r\n"), "le lanceur Windows est en CRLF");
   const page = fs.readFileSync(path.join(POCKET, "public", "skydive.html"), "utf8");
-  assert.match(page, /skydive\.css\?v=199/);
-  assert.match(page, /skydive\.js\?v=199/);
+  assert.match(page, /skydive\.css\?v=200/);
+  assert.match(page, /skydive\.js\?v=200/);
 });

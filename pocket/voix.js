@@ -30,8 +30,24 @@ export function decouperPhrases(texte, max = 160) {
   return morceaux.filter(Boolean);
 }
 
+// Combine le signal d'annulation du tour (barge-in) avec un delai maximum.
+function signalAvecDelai(signal, ms) {
+  const delai = typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(ms) : null;
+  if (!signal) return delai || undefined;
+  if (!delai) return signal;
+  if (typeof AbortSignal.any === "function") { try { return AbortSignal.any([signal, delai]); } catch (e) {} }
+  const c = new AbortController();
+  const relais = () => { try { c.abort(); } catch (e) {} };
+  if (signal.aborted || delai.aborted) relais();
+  else {
+    signal.addEventListener("abort", relais, { once: true });
+    delai.addEventListener("abort", relais, { once: true });
+  }
+  return c.signal;
+}
+
 // ElevenLabs Flash : TTS de secours si Fish tombe. Retourne un ArrayBuffer MP3.
-export async function demanderElevenLabs(texte, env, fetchImpl = globalThis.fetch) {
+export async function demanderElevenLabs(texte, env, fetchImpl = globalThis.fetch, signal = null) {
   const cle = String((env && env.ELEVENLABS_API_KEY) || "").trim();
   if (!cle) throw new Error("ELEVENLABS_API_KEY manquant");
   const voix = String((env && (env.ELEVENLABS_VOICE_ID || env.ELEVENLABS_VOICE)) || "21m00Tcm4TlvDq8ikWAM").trim();
@@ -40,7 +56,7 @@ export async function demanderElevenLabs(texte, env, fetchImpl = globalThis.fetc
     method: "POST",
     headers: { "xi-api-key": cle, "Content-Type": "application/json" },
     body: JSON.stringify({ text: String(texte || "").slice(0, 2500), model_id: modele, language_code: "fr" }),
-    signal: AbortSignal.timeout(9000),
+    signal: signalAvecDelai(signal, 9000),
   });
   if (!r.ok) throw new Error("ElevenLabs " + r.status);
   const audio = await r.arrayBuffer();
@@ -57,17 +73,19 @@ export async function demanderTts(texte, env, deps = {}) {
   if (!phrase) throw new Error("texte vide");
   const essais = [];
   if (typeof deps.fish === "function" && env && env.FISH_API_KEY) {
-    essais.push(async () => ({ audio: await deps.fish(phrase, env), fournisseur: "fish" }));
+    essais.push(async () => ({ audio: await deps.fish(phrase, env, { signal: deps.signal }), fournisseur: "fish" }));
   }
   if (env && env.ELEVENLABS_API_KEY) {
-    essais.push(async () => ({ audio: await demanderElevenLabs(phrase, env, deps.fetchImpl), fournisseur: "elevenlabs" }));
+    essais.push(async () => ({ audio: await demanderElevenLabs(phrase, env, deps.fetchImpl, deps.signal), fournisseur: "elevenlabs" }));
   }
   let derniere = null;
   for (const essai of essais) {
+    if (deps.signal && deps.signal.aborted) throw new Error("tour annule");
     try {
       const r = await essai();
       if (r && r.audio && r.audio.byteLength) return { ...r, texte: phrase };
     } catch (e) {
+      if (deps.signal && deps.signal.aborted) throw new Error("tour annule");
       derniere = e;
     }
   }

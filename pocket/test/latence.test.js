@@ -319,7 +319,7 @@ test("v196 : /stt transcrit l'audio brut webm et ne demande un WAV qu'en repli",
 
 test("v196 : la page envoie l'audio brut, coupe plus tôt et préchauffe les phrases d'attente", () => {
   const page = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
-  assert.match(page, /const SILENCE_MS = 550;/);
+  assert.match(page, /const SILENCE_MS = 380;/);
   assert.match(page, /const MIN_MS = 300;/);
   assert.match(page, /let envoi = blob;/);
   assert.match(page, /d\.besoin_wav && !\/wav\/i\.test\(String\(envoi\.type \|\| ""\)\)/);
