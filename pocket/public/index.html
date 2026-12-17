@@ -580,9 +580,9 @@
     .md { font-size: 14.5px; }
   }
 </style>
-<link rel="stylesheet" href="espace.css?v=200" />
-<link rel="stylesheet" href="coquille.css?v=200" />
-<link rel="stylesheet" href="bureau.css?v=200" />
+<link rel="stylesheet" href="espace.css?v=201" />
+<link rel="stylesheet" href="coquille.css?v=201" />
+<link rel="stylesheet" href="bureau.css?v=201" />
 </head>
 <body>
 <button id="disposition-flottant" type="button" title="mise en page de l'accueil">☷</button>
@@ -599,13 +599,13 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v200 &middot; automatique</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v201 &middot; automatique</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="matiere-bouton" type="button" title="dossiers et mes chats Gemini">Dossiers</button>
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
     <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="demander une modification de JARVIS" style="display:none">✎<i id="nb-props" hidden></i></button>
-    <a class="hud-bouton" href="/atelier_page?v=200" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
+    <a class="hud-bouton" href="/atelier_page?v=201" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
     <button class="hud-bouton" id="questionnaire-bouton" type="button" title="questionnaire de configuration">📋</button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <a class="hud-bouton" href="/agents_page" title="agents IA" style="text-decoration:none">🤖</a>
@@ -896,7 +896,7 @@
   <div class="panneau">
     <div class="panneau-tete">
       <b>Modifications du code</b>
-      <a href="/atelier_page?v=200" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
+      <a href="/atelier_page?v=201" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
       <button id="fermer-propositions" type="button" title="fermer">✕</button>
     </div>
     <form class="demande-agent" id="demande-agent">
@@ -1300,6 +1300,9 @@ let lectureId = 0;
 let fenetreReponse = null;
 let barge = null;
 let bargeCoupe = false;
+// Derniere phrase prononcee par JARVIS : sert a reconnaitre son propre echo
+// capte par le micro et a ne pas le prendre pour une question de Monsieur.
+let memoireVoixJarvis = { texte: "", t: 0 };
 let joint = null;
 let ecranFlux = null;
 const filChat = [];
@@ -2169,7 +2172,7 @@ function parlerNavigateur(texte) {
     if (!phrase || !voixNavigateurDispo()) { fin(); return; }
     let fini = false;
     let minuteur = null;
-    const terminer = () => { if (!fini) { fini = true; if (minuteur) clearTimeout(minuteur); fin(); } };
+    const terminer = () => { if (!fini) { fini = true; signalerAudioJarvis(false); if (minuteur) clearTimeout(minuteur); fin(); } };
     try {
       const u = new SpeechSynthesisUtterance(phrase);
       u.lang = "fr-FR";
@@ -2178,6 +2181,12 @@ function parlerNavigateur(texte) {
       u.rate = 1.04;
       // Voix de secours : hauteur plus grave quand aucune voix masculine n'existe.
       u.pitch = estVoixHomme(v) ? 1 : 0.8;
+      // On n'arme le barge-in qu'au debut reel du son, pas avant speak() :
+      // sinon la garde de 160 ms pouvait expirer avant la premiere syllabe.
+      u.onstart = () => {
+        memoireVoixJarvis = { texte: phrase, t: performance.now() };
+        signalerAudioJarvis(true);
+      };
       u.onend = terminer;
       u.onerror = terminer;
       minuteur = setTimeout(terminer, Math.min(90000, 2000 + phrase.length * 140));
@@ -2305,43 +2314,51 @@ async function jouerBrut(brut, surDebut) {
     debutSignale = true;
     try { if (typeof surDebut === "function") surDebut(); } catch (e) {}
   };
-  if (ctxAudio) {
-    try {
-      if (ctxAudio.state === "suspended") {
-        // en arriere-plan, resume() peut rester en attente : on ne bloque pas
-        const relance = await Promise.race([
-          ctxAudio.resume().then(() => true).catch(() => false),
-          new Promise((ok) => setTimeout(() => ok(false), 1200)),
-        ]);
-        if (!relance && ctxAudio.state === "suspended") throw new Error("audio suspendu");
-      }
-      const buf = await new Promise((ok, ko) => {
-        const suite = ctxAudio.decodeAudioData(brut.slice(0), ok, ko);
-        if (suite && suite.then) suite.then(ok).catch(ko);
-      });
-      await new Promise((fin) => {
-        const src = ctxAudio.createBufferSource();
-        src.buffer = buf;
-        src.connect(ctxAudio.destination);
-        src.onended = () => { if (lecteur === src) lecteur = null; fin(); };
-        lecteur = src;
-        signalerDebut();
-        src.start(0);
-        setTimeout(fin, 60000);
-      });
-      return;
-    } catch (e) { /* on retombe sur l'élément audio */ }
-  }
-
+  let audioSignale = false;
+  const audioDebut = () => { if (!audioSignale) { audioSignale = true; signalerAudioJarvis(true); } };
+  const audioFin = () => { if (audioSignale) { audioSignale = false; signalerAudioJarvis(false); } };
   try {
-    const blob = new Blob([brut], { type: "audio/mpeg" });
-    const el = new Audio(URL.createObjectURL(blob));
-    lecteur = el;
-    signalerDebut();
-    await el.play();
-    await new Promise((fin) => { el.onended = fin; el.onerror = fin; setTimeout(fin, 60000); });
-    if (lecteur === el) lecteur = null;
-  } catch (e) { /* la voix est un bonus */ }
+    if (ctxAudio) {
+      try {
+        if (ctxAudio.state === "suspended") {
+          // en arriere-plan, resume() peut rester en attente : on ne bloque pas
+          const relance = await Promise.race([
+            ctxAudio.resume().then(() => true).catch(() => false),
+            new Promise((ok) => setTimeout(() => ok(false), 1200)),
+          ]);
+          if (!relance && ctxAudio.state === "suspended") throw new Error("audio suspendu");
+        }
+        const buf = await new Promise((ok, ko) => {
+          const suite = ctxAudio.decodeAudioData(brut.slice(0), ok, ko);
+          if (suite && suite.then) suite.then(ok).catch(ko);
+        });
+        await new Promise((fin) => {
+          const src = ctxAudio.createBufferSource();
+          src.buffer = buf;
+          src.connect(ctxAudio.destination);
+          src.onended = () => { audioFin(); if (lecteur === src) lecteur = null; fin(); };
+          lecteur = src;
+          signalerDebut();
+          audioDebut();
+          try { src.start(0); } catch (e) { audioFin(); fin(); throw e; }
+          setTimeout(fin, 60000);
+        });
+        audioFin();
+        return;
+      } catch (e) { audioFin(); /* on retombe sur l'élément audio */ }
+    }
+
+    try {
+      const blob = new Blob([brut], { type: "audio/mpeg" });
+      const el = new Audio(URL.createObjectURL(blob));
+      lecteur = el;
+      signalerDebut();
+      await el.play();
+      audioDebut();
+      await new Promise((fin) => { el.onended = fin; el.onerror = fin; setTimeout(fin, 60000); });
+      if (lecteur === el) lecteur = null;
+    } catch (e) { /* la voix est un bonus */ } finally { audioFin(); }
+  } finally { audioFin(); }
 }
 
 let phraseEnCours = "";
@@ -2375,6 +2392,7 @@ function echoDeLaVoix(dit) {
 function couper() {
   lectureId++;
   phraseEnCours = "";
+  signalerAudioJarvis(false);
   // Les syntheses en attente pour l'ancienne reponse ne doivent pas occuper
   // les places de la nouvelle.
   const enAttente = ttsFile.splice(0);
@@ -2593,7 +2611,7 @@ async function resumerSiBesoin() {
     const r = await fetch("/resume", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Token": jeton },
-      body: JSON.stringify({ messages: messages.slice(-60).map((m) => ({ qui: m.qui, texte: m.texte })) }),
+      body: JSON.stringify({ messages: messages.filter((m) => !(m.qui === "moi" && texteHallucine(m.texte))).slice(-60).map((m) => ({ qui: m.qui, texte: m.texte })) }),
     });
     const d = await r.json().catch(() => ({}));
     if (d && d.ok) note("mémoire mise à jour");
@@ -2727,12 +2745,13 @@ async function reponseFlux(texte, image, t0, dejaOuvert, oreilleMs) {
     if (chien) clearTimeout(chien);
     chien = setTimeout(() => {
       if (!occupe || controleur !== monControleur) return;
-      // 45 s sans le moindre morceau de reponse, ou 150 s en tout.
+      // 25 s avant un mot d'excuse, 75 s sans aucun signe de vie du serveur,
+      // ou 180 s en tout (un relais Claude peut attendre 75 s puis basculer).
       if (performance.now() - t0 > 25000 && !notePatience) {
         notePatience = true;
         note("ça prend du temps, je continue…");
       }
-      if (performance.now() - dernierSigne > 75000 || performance.now() - t0 > 120000) {
+      if (performance.now() - dernierSigne > 75000 || performance.now() - t0 > 180000) {
         chien = null;
         note("trop long, j'ai arrêté. Réessaie.", true);
         interrompre();
@@ -2752,12 +2771,16 @@ async function reponseFlux(texte, image, t0, dejaOuvert, oreilleMs) {
     if (o.erreur) { erreur = String(o.erreur); return; }
     if (o.local) reponseLocale = true;
     if (o.attente) {
+      // Le serveur est vivant (relais Claude, outil long) : ce signe de vie
+      // repousse le minuteur de silence, sinon on coupait a 75 s pile.
+      dernierSigne = performance.now();
       const s = Math.round((performance.now() - t0) / 1000);
       modeAffichage("pense", "encore un instant… " + s + " s");
     }
     if (typeof o.ack === "string" && o.ack) {
       // Accuse de reception : la phrase d'attente s'affiche et se dit tout de
       // suite, puis le vrai texte remplace cette phrase a l'arrivee.
+      dernierSigne = performance.now();
       ackDit = o.ack;
       if (!complet) { messages[place].texte = ackDit; rafraichir(true); }
       if (voix && !ackParle) { ackParle = true; voix.pousser(ackDit + " "); }
@@ -2822,6 +2845,7 @@ async function reponseFlux(texte, image, t0, dejaOuvert, oreilleMs) {
     mode: mode || "",
     voix: voix ? "fish" : "",
   });
+  memoireVoixJarvis = { texte: String(complet || ackDit || ""), t: performance.now() };
   if (voix) await voix.finir();
   // L'outil skydive vient de lancer une session : on ouvre le pilote une fois
   // la phrase de JARVIS terminee, pour que Monsieur voie et confirme.
@@ -4620,12 +4644,14 @@ class VadJarvis extends AudioWorkletProcessor {
     this.parle = false;
     this.silence = 0;
     this.total = 0;
+    this.voixMs = 0;
+    this.voixTotal = 0;
     this.fini = false;
   }
   fin(raison) {
     if (this.fini) return false;
     this.fini = true;
-    this.port.postMessage({ type: "fin", raison: raison });
+    this.port.postMessage({ type: "fin", raison: raison, dureeParole: Math.round(this.voixTotal) });
     return false;
   }
   process(entrees) {
@@ -4637,20 +4663,33 @@ class VadJarvis extends AudioWorkletProcessor {
     const rms = Math.sqrt(s / e.length);
     const ms = (e.length / (sampleRate || 48000)) * 1000;
     this.total += ms;
-    if (!this.parle) this.bruit = this.bruit * 0.97 + rms * 0.03;
-    const seuilParole = Math.max(0.018, this.bruit * 2.4);
-    const seuilSilence = Math.max(0.010, this.bruit * 1.6);
+    const seuilParole = Math.max(0.026, this.bruit * 2.9);
+    const seuilSilence = Math.max(0.012, this.bruit * 1.7);
     if (rms > seuilParole) {
-      if (!this.parle) this.port.postMessage({ type: "parle" });
-      this.parle = true;
-      this.silence = 0;
-    } else if (this.parle) {
-      if (rms < seuilSilence) this.silence += ms;
+      this.voixMs += ms;
+      this.voixTotal += ms;
+      if (!this.parle) {
+        // 120 ms de voix cumulee avant de croire a une vraie parole : un
+        // clic, un souffle ou un frottement ne declenche plus de tour.
+        if (this.voixMs >= 120) {
+          this.parle = true;
+          this.silence = 0;
+          this.port.postMessage({ type: "parle", dureeParole: Math.round(this.voixTotal) });
+        }
+      } else {
+        this.silence = 0;
+      }
+    } else {
+      if (!this.parle) {
+        // Le bruit de fond ne s'adapte que hors parole : sinon une phrase
+        // relevait le seuil et empechait sa propre detection.
+        this.bruit = this.bruit * 0.97 + rms * 0.03;
+        this.voixMs = Math.max(0, this.voixMs - ms * 0.7);
+      } else if (rms < seuilSilence) this.silence += ms;
       else this.silence = 0;
-      if (this.silence >= this.silenceMs && this.total >= this.minMs) return this.fin("silence");
-    } else if (this.total >= this.videMs) {
-      return this.fin("vide");
+      if (this.parle && this.silence >= this.silenceMs && this.total >= this.minMs) return this.fin("silence");
     }
+    if (!this.parle && this.total >= this.videMs) return this.fin("vide");
     if (this.total >= this.maxMs) return this.fin("duree");
     return true;
   }
@@ -4672,15 +4711,30 @@ class BargeJarvis extends AudioWorkletProcessor {
   constructor(o) {
     super();
     const p = (o && o.processorOptions) || {};
-    this.seuilMin = p.seuilMin || 0.028;
-    this.dureeMs = p.dureeMs || 70;
+    this.seuilMin = p.seuilMin || 0.05;
+    this.dureeMs = p.dureeMs || 90;
     this.gardeMs = p.gardeMs || 160;
     this.bruit = 0.006;
     this.parleMs = 0;
-    this.total = 0;
+    this.garde = 0;
     this.debutParle = 0;
     this.actif = false;
     this.calme = 0;
+    this.audioActif = false;
+    this.port.onmessage = (ev) => {
+      const d = ev.data || {};
+      if (d.type !== "audio") return;
+      const on = !!d.actif;
+      if (on === this.audioActif) return;
+      // La detection n'est armee que pendant que JARVIS parle vraiment :
+      // silence, reflexion ou blanc entre deux phrases ne coupent rien.
+      this.audioActif = on;
+      this.garde = 0;
+      this.parleMs = 0;
+      this.debutParle = 0;
+      this.actif = false;
+      this.calme = 0;
+    };
   }
   process(entrees) {
     const e = entrees[0] && entrees[0][0];
@@ -4689,23 +4743,32 @@ class BargeJarvis extends AudioWorkletProcessor {
     for (let i = 0; i < e.length; i++) s += e[i] * e[i];
     const rms = Math.sqrt(s / e.length);
     const ms = (e.length / (sampleRate || 48000)) * 1000;
-    this.total += ms;
+    if (!this.audioActif) {
+      // Au repos on mesure seulement le bruit de fond ambiant.
+      this.bruit = this.bruit * 0.97 + rms * 0.03;
+      return true;
+    }
+    this.garde += ms;
+    // Garde de 160 ms apres le debut du son : on ignore l'attaque du haut-parleur
+    // et les premiers residus d'echo avant d'armer la detection.
+    if (this.garde <= this.gardeMs) return true;
     if (this.actif) {
-      if (rms < Math.max(0.012, this.bruit * 1.5)) {
+      if (rms < Math.max(0.015, this.bruit * 1.6)) {
         this.calme += ms;
         if (this.calme > 400) { this.actif = false; this.parleMs = 0; this.calme = 0; }
       } else this.calme = 0;
       return true;
     }
-    this.bruit = this.bruit * 0.97 + rms * 0.03;
-    const seuil = Math.max(this.seuilMin, this.bruit * 3.1);
+    // Seuil plus haut pendant la voix : le souffle de l'annulation d'echo et
+    // les bribes de JARVIS ne suffisent plus a le couper lui-meme.
+    const seuil = Math.max(this.seuilMin, this.bruit * 4.0);
     if (rms > seuil) {
-      if (this.parleMs <= 0) this.debutParle = this.total;
+      if (this.parleMs <= 0) this.debutParle = this.garde;
       this.parleMs += ms;
-      if (this.total > this.gardeMs && this.parleMs >= this.dureeMs) {
+      if (this.parleMs >= this.dureeMs) {
         this.actif = true;
         this.parleMs = 0;
-        this.port.postMessage({ type: "barge", ms: Math.max(0, Math.round(this.total - this.debutParle)) });
+        this.port.postMessage({ type: "barge", ms: Math.max(0, Math.round(this.garde - this.debutParle)) });
       }
     } else {
       this.parleMs = Math.max(0, this.parleMs - ms * 0.6);
@@ -4718,6 +4781,19 @@ registerProcessor("barge-jarvis", BargeJarvis);
 let ctxBarge = null;
 let urlBarge = null;
 let bargeCharge = null;
+let audioJarvis = false;
+
+// Previent le detecteur de barge-in que la voix de JARVIS commence ou s'arrete.
+function signalerAudioJarvis(actif) {
+  audioJarvis = !!actif;
+  if (audioJarvis && phraseEnCours) memoireVoixJarvis = { texte: phraseEnCours, t: performance.now() };
+  // La fenetre anti-echo de 12 s repart de la fin reelle du son (une longue
+  // reponse peut encore parler bien apres la fin du flux texte).
+  else if (!audioJarvis && memoireVoixJarvis && memoireVoixJarvis.texte) memoireVoixJarvis.t = performance.now();
+  try {
+    if (barge && barge.noeud && barge.noeud.port) barge.noeud.port.postMessage({ type: "audio", actif: audioJarvis });
+  } catch (e) {}
+}
 
 function bargeSupporte() {
   return typeof navigator !== "undefined" && !!navigator.mediaDevices
@@ -4757,7 +4833,7 @@ async function demarrerBargeIn() {
     // JARVIS lui-meme : on passe au repli avec controle d'echo (echoDeLaVoix).
     const pisteBarge = flux.getAudioTracks && flux.getAudioTracks()[0];
     const reglagesBarge = pisteBarge && pisteBarge.getSettings ? pisteBarge.getSettings() : null;
-    if (reglagesBarge && reglagesBarge.echoCancellation === false) {
+    if (!reglagesBarge || reglagesBarge.echoCancellation !== true) {
       try { flux.getTracks().forEach((t) => t.stop()); } catch (e) {}
       demarrerEcouteStop();
       return;
@@ -4779,6 +4855,8 @@ async function demarrerBargeIn() {
     noeud.connect(muet);
     muet.connect(ctxBarge.destination);
     barge = etatBarge;
+    // Si JARVIS parle deja, la garde de 160 ms repart maintenant.
+    try { noeud.port.postMessage({ type: "audio", actif: audioJarvis }); } catch (e) {}
   } catch (e) {
     try { if (flux) flux.getTracks().forEach((t) => t.stop()); } catch (x) {}
     demarrerEcouteStop();
@@ -4826,7 +4904,9 @@ function bargeIn(raison, tDebut) {
         // On garde uniquement les phrases reellement prononcees.
         messages[fen.place].texte = p + (/[.!?…]$/.test(p) ? "" : " …");
         majBulle(fen.place);
-      } else {
+      }
+      memoireVoixJarvis = { texte: p, t: performance.now() };
+      if (!p) {
         // Rien n'a encore ete dit : la bulle de JARVIS disparait de l'historique.
         messages.splice(fen.place, 1);
         rendre();
@@ -4848,28 +4928,32 @@ function bargeIn(raison, tDebut) {
 function vadJs(videMs) {
   const o = { silenceMs: SILENCE_MS, minMs: MIN_MS, maxMs: MAX_MS + 2000, videMs: videMs || 8000 };
   let bruit = 0.006, parle = false, silence = 0, total = 0, fini = false;
+  let voixMs = 0, voixTotal = 0;
   return {
     parle() { return parle; },
+    dureeParole() { return Math.round(voixTotal); },
     give(ms, rms) {
       if (fini) return "";
       total += ms;
-      if (!parle) bruit = bruit * 0.97 + rms * 0.03;
-      const seuilParole = Math.max(0.018, bruit * 2.4);
-      const seuilSilence = Math.max(0.010, bruit * 1.6);
+      const seuilParole = Math.max(0.026, bruit * 2.9);
+      const seuilSilence = Math.max(0.012, bruit * 1.7);
       if (rms > seuilParole) {
-        const premier = !parle;
-        parle = true;
-        silence = 0;
-        return premier ? "parle" : "";
-      }
-      if (parle) {
-        if (rms < seuilSilence) silence += ms;
+        voixMs += ms;
+        voixTotal += ms;
+        if (!parle) {
+          if (voixMs >= 120) { parle = true; silence = 0; return "parle"; }
+        } else {
+          silence = 0;
+        }
+      } else {
+        if (!parle) {
+          bruit = bruit * 0.97 + rms * 0.03;
+          voixMs = Math.max(0, voixMs - ms * 0.7);
+        } else if (rms < seuilSilence) silence += ms;
         else silence = 0;
-        if (silence >= o.silenceMs && total >= o.minMs) { fini = true; return "silence"; }
-      } else if (total >= o.videMs) {
-        fini = true;
-        return "vide";
+        if (parle && silence >= o.silenceMs && total >= o.minMs) { fini = true; return "silence"; }
       }
+      if (!parle && total >= o.videMs) { fini = true; return "vide"; }
       if (total >= o.maxMs) { fini = true; return "duree"; }
       return "";
     },
@@ -4966,6 +5050,10 @@ async function ecouter(auto, raison) {
   let ctx = null, src = null, ana = null, noeud = null, proc = null, muet = null;
   let promesseFlux = null;
   let texteFluxFinal = "";
+  let dureeParole = 0;
+  let dureeBase = 0;
+  let tParle = 0;
+  let fluxActif = false;
   const tampon = new Float32Array(1024);
 
   try {
@@ -4990,8 +5078,15 @@ async function ecouter(auto, raison) {
       });
       noeud.port.onmessage = (ev) => {
         const d = ev.data || {};
-        if (d.type === "parle") parle = true;
-        else if (d.type === "fin" && !ferme) { motif = d.raison || "duree"; arreter(); }
+        if (d.type === "parle") {
+          if (!parle) { tParle = performance.now(); dureeBase = Number(d.dureeParole) || 120; }
+          parle = true;
+          if (!fluxActif) demarrerViveNavigateur();
+        } else if (d.type === "fin" && !ferme) {
+          dureeParole = Number(d.dureeParole) || 0;
+          motif = d.raison || "duree";
+          arreter();
+        }
       };
       muet = ctx.createGain();
       muet.gain.value = 0;
@@ -5015,8 +5110,8 @@ async function ecouter(auto, raison) {
         let s = 0;
         for (let i = 0; i < d.length; i++) s += d[i] * d[i];
         const evt = v.give((d.length / (ctx.sampleRate || 48000)) * 1000, Math.sqrt(s / d.length));
-        if (evt === "parle") parle = true;
-        else if (evt) { motif = evt; arreter(); }
+        if (evt === "parle") { if (!parle) { tParle = performance.now(); dureeBase = 120; } parle = true; if (!fluxActif) demarrerViveNavigateur(); }
+        else if (evt) { dureeParole = v.dureeParole(); motif = evt; arreter(); }
       };
       muet = ctx.createGain();
       muet.gain.value = 0;
@@ -5040,8 +5135,8 @@ async function ecouter(auto, raison) {
         if (!capture) { clearInterval(minuteur); return; }
         if (ctx.state === "suspended") { try { ctx.resume().catch(() => {}); } catch (e) {} }
         const evt = v.give(250, niveauRms(ana, tampon));
-        if (evt === "parle") parle = true;
-        else if (evt) { motif = evt; arreter(); }
+        if (evt === "parle") { if (!parle) { tParle = performance.now(); dureeBase = 120; } parle = true; if (!fluxActif) demarrerViveNavigateur(); }
+        else if (evt) { dureeParole = v.dureeParole(); motif = evt; arreter(); }
       }, 250);
     } catch (e) { ana = null; }
   }
@@ -5074,21 +5169,24 @@ async function ecouter(auto, raison) {
         },
         surErreur: () => {
           // Flux tombe en cours de phrase : le texte continue avec le navigateur.
-          if (!ferme && capture && capture.flux === flux && !recoVive) demarrerViveNavigateur();
+          if (parle && !ferme && capture && capture.flux === flux && !recoVive) demarrerViveNavigateur();
         },
       }).then((s) => {
-        if ((!s || !s.actif) && !ferme && capture && capture.flux === flux) demarrerViveNavigateur();
+        if (s && s.actif) {
+          fluxActif = true;
+          arreterViveNavigateur();
+        } else if (parle && !ferme && capture && capture.flux === flux) {
+          demarrerViveNavigateur();
+        }
         return s;
       }).catch(() => {
-        if (!ferme && capture && capture.flux === flux) demarrerViveNavigateur();
+        if (parle && !ferme && capture && capture.flux === flux) demarrerViveNavigateur();
         return null;
       });
     } catch (e) { promesseFlux = null; }
   }
 
   capture = { rec, flux, ctx, but, parle: () => parle };
-  // Ni Flux ni session en cours : la barre vive utilise le navigateur.
-  if (but !== "veille" && !promesseFlux) demarrerViveNavigateur();
 
   // le telephone peut couper le micro quand l'appli passe derriere : on le voit
   flux.getAudioTracks().forEach((piste) => {
@@ -5135,15 +5233,23 @@ async function ecouter(auto, raison) {
       } catch (e) { fluxRes = null; }
       promesseFlux = null;
     }
+    // Flux peut couper avant le "fin" du VAD : on calcule la duree de parole
+    // depuis la confirmation (120 ms deja ecoulees) jusqu'a l'arret.
+    if (parle && !dureeParole) dureeParole = Math.round(dureeBase + Math.max(0, performance.now() - tParle));
     const texteEntendu = String((fluxRes && fluxRes.texte) || texteFluxFinal || "").trim();
-    if (fluxRes && fluxRes.ok && texteEntendu && motif !== "vide" && motif !== "coupe") {
+    const blob = new Blob(morceaux, { type: rec.mimeType || "audio/mp4" });
+    const voixInsuffisante = !parle || dureeParole < 180;
+    // Meme garde que pour /stt : un faux final Flux sur du bruit ou une voix
+    // trop courte ne doit pas devenir un message.
+    const fluxValide = but === "veille" || (!voixInsuffisante && blob.size >= 2000);
+    if (fluxValide && fluxRes && fluxRes.ok && texteEntendu && motif !== "vide" && motif !== "coupe") {
       await traiterTexte(texteEntendu, but, fluxRes.oreilleMs || 0, "flux");
       return;
     }
     fermerVive();
-    const blob = new Blob(morceaux, { type: rec.mimeType || "audio/mp4" });
-    // rien dit, ou micro coupe par le telephone : on relance sans passer par le reseau
-    if (motif === "vide" || motif === "coupe" || blob.size < 1200) {
+    // Rien dit, micro coupe, ou bruit trop court : on ne reveille jamais le
+    // STT pour du silence (Whisper invente alors « Sous-titrage Radio-Canada »).
+    if (motif === "vide" || motif === "coupe" || voixInsuffisante || blob.size < 2000) {
       repos();
       if (mode === "fluide" && !autoCoupe) setTimeout(() => ecouter(true), 150);
       else if (but === "veille") veiller(400);
@@ -5234,7 +5340,44 @@ function envoyerMesure(o) {
 }
 
 // Suite d'un tour vocal une fois le texte connu (oreille en flux, en lot ou
-// locale) : veille, ordres, conversation. Extrait de traiterAudio (v200).
+// locale) : veille, ordres, conversation. Extrait de traiterAudio (v201).
+/* Textes qui reviennent quand Whisper transcrit du silence ou du bruit :
+   ils ne doivent jamais devenir un message de Monsieur. */
+function texteHallucine(texte) {
+  const brut = String(texte || "").trim();
+  // « Silence » est un ordre valable, « Musique » peut etre demande : on ne
+  // rejette que les annotations entre crochets que Whisper invente.
+  if (/^[\[(](?:musique|silence|applaudissements?|rires?)[\])]$/i.test(brut)) return true;
+  let t = brut;
+  try { if (typeof sansAccents === "function") t = sansAccents(t); } catch (e) {}
+  const n = t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  if (!n) return true;
+  if (/^sous titrage( societe)?( radio canada)?$/.test(n)) return true;
+  if (/^sous titres? (realises?|par) /.test(n)) return true;
+  if (/^amara org/.test(n)) return true;
+  if (/^merci d avoir (regarde|ecoute)/.test(n)) return true;
+  if (/^(abonnez vous|likez et abonnez|n oubliez pas de vous abonner)/.test(n)) return true;
+  if (/^(c est la fin de (cette video|la video)|merci (de|pour) votre attention)/.test(n)) return true;
+  if (/^(applaudissements?|rires?)$/.test(n)) return true;
+  return false;
+}
+
+function motsParoles(texte) {
+  let t = String(texte || "");
+  try { if (typeof sansAccents === "function") t = sansAccents(t); } catch (e) {}
+  return t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/).filter((m) => m.length >= 3);
+}
+
+function echoRecentJarvis(dit) {
+  if (!memoireVoixJarvis || !memoireVoixJarvis.texte) return false;
+  if (performance.now() - memoireVoixJarvis.t > 12000) return false;
+  const a = motsParoles(dit);
+  const b = motsParoles(memoireVoixJarvis.texte);
+  if (a.length < 3 || b.length < 3) return false;
+  const communs = a.filter((m) => b.indexOf(m) >= 0).length;
+  return communs / a.length >= 0.7;
+}
+
 async function traiterTexte(dit, but, oreilleMs, source) {
   const suite = but === "suite";
   const tDebut = performance.now();
@@ -5245,6 +5388,11 @@ async function traiterTexte(dit, but, oreilleMs, source) {
   if (!suite) {
     occupe = false;
     envoyer.disabled = false;
+  }
+  // Voix seulement : on jette les hallucinations de transcription et l'echo
+  // de la derniere phrase de JARVIS.
+  if (dit && but !== "veille" && (source === "flux" || source === "lot")) {
+    if (texteHallucine(dit) || echoRecentJarvis(dit)) dit = "";
   }
   if (!dit) {
     if (!suite || !occupe) repos();
@@ -6826,11 +6974,11 @@ else verifierAcces();
 })();
 </script>
 <button type="button" id="jarvis-alerte-banniere" hidden style="position:fixed;right:18px;bottom:18px;z-index:99999;max-width:min(380px,calc(100vw - 36px));padding:12px 14px;border-radius:12px;background:#1c1a17;color:#f6f1e7;border:1px solid rgba(245,196,111,.45);box-shadow:0 10px 30px rgba(0,0,0,.28);font:14px/1.45 system-ui,sans-serif;text-align:left;cursor:pointer;"></button>
-<script src="flux.js?v=200"></script>
-<script src="refonte.js?v=200"></script>
-<script src="espace.js?v=200"></script>
-<script src="coquille.js?v=200"></script>
-<script src="bureau.js?v=200"></script>
+<script src="flux.js?v=201"></script>
+<script src="refonte.js?v=201"></script>
+<script src="espace.js?v=201"></script>
+<script src="coquille.js?v=201"></script>
+<script src="bureau.js?v=201"></script>
 <script>
 async function viderHistorique() {
   if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;

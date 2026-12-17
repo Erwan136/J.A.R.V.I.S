@@ -1,4 +1,4 @@
-/* JARVIS — panneau « JARVIS 2.0 » (v200, P0 a P2).
+/* JARVIS — panneau « JARVIS 2.0 » (v201, P0 a P2).
  *
  * Un seul bouton flottant ouvre un panneau a onglets qui donne acces a tous
  * les nouveaux modules : memoire v2, proactivite, securite et approbations,
@@ -111,6 +111,7 @@
           src.connect(ctx.destination);
           d.srcAudio = src;
           d.lecture = true;
+          d.debutLecture = Date.now();
           src.onended = function () { if (d.srcAudio === src) { d.srcAudio = null; d.lecture = false; } ok(); };
           src.start(0);
           setTimeout(function () { if (d.srcAudio === src) { d.srcAudio = null; d.lecture = false; } ok(); }, 30000);
@@ -123,7 +124,7 @@
     arreterDirect();
     if (!window.JarvisFlux || !window.JarvisFlux.fluxPossible()) { toast("vocal direct indisponible sur ce navigateur"); return; }
     var proto = location.protocol === "https:" ? "wss:" : "ws:";
-    var d = { mode: mode === "live" ? "live" : "cascade", ws: null, fileAudio: [], lecture: false, srcAudio: null, fileTts: [], enLecture: false, epoque: 0, reponse: "", repond: false, fini: false };
+    var d = { mode: mode === "live" ? "live" : "cascade", ws: null, fileAudio: [], lecture: false, srcAudio: null, fileTts: [], enLecture: false, epoque: 0, reponse: "", repond: false, fini: false, echoOk: false, debutLecture: 0 };
     direct = d;
     majBoutonDirect();
     try {
@@ -132,6 +133,11 @@
       // laisser un micro orphelin ni lancer deux sessions.
       if (direct !== d) { try { flux.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} return; }
       d.flux = flux;
+      try {
+        var pisteDirect = flux.getAudioTracks()[0];
+        var regDirect = pisteDirect && pisteDirect.getSettings ? pisteDirect.getSettings() : {};
+        d.echoOk = regDirect.echoCancellation === true;
+      } catch (e) { d.echoOk = false; }
       var AC = window.AudioContext || window.webkitAudioContext;
       d.ctx = new AC();
       if (d.ctx.state === "suspended") { try { await d.ctx.resume(); } catch (e) {} }
@@ -213,9 +219,11 @@
       var tampon = new Float32Array(1024);
       var fort = 0;
       d.surBarge = setInterval(function () {
-        // Actif pendant la voix mais aussi pendant les blancs entre phrases
-        // et juste avant le premier TTS (reponse en cours).
-        if (!direct || direct !== d || !(d.lecture || d.repond)) { fort = 0; return; }
+        // Arme uniquement pendant la lecture audio reelle (pas avant le TTS
+        // ni dans les blancs), et seulement si l'annulation d'echo est active.
+        if (!direct || direct !== d || !d.lecture || !d.echoOk) { fort = 0; return; }
+        // Garde de 160 ms apres le debut du son pour ignorer l'attaque du HP.
+        if (Date.now() - (d.debutLecture || 0) < 160) { fort = 0; return; }
         ana.getFloatTimeDomainData(tampon);
         var s = 0;
         for (var k = 0; k < tampon.length; k++) s += tampon[k] * tampon[k];

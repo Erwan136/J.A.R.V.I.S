@@ -1,4 +1,4 @@
-// JARVIS — mode conversation vocal v200 : transcription vive, fin de tour
+// JARVIS — mode conversation vocal v201 : transcription vive, fin de tour
 // Flux immediate, barge-in et arret de generation. Fournisseurs simules.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -7,6 +7,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import "../public/flux.js";
+import workerModule from "../worker.js";
 import { decoderMessageFlux, traiterTourVoix, lireLignesFlux, gererVoix } from "../voix_ws.js";
 import { enregistrerMesure, resumeMesures, schemaMesures } from "../mesures.js";
 
@@ -45,7 +46,7 @@ function baseMemoire() {
   };
 }
 
-test("v200 : decoderFlux distingue interim, eager, final et debut de tour", () => {
+test("v201 : decoderFlux distingue interim, eager, final et debut de tour", () => {
   const eager = JarvisFlux.decoderFlux(JSON.stringify({ type: "TurnInfo", event: "EagerEndOfTurn", transcript: "Bonjour Monsieur" }));
   assert.equal(eager.type, "tour");
   assert.equal(eager.eager, true);
@@ -62,7 +63,7 @@ test("v200 : decoderFlux distingue interim, eager, final et debut de tour", () =
   assert.equal(update.fin, false);
 });
 
-test("v200 : session Flux affiche les intermediaires et rend le final sans attendre CloseStream", async () => {
+test("v201 : session Flux affiche les intermediaires et rend le final sans attendre CloseStream", async () => {
   const etats = [];
   const envois = [];
   let ws = null;
@@ -120,7 +121,7 @@ test("v200 : session Flux affiche les intermediaires et rend le final sans atten
   }
 });
 
-test("v200 : session Flux sans final attend le CloseStream puis retombe sur l'interimaire", async () => {
+test("v201 : session Flux sans final attend le CloseStream puis retombe sur l'interimaire", async () => {
   let ws = null;
   class WSFactice {
     constructor() { this.readyState = 1; this.envois = []; ws = this; }
@@ -146,7 +147,7 @@ test("v200 : session Flux sans final attend le CloseStream puis retombe sur l'in
   }
 });
 
-test("v200 : lireLignesFlux annule le lecteur des que le signal du tour est coupe", async () => {
+test("v201 : lireLignesFlux annule le lecteur des que le signal du tour est coupe", async () => {
   const enc = new TextEncoder();
   const flux = new ReadableStream({
     start(c) {
@@ -165,7 +166,7 @@ test("v200 : lireLignesFlux annule le lecteur des que le signal du tour est coup
   assert.deepEqual(recus, [{ t: "Bonjour " }]);
 });
 
-test("v200 : traiterTourVoix arrete net les jetons, le TTS et la fin apres barge-in", async () => {
+test("v201 : traiterTourVoix arrete net les jetons, le TTS et la fin apres barge-in", async () => {
   const enc = new TextEncoder();
   let arret = false;
   let appelsTts = 0;
@@ -199,7 +200,7 @@ test("v200 : traiterTourVoix arrete net les jetons, le TTS et la fin apres barge
   assert.ok(!envois.some((m) => typeof m.texte === "string" && m.texte.includes("la suite")));
 });
 
-test("v200 : /voice stop annule le tour en cours et laisse repartir un nouveau tour tout de suite", async () => {
+test("v201 : /voice stop annule le tour en cours et laisse repartir un nouveau tour tout de suite", async () => {
   const cotes = [];
   function Paire() { this[0] = cote(0); this[1] = cote(1); }
   function cote(i) {
@@ -273,7 +274,7 @@ test("v200 : /voice stop annule le tour en cours et laisse repartir un nouveau t
   assert.ok(appelsTts >= 1);
 });
 
-test("v200 : /voice coupe le tour en cours quand Flux detecte une nouvelle fin de tour (barge-in)", async () => {
+test("v201 : /voice coupe le tour en cours quand Flux detecte une nouvelle fin de tour (barge-in)", async () => {
   const cotes = [];
   function Paire() { this[0] = cote(0); this[1] = cote(1); }
   function cote(i) {
@@ -341,7 +342,7 @@ test("v200 : /voice coupe le tour en cours quand Flux detecte une nouvelle fin d
   assert.ok(!serveur.envoyes.some((m) => typeof m.texte === "string" && m.texte.includes("FIN OBSOLETE")));
 });
 
-test("v200 : mesures enregistrent le delai de barge-in et migrent une ancienne table", async () => {
+test("v201 : mesures enregistrent le delai de barge-in et migrent une ancienne table", async () => {
   const env = { DB: baseMemoire() };
   // Ancienne table sans interruption_ms (v199) : la migration doit l'ajouter.
   await env.DB.prepare("CREATE TABLE mesures (id INTEGER PRIMARY KEY AUTOINCREMENT, quand TEXT, oreille_ms REAL DEFAULT 0, silence_ms REAL DEFAULT 0, premier_jeton_ms REAL DEFAULT 0, premier_son_ms REAL DEFAULT 0, fin_ms REAL DEFAULT 0, local INTEGER DEFAULT 0, mode TEXT DEFAULT '', fournisseur TEXT DEFAULT '', voix TEXT DEFAULT '')").run();
@@ -362,7 +363,147 @@ test("v200 : mesures enregistrent le delai de barge-in et migrent une ancienne t
   assert.equal(res.dernieres[1].barge, true);
 });
 
-test("v200 : la page branche la transcription vive, le barge-in local et l'arret de generation", () => {
+test("v201 : /stt rejette les phrases inventees par Whisper sur du silence", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("api.groq.com")) {
+      return new Response(JSON.stringify({ text: "Sous-titrage Société Radio-Canada" }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response("{}", { status: 500, headers: { "Content-Type": "application/json" } });
+  };
+  try {
+    const env = { DB: baseMemoire(), APP_TOKEN: "jeton-test", GROQ_API_KEY: "groq-test" };
+    const r = await workerModule.fetch(new Request("https://jarvis.test/stt", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Token": "jeton-test" },
+      body: JSON.stringify({ audio: Buffer.from("audio-opus").toString("base64"), mime: "audio/webm;codecs=opus" }),
+    }), env, { waitUntil: () => {} });
+    assert.equal(r.status, 200);
+    const d = await r.json();
+    assert.equal(d.texte, "", "une hallucination connue ne doit pas devenir un message");
+  } finally { globalThis.fetch = original; }
+
+  // Le filtre ne casse pas une vraie phrase.
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("api.groq.com")) {
+      return new Response(JSON.stringify({ text: "Ouvre YouTube s'il te plaît" }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response("{}", { status: 500 });
+  };
+  try {
+    const env = { DB: baseMemoire(), APP_TOKEN: "jeton-test", GROQ_API_KEY: "groq-test" };
+    const r = await workerModule.fetch(new Request("https://jarvis.test/stt", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Token": "jeton-test" },
+      body: JSON.stringify({ audio: Buffer.from("audio-opus").toString("base64"), mime: "audio/webm;codecs=opus" }),
+    }), env, { waitUntil: () => {} });
+    const d = await r.json();
+    assert.equal(d.texte, "Ouvre YouTube s'il te plaît");
+  } finally { globalThis.fetch = original; }
+
+  // « Silence » est un ordre vocal valable : il ne doit jamais etre filtre.
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("api.groq.com")) {
+      return new Response(JSON.stringify({ text: "Silence" }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    return new Response("{}", { status: 500 });
+  };
+  try {
+    const env = { DB: baseMemoire(), APP_TOKEN: "jeton-test", GROQ_API_KEY: "groq-test" };
+    const r = await workerModule.fetch(new Request("https://jarvis.test/stt", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Token": "jeton-test" },
+      body: JSON.stringify({ audio: Buffer.from("audio-opus").toString("base64"), mime: "audio/webm;codecs=opus" }),
+    }), env, { waitUntil: () => {} });
+    const d = await r.json();
+    assert.equal(d.texte, "Silence", "l'ordre vocal Silence ne doit pas etre avale comme une hallucination");
+  } finally { globalThis.fetch = original; }
+});
+
+test("v201 : le VAD ignore les bruits courts et le barge-in ne s'arme que pendant la voix", () => {
+  const page = lire("../public/index.html");
+  function charger(code, nom, options) {
+    const messages = [];
+    class BaseProcesseur {
+      constructor() { this.port = { postMessage: (m) => messages.push(m), onmessage: null }; }
+    }
+    let Classe = null;
+    const enregistrer = (n, c) => { if (n === nom) Classe = c; };
+    const fabrique = new Function("AudioWorkletProcessor", "registerProcessor", "sampleRate", code + "\nreturn " + nom + ";");
+    const C = fabrique(BaseProcesseur, enregistrer, 48000);
+    const inst = new C({ processorOptions: options || {} });
+    return { inst, messages };
+  }
+  const trame = (v) => [[(new Float32Array(128)).fill(v)]];
+  const nourrir = (inst, n, v) => { for (let i = 0; i < n; i++) inst.process(trame(v)); };
+
+  // VAD : un clic court ne declenche ni parole ni fin de tour.
+  const codeVad = /const CODE_VAD = `([\s\S]*?)`;/.exec(page)[1];
+  const vad = charger(codeVad, "VadJarvis", { silenceMs: 380, minMs: 300, maxMs: 22000, videMs: 8000 });
+  nourrir(vad.inst, 30, 0.004);
+  nourrir(vad.inst, 30, 0.09); // ~80 ms de bruit fort
+  nourrir(vad.inst, 300, 0.004);
+  assert.ok(!vad.messages.some((m) => m.type === "parle"), "un bruit court ne declenche pas la parole");
+  assert.ok(!vad.messages.some((m) => m.type === "fin" && m.raison === "silence"), "pas de fin de tour sur du bruit");
+
+  // VAD : une vraie phrase (>= 120 ms de voix) declenche parole puis fin de silence.
+  const vad2 = charger(codeVad, "VadJarvis", { silenceMs: 380, minMs: 300, maxMs: 22000, videMs: 8000 });
+  nourrir(vad2.inst, 10, 0.004);
+  nourrir(vad2.inst, 60, 0.08);
+  assert.ok(vad2.messages.some((m) => m.type === "parle"), "la vraie parole est detectee");
+  nourrir(vad2.inst, 180, 0.004);
+  const finVad = vad2.messages.find((m) => m.type === "fin");
+  assert.ok(finVad && finVad.raison === "silence");
+  assert.ok(finVad.dureeParole >= 120, "la duree de parole est transmise");
+
+  // Barge-in : rien tant que JARVIS ne parle pas, meme avec du bruit fort.
+  const codeBarge = /const CODE_BARGE = `([\s\S]*?)`;/.exec(page)[1];
+  const barge = charger(codeBarge, "BargeJarvis", {});
+  nourrir(barge.inst, 200, 0.2);
+  assert.equal(barge.messages.length, 0, "aucune coupure quand JARVIS est silencieux");
+
+  // Barge-in : pendant la voix, un clic court ne coupe pas...
+  barge.inst.port.onmessage({ data: { type: "audio", actif: true } });
+  nourrir(barge.inst, 60, 0.004); // garde de 160 ms
+  nourrir(barge.inst, 20, 0.2);   // ~53 ms
+  nourrir(barge.inst, 100, 0.004);
+  assert.equal(barge.messages.length, 0, "un clic court pendant la voix ne coupe pas JARVIS");
+
+  // ...mais une parole soutenue (>= 90 ms apres la garde) le coupe.
+  const barge2 = charger(codeBarge, "BargeJarvis", {});
+  barge2.inst.port.onmessage({ data: { type: "audio", actif: true } });
+  nourrir(barge2.inst, 60, 0.004);
+  nourrir(barge2.inst, 45, 0.2);
+  const coupe = barge2.messages.find((m) => m.type === "barge");
+  assert.ok(coupe, "la parole soutenue coupe JARVIS");
+  assert.ok(coupe.ms >= 80 && coupe.ms <= 320, "le delai mesure reste sous 300 ms apres le debut de la voix");
+});
+
+test("v201 : filtre d'hallucinations et anti-echo exercés directement", () => {
+  const page = lire("../public/index.html");
+  const debut = page.indexOf("function texteHallucine(");
+  const fin = page.indexOf("async function traiterTexte(");
+  assert.ok(debut > 0 && fin > debut);
+  const code = page.slice(debut, fin);
+  const sansAccentsTest = (s) => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  let maintenant = 1000;
+  const perf = { now: () => maintenant };
+  const f = new Function("sansAccents", "performance", "let memoireVoixJarvis = { texte: '', t: 0 };\n" + code + "\nreturn { texteHallucine, echoRecentJarvis, setMemoire: (x) => { memoireVoixJarvis = x; } };")(sansAccentsTest, perf);
+
+  assert.equal(f.texteHallucine("Sous-titrage Société Radio-Canada"), true);
+  assert.equal(f.texteHallucine("[Musique]"), true);
+  assert.equal(f.texteHallucine("Silence"), false, "l'ordre vocal Silence doit passer");
+  assert.equal(f.texteHallucine("Musique"), false);
+  assert.equal(f.texteHallucine("Ouvre YouTube s'il te plaît"), false);
+
+  f.setMemoire({ texte: "Je vous écoute Monsieur voici la réponse complète", t: 1000 });
+  assert.equal(f.echoRecentJarvis("je vous ecoute monsieur voici la reponse"), true, "l'echo de JARVIS est reconnu");
+  assert.equal(f.echoRecentJarvis("ouvre youtube s'il te plait"), false, "une vraie demande n'est pas prise pour un echo");
+  maintenant = 1000 + 13000;
+  assert.equal(f.echoRecentJarvis("je vous ecoute monsieur voici la reponse"), false, "la fenetre anti-echo expire apres 12 s");
+});
+
+test("v201 : la page branche la transcription vive, le barge-in local et l'arret de generation", () => {
   const page = lire("../public/index.html");
   const refonte = lire("../public/refonte.js");
   const sw = lire("../public/sw.js");
@@ -389,16 +530,40 @@ test("v200 : la page branche la transcription vive, le barge-in local et l'arret
   // Barge-in local continu avec annulation d'echo, seuil adaptatif et arret LLM.
   assert.match(page, /echoCancellation: true/);
   assert.match(page, /registerProcessor\("barge-jarvis"/);
-  assert.match(page, /dureeMs = p\.dureeMs \|\| 70/);
+  assert.match(page, /seuilMin = p\.seuilMin \|\| 0\.05/);
+  assert.match(page, /dureeMs = p\.dureeMs \|\| 90/);
   assert.match(page, /gardeMs = p\.gardeMs \|\| 160/);
+  assert.match(page, /this\.audioActif = on/);
+  assert.match(page, /function signalerAudioJarvis/);
+  assert.match(page, /signalerAudioJarvis\(true\)/);
   assert.match(page, /function demarrerBargeIn/);
   assert.match(page, /function arreterBargeIn/);
   assert.match(page, /function bargeIn\(/);
   assert.match(page, /controleur\.abort\(\)/);
   assert.match(page, /function annulerTtsActifs/);
   assert.match(page, /ttsActifs\.add\(ctrl\)/);
-  assert.match(page, /echoCancellation === false/);
+  assert.match(page, /echoCancellation !== true/);
   assert.match(page, /signalerDebut\(\);/);
+
+  // Filtre anti-bruit et anti-hallucination.
+  assert.match(page, /this\.voixMs >= 120/);
+  assert.match(page, /dureeParole: Math\.round\(this\.voixTotal\)/);
+  assert.match(page, /dureeParole < 180/);
+  assert.match(page, /blob\.size < 2000/);
+  assert.match(page, /function texteHallucine/);
+  assert.match(page, /function echoRecentJarvis/);
+  assert.match(page, /memoireVoixJarvis/);
+  assert.match(page, /u\.onstart = \(\) => \{\s*memoireVoixJarvis = \{ texte: phrase/);
+  assert.match(page, /signalerAudioJarvis\(false\);\s*if \(minuteur\)/);
+  assert.match(page, /let dureeBase = 0;/);
+  assert.match(page, /if \(parle && !dureeParole\) dureeParole = Math\.round\(dureeBase/);
+  assert.match(page, /const fluxValide = but === "veille" \|\| \(!voixInsuffisante && blob\.size >= 2000\);/);
+  assert.ok(page.includes("/^[\\[(](?:musique|silence|applaudissements?|rires?)[\\])]$/i.test(brut)"), "la page rejette les annotations [Musique]/[Silence] sans avaler l'ordre Silence");
+  assert.ok(worker.includes("/^[\\[(](?:musique|silence|applaudissements?|rires?)[\\])]$/i.test(brut)"), "le Worker rejette les annotations sans avaler Silence");
+  assert.match(worker, /function estHallucinationStt/);
+  assert.match(worker, /m\.qui === "moi" && estHallucinationStt\(m\.texte\)/);
+  assert.match(worker, /m\.qui === "moi" && estHallucinationStt\(m\.texte\)/);
+  assert.match(page, /messages\.filter\(\(m\) => !\(m\.qui === "moi" && texteHallucine\(m\.texte\)\)\)/);
   assert.match(page, /prononce\(\)/);
   assert.match(page, /try \{\s*for \(;;\) \{\s*const \{ done, value \} = await lecteur\.read\(\)/);
   assert.match(page, /if \(chien\) \{ clearTimeout\(chien\); chien = 0; \}/);
@@ -408,6 +573,12 @@ test("v200 : la page branche la transcription vive, le barge-in local et l'arret
   assert.match(page, /setTimeout\(reprendreEcouteBarge, 45\)/);
   assert.match(page, /demarrerBargeIn\(\)/);
 
+  // Un signe de vie du serveur (attente/ack) repousse le minuteur de silence :
+  // un relais Claude de 75 s ne doit plus finir en « trop long, j'ai arrete ».
+  assert.match(page, /if \(o\.attente\) \{\s*\/\/[^\n]*\n\s*\/\/[^\n]*\n\s*dernierSigne = performance\.now\(\);/);
+  assert.match(page, /dernierSigne = performance\.now\(\);\s*ackDit = o\.ack;/);
+  assert.match(page, /performance\.now\(\) - t0 > 180000/);
+
   // Panneau 2.0 : file audio sequentielle, coupure immediate, mesures barge.
   assert.match(refonte, /function arreterAudioDirect/);
   assert.match(refonte, /fileTts/);
@@ -415,10 +586,12 @@ test("v200 : la page branche la transcription vive, le barge-in local et l'arret
   assert.match(refonte, /lancerFileDirect/);
   assert.match(refonte, /interruptionMs/);
   assert.match(refonte, /},\s*60\);/);
+  assert.match(refonte, /!d\.lecture \|\| !d\.echoOk/);
+  assert.match(refonte, /Date\.now\(\) - \(d\.debutLecture \|\| 0\) < 160/);
 
   // Version et cache.
-  assert.match(worker, /const VERSION = "v200"/);
-  assert.match(sw, /jarvis-coquille-v85/);
-  assert.match(sw, /\/flux\.js\?v=200/);
-  assert.match(page, /flux\.js\?v=200/);
+  assert.match(worker, /const VERSION = "v201"/);
+  assert.match(sw, /jarvis-coquille-v86/);
+  assert.match(sw, /\/flux\.js\?v=201/);
+  assert.match(page, /flux\.js\?v=201/);
 });

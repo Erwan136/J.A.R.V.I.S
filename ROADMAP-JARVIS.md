@@ -196,6 +196,20 @@ Le mode vocal principal (page d'accueil, mode fluide) se rapproche du mode conve
 
 ---
 
+## 3 quinquies. Correctif mode conversation : bruit, écho et fausses transcriptions (v201, 17 décembre 2026)
+
+Le mode conversation envoyait au modèle des messages que Monsieur n'avait pas dits (« Sous-titrage Société Radio-Canada », « Merci. ») et JARVIS se coupait tout seul ou partait sur des réponses incohérentes.
+
+- **VAD moins permissif** : seuil de parole `max(0,026, bruit × 2,9)` et seuil de silence `max(0,012, bruit × 1,7)` dans l'AudioWorklet et le repli `vadJs` ; 120 ms de voix cumulée avant `parle`, et le bruit de fond ne s'adapte plus pendant la voix (sinon une phrase relevait son propre seuil). Un tour n'est envoyé à `/stt` que si `parle`, `dureeParole ≥ 180 ms` et `blob.size ≥ 2000` ; le final Deepgram Flux passe par la même garde (durée calculée depuis la confirmation du VAD).
+- **Barge-in armé seulement pendant l'audio de JARVIS** : `signalerAudioJarvis(true/false)` est appelé au début et à la fin réels de chaque lecture (début réel de `speechSynthesis` via `onstart`, après `await el.play()` pour un élément audio, `jouerBrut`, `couper`) ; le worklet reçoit `{type:"audio", actif}` et ignore tout hors lecture. Seuil 0,05 (ou 4 × bruit), 90 ms de parole cumulée, garde de 160 ms qui n'accumule plus de parole, et annulation d'écho exigée (`echoCancellation === true`) sinon repli `demarrerEcouteStop` avec `echoDeLaVoix`. Le vocal direct 2.0 (`refonte.js`) n'arme son barge-in local que pendant `d.lecture`, avec garde de 160 ms et `echoCancellation === true` exigée.
+- **Anti-écho et anti-hallucination** : la dernière phrase prononcée par JARVIS est mémorisée (`memoireVoixJarvis`) et sa fenêtre de 12 s repart de la fin réelle du son ; une transcription de 3 mots ou plus dont 70 % des mots viennent de cette phrase est rejetée (`echoRecentJarvis`). Les hallucinations Whisper connues sont filtrées côté page (`texteHallucine`) et côté Worker (`estHallucinationStt`) dans `/stt`, et les anciens messages utilisateur correspondants sont exclus de `filLire`, `filLirePartage` et `/resume`. Seules les annotations entre crochets (`[Musique]`, `[Silence]`) sont rejetées : l'ordre vocal « Silence » reste valable.
+- **Faux « trop long, j'ai arrêté »** : les pouls `{attente:true}` du serveur (toutes les 8 s) et `{ack}` repoussent maintenant le minuteur de silence ; la limite totale passe de 120 s à 180 s pour laisser un relais Claude de 75 s basculer sur le repli.
+- **Version** : `v201`, service worker `jarvis-coquille-v86`.
+
+**Limites vérifiées dans le sandbox** : le VAD et le barge-in sont testés par exécution réelle des AudioWorklets (bruit court ignoré, parole confirmée, coupure seulement pendant l'audio, delai sous 300 ms) ; `/stt` est testé avec Groq mocké (hallucination rejetée, vraie phrase conservée). Aucun vrai micro, haut-parleur, écho de pièce ni navigateur réel ici : le seuil réel et l'absence de coupure par écho restent à valider sur la machine de Monsieur (364 tests, bench 52/52 + 10/10).
+
+---
+
 ## 4. Ordre recommandé pour le prochain sprint
 
 1. **P0.6 + P0.4** (mesurer avant/après : latence par étage + jeu WER) — quelques jours.

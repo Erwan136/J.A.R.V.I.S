@@ -602,7 +602,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v200";
+const VERSION = "v201";
 // Phrases d'attente : le client precharge leur voix pour qu'elles sortent
 // instantanement (memes textes dans public/index.html).
 export const ACK_RECHERCHE = "Je suis en train de rechercher ça sur le net, Monsieur.";
@@ -4513,7 +4513,7 @@ async function filLire(env, limite, canal) {
       : await env.DB.prepare(
         "SELECT canal, role, texte, cree FROM fil ORDER BY id DESC LIMIT ?",
       ).bind(l).all();
-    return (r.results || []).reverse();
+    return (r.results || []).reverse().filter((m) => !(m.role === "user" && estHallucinationStt(m.texte)));
   } catch (e) {
     return [];
   }
@@ -4530,7 +4530,7 @@ async function filLirePartage(env, limite) {
     const r = await env.DB.prepare(
       "SELECT canal, role, texte, cree FROM fil WHERE canal NOT LIKE 'chat:%' AND canal NOT LIKE 'revisions%' ORDER BY id DESC LIMIT ?",
     ).bind(l).all();
-    return (r.results || []).reverse();
+    return (r.results || []).reverse().filter((m) => !(m.role === "user" && estHallucinationStt(m.texte)));
   } catch (e) {
     return [];
   }
@@ -6720,6 +6720,25 @@ async function transcrireGemini(base64, mime, env, attente) {
   return texte;
 }
 
+// Whisper invente ces phrases (surtout en francais) quand il recoit du
+// silence ou un bruit court. Elles ne doivent jamais devenir une question.
+function estHallucinationStt(texte) {
+  const brut = String(texte || "").trim();
+  // Ne jamais avaler « silence » (ordre vocal) ni « musique » : seules les
+  // annotations entre crochets sont des inventions typiques de Whisper.
+  if (/^[\[(](?:musique|silence|applaudissements?|rires?)[\])]$/i.test(brut)) return true;
+  const n = sansAccents(brut).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  if (!n) return true;
+  if (/^sous titrage( societe)?( radio canada)?$/.test(n)) return true;
+  if (/^sous titres? (realises?|par) /.test(n)) return true;
+  if (/^amara org/.test(n)) return true;
+  if (/^merci d avoir (regarde|ecoute)/.test(n)) return true;
+  if (/^(abonnez vous|likez et abonnez|n oubliez pas de vous abonner)/.test(n)) return true;
+  if (/^(c est la fin de (cette video|la video)|merci (de|pour) votre attention)/.test(n)) return true;
+  if (/^(applaudissements?|rires?)$/.test(n)) return true;
+  return false;
+}
+
 async function transcrireGroq(base64, mime, env) {
   const octets = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
   const extensions = {
@@ -7998,7 +8017,9 @@ async function gererRequete(request, env, execution) {
           return json({ erreur: "cle invalide" }, 401);
         }
         const o = await request.json().catch(() => ({}));
-        const messages = Array.isArray(o.messages) ? o.messages.slice(-40) : [];
+        const messages = (Array.isArray(o.messages) ? o.messages : [])
+          .filter((m) => !(m && m.qui === "moi" && estHallucinationStt(m.texte)))
+          .slice(-40);
         const dialogue = messages.map((m) => (m.qui === "moi" ? "Monsieur : " : "Jarvis : ") + String(m.texte || "").slice(0, 900)).join("\n");
         if (dialogue.length < 200) return json({ ok: false, erreur: "conversation trop courte" });
         let ancien = (await souvenirsLire(env))
@@ -8762,7 +8783,8 @@ async function gererRequete(request, env, execution) {
         if (!data) return json({ erreur: "audio vide" }, 400);
         const t0 = Date.now();
         const trace = {};
-        const texte = await transcrire(data, mime, env, attente, trace);
+        const brut = await transcrire(data, mime, env, attente, trace);
+        const texte = estHallucinationStt(brut) ? "" : brut;
         const ms = Date.now() - t0;
         derniereTranscription = { ms, caracteres: texte.length, quand: new Date().toISOString(), fournisseur: trace.fournisseur || "" };
         try {

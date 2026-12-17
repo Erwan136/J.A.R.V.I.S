@@ -77,7 +77,7 @@ class D1Souple {
 function neuf() { return { env: { DB: new D1() } }; }
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
-test("v200 : Freefall déclare ses modes, ses outils et normalise les appels", () => {
+test("v201 : Freefall déclare ses modes, ses outils et normalise les appels", () => {
   assert.deepEqual(FREEFALL_MODES, ["dry-run", "background", "drive", "guide"]);
   assert.equal(FREEFALL_OUTILS.length, 12);
   for (const nom of ["freefall_observe", "freefall_run_task", "freefall_task_status", "freefall_tasks",
@@ -130,7 +130,7 @@ test("v200 : Freefall déclare ses modes, ses outils et normalise les appels", (
   assert.match(REGISTRE_OUTILS.freefall.description, /Freefall/);
 });
 
-test("v200 : Freefall tourne de bout en bout dans D1 (appel, poll, resultat, capture)", async () => {
+test("v201 : Freefall tourne de bout en bout dans D1 (appel, poll, resultat, capture)", async () => {
   const c = neuf();
   assert.equal((await freefallEnLigne(c)).en_ligne, false);
   let etat = await freefallAction(c, { op: "etat" });
@@ -222,7 +222,7 @@ test("v200 : Freefall tourne de bout en bout dans D1 (appel, poll, resultat, cap
   assert.match(txt, /"statut":"done"/);
 });
 
-test("v200 : outil freefall, routes du worker et flux lancent Freefall", async () => {
+test("v201 : outil freefall, routes du worker et flux lancent Freefall", async () => {
   const db = new D1Souple();
   const env = { DB: db, GEMINI_API_KEY: "gem", SERPER_API_KEY: "s", APP_TOKEN: "jeton-test" };
   const partage = { env, jetonGoogle: async () => null, jetonGoogle2: async () => null };
@@ -329,7 +329,7 @@ test("v200 : outil freefall, routes du worker et flux lancent Freefall", async (
   }
 });
 
-test("v200 : pont PC Freefall, lanceurs Windows et pages sont coherents", () => {
+test("v201 : pont PC Freefall, lanceurs Windows et pages sont coherents", () => {
   const py = path.join(RACINE, "freefall_pc.py");
   const pub = path.join(POCKET, "public", "freefall-pc.py");
   assert.equal(fs.readFileSync(pub, "utf8"), fs.readFileSync(py, "utf8"), "la copie publique est identique");
@@ -394,8 +394,8 @@ print(json.dumps(out))
   assert.equal(cmdPub.toString("utf8"), cmdRacine.toString("utf8"), "les deux lanceurs sont identiques");
 
   const html = fs.readFileSync(path.join(POCKET, "public", "freefall.html"), "utf8");
-  assert.match(html, /freefall\.css\?v=200/);
-  assert.match(html, /freefall\.js\?v=200/);
+  assert.match(html, /freefall\.css\?v=201/);
+  assert.match(html, /freefall\.js\?v=201/);
   assert.match(html, /Freefall-PC\.cmd/);
   assert.match(html, /freefall-pc\.py/);
   const front = fs.readFileSync(path.join(POCKET, "public", "freefall.js"), "utf8");
@@ -406,13 +406,13 @@ print(json.dumps(out))
   assert.match(page, /o\.fin && o\.freefall/);
   assert.match(page, /location\.href = "\/freefall"/);
   const sw = fs.readFileSync(path.join(POCKET, "public", "sw.js"), "utf8");
-  assert.match(sw, /jarvis-coquille-v85/);
-  assert.match(sw, /\/freefall\.js\?v=200/);
-  assert.match(sw, /\/freefall\.css\?v=200/);
+  assert.match(sw, /jarvis-coquille-v86/);
+  assert.match(sw, /\/freefall\.js\?v=201/);
+  assert.match(sw, /\/freefall\.css\?v=201/);
   const workerSrc = fs.readFileSync(path.join(POCKET, "worker.js"), "utf8");
   assert.match(workerSrc, /freefall: freefallLancee/);
   assert.match(workerSrc, /\/freefall\/agent/);
-  assert.match(workerSrc, /const VERSION = "v200"/);
+  assert.match(workerSrc, /const VERSION = "v201"/);
   assert.doesNotMatch(workerSrc, /import \{[^}]*freefallExecuter/ , "un seul executeur : espaceExecuter");
 
   // Page : statut de tache, fournisseur/decideur, questions multiples ; pas de telechargement d'image a chaque tour.
@@ -429,7 +429,7 @@ print(json.dumps(out))
   assert.match(espaceSrc, /decider: \{ type: "STRING"/);
 });
 
-test("v200 : le pont MCP HTTP se reconnecte apres un arret du serveur sans rejouer les actions", () => {
+test("v201 : le pont MCP HTTP se reconnecte apres un arret du serveur sans rejouer les actions", () => {
   const py = path.join(RACINE, "freefall_pc.py");
   const script = `
 import importlib.util, json, os, threading, time
