@@ -165,6 +165,19 @@ Tous les points P0 à P2 ci-dessus sont implémentés, testés et déployés en 
 
 ---
 
+## 3 ter. Freefall — agent écran open source (v198, 17 décembre 2026)
+
+Freefall ([github.com/walidboulanouar/freefall](https://github.com/walidboulanouar/freefall), [freefall.run](https://freefall.run), licence MIT) est une alternative open source à Skydive : il voit l'écran, planifie une commande par ligne et agit avec le modèle de Monsieur, avec son propre garde-fou (confirmation avant envoi, suppression ou paiement). Freefall tourne sur le PC (macOS 14+ ; Windows/Linux en aperçu v0.3.0) et expose un **serveur MCP local** ; il n'a pas d'API REST distante. JARVIS s'y branche sans exposer le PC à Internet : le pont `freefall_pc.py` (même clé machine que `agent_pc.py`) interroge `/freefall/agent` sur le Worker, exécute l'outil MCP en local et renvoie le résultat et la capture.
+
+- **Fichiers ajoutés** : `pocket/freefall.js` (validation, relais D1 `freefall_etat`/`freefall_appels`/`freefall_ecran`, outil de chat), `freefall_pc.py` + `pocket/public/freefall-pc.py` (pont PC, MCP HTTP puis repli stdio, démarrage auto de `freefall mcp --http 127.0.0.1:8766` si `FREEFALL_MCP_TOKEN` est présent), `Freefall-PC.cmd` + copie publique, page `/freefall` (`freefall.html`, `freefall.js`, `freefall.css`), outil `freefall` dans le chat et l'espace, raccourci PWA, bouton dans le pilote et renvoi automatique vers `/freefall` quand le chat le lance.
+- **Tout ce que Freefall sait faire est exposé** : `freefall_observe` (capture JPEG + état des tâches), `freefall_run_task` (texte, mode, provider, décider), `freefall_task_status`, `freefall_tasks`, `freefall_act` (lignes `click`, `type`, `press`, `scroll`, `open`, `say`, `done`, `task`…), `freefall_decide` (questions `predicate`, `choice`, `score`), `freefall_point` (pointeur), `freefall_stop`, `freefall_set_mode`, plus `diagnostic` (`freefall doctor`), `capacites` (outils MCP réels) et `modeles` (`freefall models --json`). Quatre modes : `dry-run`, `background`, `drive` (souris réelle, accord requis dans Freefall) et `guide`.
+- **Installation sur le PC** : installer Freefall (`curl -fsSL https://freefall.run/install.sh | sh` sur macOS, ou `irm https://freefall.run/install.ps1 | iex` sur Windows), ajouter `FREEFALL_MCP_TOKEN` (32 caractères imprimables minimum) dans le `.env` du PC, puis lancer `Freefall-PC.cmd` à côté de `agent_pc.py`. Le pont lance le serveur MCP s'il manque (`FREEFALL_AUTO_MCP=0` pour le désactiver, `FREEFALL_MCP_URL` pour une autre adresse). La page `/freefall` donne les étapes, l'état, la capture, les tâches, le journal et les boutons pour chaque outil.
+- **Sécurité** : `/freefall/agent` exige la clé machine ; le jeton MCP reste sur le PC et n'est jamais journalisé ni exposé à la page ; les captures sont stockées dans D1 (une seule, remplacée à chaque nouvelle capture) ; le garde-fou de Freefall s'applique avant toute action sensible.
+
+**Limites vérifiées dans le sandbox** : Freefall n'est pas installé ici et aucun modèle ni écran réel n'est disponible ; les outils MCP, le pont, les routes et le flux sont testés par mocks et SQLite en mémoire (351 tests). `Freefall-PC.cmd` n'a pas été exécuté sur Windows, et la capture réelle macOS/Windows reste à essayer sur le PC de Monsieur.
+
+---
+
 ## 4. Ordre recommandé pour le prochain sprint
 
 1. **P0.6 + P0.4** (mesurer avant/après : latence par étage + jeu WER) — quelques jours.

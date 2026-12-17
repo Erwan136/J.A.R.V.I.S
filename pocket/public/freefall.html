@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>JARVIS — Freefall</title>
+<meta name="theme-color" content="#faf9f5" />
+<link rel="icon" type="image/png" sizes="64x64" href="/icons/logo-jarvis-64.png" />
+<link rel="manifest" href="/manifest.webmanifest" />
+<link rel="stylesheet" href="/coquille.css?v=198" />
+<link rel="stylesheet" href="/skydive.css?v=198" />
+<link rel="stylesheet" href="/freefall.css?v=198" />
+</head>
+<body class="sk-page ff-page">
+<header class="sk-tete">
+  <a class="sk-retour" href="/" title="Retour à JARVIS" aria-label="Retour à JARVIS">←</a>
+  <div class="sk-marque">
+    <span class="sk-logo ff-logo" aria-hidden="true">❖</span>
+    <span class="sk-marque-texte"><b>JARVIS</b><small>FREEFALL</small></span>
+  </div>
+  <div class="sk-etat" id="ff-etat" data-etat="off" title="Pont Freefall sur ton PC">
+    <i></i><span id="ff-etat-texte">Agent Freefall hors ligne</span>
+  </div>
+</header>
+
+<main class="sk-main">
+  <section class="sk-accueil" id="ff-accueil">
+    <div class="sk-orb" aria-hidden="true"><span class="sk-orb-noyau"></span><span class="sk-orb-anneau a1"></span><span class="sk-orb-anneau a2"></span><span class="sk-orb-anneau a3"></span></div>
+    <p class="sk-kicker">AGENT ÉCRAN OPEN SOURCE · PILOTÉ PAR JARVIS</p>
+    <h1>Freefall</h1>
+    <p class="sk-promesse">Freefall voit ton écran et agit à ta place avec le modèle de ton choix.<br />JARVIS lui confie tes tâches, suit son écran et garde tous ses garde-fous : il demande avant d'envoyer, supprimer ou payer.</p>
+
+    <div class="sk-onboarding" id="ff-onboarding" hidden>
+      <div class="sk-onboarding-tete">
+        <b>Installe Freefall et son pont sur ton PC</b>
+        <span id="ff-onboarding-etat">Agent Freefall hors ligne</span>
+      </div>
+      <ol>
+        <li><b>Installe Freefall</b> sur le PC : <a href="https://github.com/walidboulanouar/freefall/releases" target="_blank" rel="noopener">téléchargement Windows (aperçu) ou macOS</a>. C'est un logiciel libre (licence MIT) : il regarde l'écran et clique avec ton propre modèle (OpenAI, Anthropic, Gemini, OpenRouter, Ollama...).</li>
+        <li><b>Télécharge <a href="/Freefall-PC.cmd" download>Freefall-PC.cmd</a></b> (ou <a href="/freefall-pc.py" download>freefall-pc.py</a> seul) et place-le dans le dossier qui contient déjà <code>agent_pc.py</code> et <code>.env</code>.</li>
+        <li><b>Ajoute le jeton MCP dans <code>.env</code></b> : <code>FREEFALL_MCP_TOKEN=</code> suivi d'au moins 32 caractères sans espace. Optionnel : <code>FREEFALL_MCP_URL=http://127.0.0.1:8766/mcp</code> et <code>FREEFALL_BIN=</code> chemin vers <code>freefall</code> si la commande n'est pas dans le PATH.</li>
+        <li><b>Lance Freefall</b> (ou <code>freefall serve</code>) puis <b>double-clique <code>Freefall-PC.cmd</code></b>. Il se met à jour tout seul et démarre <code>freefall mcp --http 127.0.0.1:8766</code> si besoin. Reviens ici : l'état passe à « Agent Freefall en ligne ».</li>
+      </ol>
+      <div class="sk-onboarding-bas">
+        <a class="sk-bouton-lien" href="/Freefall-PC.cmd" download>Télécharger Freefall-PC.cmd</a>
+        <a class="sk-lien-discret" href="/freefall-pc.py" download>freefall-pc.py seul</a>
+        <button class="sk-bouton-discret" id="ff-verifier" type="button">Vérifier</button>
+      </div>
+      <p class="sk-onboarding-note">Tout reste entre ton PC et JARVIS : le pont parle au serveur MCP local de Freefall (127.0.0.1). Freefall garde son propre garde-fou (confirmation avant envoi, suppression, paiement) et Échap ×2 arrête tout. « drive » n'est permis que si tu l'as autorisé dans Freefall.</p>
+    </div>
+
+    <form class="sk-depart" id="ff-depart">
+      <label class="sk-invisible" for="ff-objectif">Que dois-je faire avec Freefall ?</label>
+      <textarea id="ff-objectif" rows="2" autocomplete="off" autocapitalize="sentences" placeholder="Que dois-je confier à Freefall ? Ex. cherche un resto italien près de la gare et note son adresse"></textarea>
+      <div class="ff-modes" role="group" aria-label="Mode de Freefall">
+        <button type="button" class="ff-mode actif" data-mode="">Mode de l'app</button>
+        <button type="button" class="ff-mode" data-mode="dry-run">Dry-run</button>
+        <button type="button" class="ff-mode" data-mode="background">Background</button>
+        <button type="button" class="ff-mode" data-mode="drive">Drive</button>
+        <button type="button" class="ff-mode" data-mode="guide">Guide</button>
+      </div>
+      <div class="sk-depart-bas">
+        <button class="sk-mic" id="ff-mic" type="button" title="Parler" aria-label="Parler">🎤</button>
+        <span class="sk-depart-aide">Entrée pour lancer · Maj+Entrée pour un retour à la ligne</span>
+        <button class="sk-lancer" type="submit">Lancer avec Freefall</button>
+      </div>
+    </form>
+    <p class="ff-aide-modes">Dry-run montre ce qu'il ferait sans rien cliquer · Background agit dans l'app sans bouger ta souris · Drive utilise ta vraie souris · Guide montre et explique sans jamais agir.</p>
+
+    <div class="sk-idees" id="ff-idees">
+      <button type="button">Ouvre le navigateur et cherche les horaires du cinéma</button>
+      <button type="button">Montre-moi où cliquer pour imprimer cette page (mode Guide)</button>
+      <button type="button">Range les fichiers de mon bureau dans des dossiers</button>
+      <button type="button">Remplis ce formulaire sans l'envoyer</button>
+    </div>
+
+    <div class="ff-raccourcis" id="ff-raccourcis" hidden>
+      <button type="button" class="sk-bouton-discret" id="ff-ouvrir">Ouvrir le tableau de bord Freefall</button>
+    </div>
+  </section>
+
+  <section class="sk-live" id="ff-live" hidden>
+    <div class="ff-barre">
+      <div class="ff-barre-etat"><b id="ff-barre-etat">Freefall</b><span id="ff-mode-badge" class="ff-badge-mode">mode inconnu</span></div>
+      <div class="ff-barre-boutons">
+        <button type="button" id="ff-observer">👁 Observer l'écran</button>
+        <button type="button" id="ff-stop">■ Arrêter</button>
+        <button type="button" id="ff-diagnostic">🩺 Diagnostic</button>
+        <button type="button" id="ff-nouvelle">＋ Nouvelle tâche</button>
+      </div>
+    </div>
+
+    <div class="ff-grille">
+      <div class="ff-colonne-ecran">
+        <div class="sk-scene">
+          <div class="sk-ecran ff-ecran" id="ff-ecran" data-statut="idle">
+            <img id="ff-image" alt="Dernière capture d'écran vue par Freefall" />
+            <div class="sk-voile-vide" id="ff-voile-vide"><span>Freefall n'a pas encore envoyé de capture.<br />Clique sur « Observer l'écran ».</span></div>
+            <div class="sk-live-badge" id="ff-badge"><i></i>ÉCRAN FREEFALL</div>
+            <div class="sk-statut-pc" id="ff-ecran-meta">En attente d'observation</div>
+          </div>
+        </div>
+        <div class="ff-taches-bloc">
+          <div class="ff-sous-titre"><h3>Tâches Freefall</h3><button type="button" class="ff-mini" id="ff-rafraichir-taches">Actualiser</button></div>
+          <div id="ff-taches-liste" class="ff-liste-taches"><p class="ff-vide">Aucune tâche chargée. « Actualiser » interroge Freefall.</p></div>
+        </div>
+      </div>
+
+      <div class="ff-colonne-outils">
+        <div class="ff-carte">
+          <h3>Tout ce que Freefall sait faire</h3>
+          <details class="ff-outil" open>
+            <summary>Agir — lignes de commande <span class="ff-aide">(freefall_act)</span></summary>
+            <textarea id="ff-lignes" rows="3" spellcheck="false" placeholder='Ex. : click 640 420
+type "bonjour"
+press enter'></textarea>
+            <div class="ff-ligne-btn"><button type="button" class="sk-bouton-discret" id="ff-agir">Exécuter les commandes</button><span class="ff-aide">Passe par le garde-fou Freefall. Coordonnées en pixels de la capture.</span></div>
+          </details>
+          <details class="ff-outil">
+            <summary>Décider — questions sur l'écran <span class="ff-aide">(freefall_decide)</span></summary>
+            <div class="ff-grille-champs">
+              <label>Nom <input id="ff-dec-nom" type="text" value="q1" /></label>
+              <label>Type
+                <select id="ff-dec-kind"><option value="predicate">predicate (vrai/faux)</option><option value="choice">choice (choix)</option><option value="score">score</option></select>
+              </label>
+            </div>
+            <label class="ff-plein">Question posée au modèle
+              <input id="ff-dec-instructions" type="text" placeholder="Ex. : la page est-elle chargée ?" />
+            </label>
+            <div class="ff-grille-champs">
+              <label>Options (séparées par des virgules, pour choice)<input id="ff-dec-options" type="text" placeholder="oui, non, peut-être" /></label>
+              <label>Niveaux 2 à 10 (pour score)<input id="ff-dec-levels" type="number" min="2" max="10" placeholder="5" /></label>
+            </div>
+            <div class="ff-ligne-btn"><button type="button" class="sk-bouton-discret" id="ff-decider">Poser la question</button></div>
+          </details>
+          <details class="ff-outil">
+            <summary>Pointer — un geste précis <span class="ff-aide">(freefall_point)</span></summary>
+            <input id="ff-point-instruction" type="text" placeholder='Ex. : Clique sur le bouton "Appliquer"' />
+            <div class="ff-ligne-btn"><button type="button" class="sk-bouton-discret" id="ff-pointer">Pointer</button><span class="ff-aide">Voie Dexter si FREEFALL_POINTER est configuré.</span></div>
+          </details>
+          <details class="ff-outil">
+            <summary>Mode de Freefall <span class="ff-aide">(freefall_set_mode)</span></summary>
+            <div class="ff-grille-champs">
+              <label>Mode
+                <select id="ff-mode-select">
+                  <option value="dry-run">dry-run — montre sans agir</option>
+                  <option value="background">background — agit dans l'app</option>
+                  <option value="drive">drive — vraie souris et clavier</option>
+                  <option value="guide">guide — montre et explique</option>
+                </select>
+              </label>
+            </div>
+            <div class="ff-ligne-btn"><button type="button" class="sk-bouton-discret" id="ff-mode">Changer le mode</button><span class="ff-aide">Seulement quand Freefall est au repos ; seul Freefall peut autoriser « drive ».</span></div>
+          </details>
+          <details class="ff-outil">
+            <summary>Capacités MCP et modèles <span class="ff-aide">(freefall_capacites, freefall_modeles)</span></summary>
+            <div class="ff-ligne-btn">
+              <button type="button" class="sk-bouton-discret" id="ff-capacites">Lister les outils MCP</button>
+              <button type="button" class="sk-bouton-discret" id="ff-modeles">Voir les modèles</button>
+            </div>
+            <p class="ff-aide" id="ff-infos-mcp">—</p>
+          </details>
+        </div>
+        <div class="ff-carte">
+          <h3>Résultat</h3>
+          <pre id="ff-resultat" class="ff-resultat">Rien pour le moment.</pre>
+        </div>
+      </div>
+    </div>
+
+    <div class="ff-carte ff-journal-bloc">
+      <div class="ff-sous-titre"><h3>Journal des appels</h3><span class="ff-aide" id="ff-journal-aide"></span></div>
+      <div id="ff-journal" class="ff-journal"><p class="ff-vide">Aucun appel.</p></div>
+    </div>
+    <p class="ff-note-bas">Freefall est un projet libre (MIT) de Walid Boulanouar : <a href="https://github.com/walidboulanouar/freefall" target="_blank" rel="noopener">github.com/walidboulanouar/freefall</a>. JARVIS n'envoie aucune image ailleurs qu'au serveur MCP local de ton PC ; Freefall décide seul du modèle qui reçoit l'écran.</p>
+  </section>
+</main>
+
+<div class="sk-toast" id="ff-toast" hidden></div>
+<script src="/freefall.js?v=198"></script>
+</body>
+</html>

@@ -1,0 +1,134 @@
+/* JARVIS Freefall — complete la coquille Skydive pour le tableau de bord. */
+.ff-page [hidden] { display: none !important; }
+.ff-page .sk-live { display: block; }
+.ff-page .sk-main { max-width: 1180px; }
+.ff-logo { background: linear-gradient(145deg, #3b6ea5, #264a73); box-shadow: 0 4px 14px rgba(38, 74, 115, 0.28); }
+.ff-page .sk-kicker { color: #3b6ea5; }
+.ff-page .sk-orb::before { background: radial-gradient(circle at 50% 40%, #eef5ff 0%, #b9d3ef 38%, rgba(59, 110, 165, 0.14) 72%, transparent 100%); box-shadow: 0 0 34px rgba(59, 110, 165, 0.26); }
+.ff-page .sk-orb-noyau { background: #3b6ea5; box-shadow: 0 0 14px rgba(59, 110, 165, 0.65); }
+.ff-page .sk-orb-anneau { border-color: rgba(59, 110, 165, 0.26); }
+.ff-page .sk-orb-anneau.a2 { border-color: rgba(59, 110, 165, 0.36); }
+.ff-page .sk-orb-anneau.a3 { border-color: rgba(59, 110, 165, 0.18); }
+.ff-page .sk-bouton-lien { background: #3b6ea5; }
+.ff-page .sk-bouton-lien:hover { background: #264a73; }
+.ff-page .sk-lancer { background: #3b6ea5; box-shadow: 0 6px 18px rgba(59, 110, 165, 0.28); }
+.ff-page .sk-lancer:hover { background: #264a73; }
+.ff-page .sk-mic.ecoute { background: #3b6ea5; border-color: #3b6ea5; }
+.ff-page .sk-etat[data-etat="travail"] { color: #264a73; border-color: rgba(59, 110, 165, 0.3); background: #eaf2fa; }
+.ff-page .sk-etat[data-etat="travail"] i { background: #3b6ea5; }
+.ff-page .sk-etat[data-etat="on"] { color: #2f6a4d; border-color: rgba(47, 106, 77, 0.25); background: #f0f8f3; }
+.ff-page .sk-etat[data-etat="on"] i { background: #3d7a57; }
+
+/* Modes sous le champ de tache */
+.ff-modes { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 4px 2px; }
+.ff-mode {
+  border: 1px solid var(--trait, #e7e3d9); background: #fff; color: var(--doux, #6f6b62);
+  border-radius: 999px; padding: 5px 11px; font-size: 11.5px; line-height: 1.2; cursor: pointer;
+}
+.ff-mode:hover { border-color: rgba(59, 110, 165, 0.4); color: var(--texte, #1f1e1d); }
+.ff-mode.actif { background: #eaf2fa; border-color: rgba(59, 110, 165, 0.45); color: #264a73; font-weight: 600; }
+.ff-aide-modes { margin: 10px auto 0; max-width: 640px; font-size: 11px; color: var(--faible, #9a958a); line-height: 1.5; text-align: center; }
+.ff-raccourcis { margin-top: 16px; text-align: center; }
+
+/* Barre du tableau de bord */
+.ff-barre {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  background: #fff; border: 1px solid var(--trait, #e7e3d9); border-radius: 16px; padding: 10px 12px;
+  margin-bottom: 14px; box-shadow: 0 10px 26px rgba(31, 30, 29, 0.04);
+}
+.ff-barre-etat { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ff-barre-etat b { font-size: 13px; }
+.ff-badge-mode {
+  font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 700;
+  color: #264a73; background: #eaf2fa; border: 1px solid rgba(59, 110, 165, 0.22); border-radius: 999px; padding: 3px 8px;
+}
+.ff-barre-boutons { display: flex; flex-wrap: wrap; gap: 6px; }
+.ff-barre-boutons button {
+  border: 1px solid var(--trait-fort, #d9d4c7); background: #fff; color: var(--texte, #1f1e1d);
+  border-radius: 999px; padding: 7px 12px; font-size: 12px; line-height: 1.2; cursor: pointer;
+}
+.ff-barre-boutons button:hover { background: var(--surface-2, #f0eee6); }
+#ff-stop { color: var(--rouge, #b4453a); border-color: rgba(180, 69, 58, 0.32); }
+#ff-stop:hover { background: #fdf1ef; }
+button:disabled { opacity: 0.55; cursor: wait; }
+
+/* Grille principale */
+.ff-grille { display: grid; grid-template-columns: minmax(0, 1.28fr) minmax(300px, 0.92fr); gap: 16px; align-items: start; }
+.ff-colonne-ecran, .ff-colonne-outils { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.ff-ecran { aspect-ratio: 16 / 9; }
+.ff-ecran .sk-voile-vide span { display: block; }
+.ff-ecran .sk-voile-vide span::before { display: none; }
+.ff-ecran .sk-live-badge i { background: #3b6ea5; box-shadow: 0 0 0 3px rgba(59, 110, 165, 0.2); }
+.ff-taches-bloc, .ff-carte {
+  background: #fff; border: 1px solid var(--trait, #e7e3d9); border-radius: 16px; padding: 13px 15px;
+  box-shadow: 0 10px 28px rgba(31, 30, 29, 0.04); min-width: 0;
+}
+.ff-carte h3, .ff-taches-bloc h3 { margin: 0 0 8px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--doux, #6f6b62); }
+.ff-sous-titre { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ff-sous-titre h3 { margin-bottom: 4px; }
+.ff-mini {
+  border: 1px solid var(--trait, #e7e3d9); background: var(--fond, #faf9f5); color: var(--texte, #1f1e1d);
+  border-radius: 999px; padding: 4px 10px; font-size: 11px; cursor: pointer;
+}
+.ff-mini:hover { background: var(--surface-2, #f0eee6); }
+.ff-vide { margin: 4px 0; font-size: 12px; color: var(--faible, #9a958a); }
+.ff-liste-taches { display: flex; flex-direction: column; gap: 7px; max-height: 260px; overflow-y: auto; }
+.ff-tache {
+  border: 1px solid var(--trait, #eeeae0); border-radius: 11px; padding: 8px 10px; background: #fdfcfa;
+  font-size: 12.5px; line-height: 1.45;
+}
+.ff-tache b { font-size: 12.5px; }
+.ff-tache .ff-tache-etat {
+  display: inline-block; margin-left: 6px; font-size: 10px; font-weight: 700; letter-spacing: 0.06em;
+  text-transform: uppercase; border-radius: 999px; padding: 2px 7px; background: #eef2f6; color: #3c4a5a;
+}
+.ff-tache[data-etat="done"] .ff-tache-etat, .ff-tache[data-etat="completed"] .ff-tache-etat { background: #eaf5ee; color: #2f6a4d; }
+.ff-tache[data-etat="stopped"] .ff-tache-etat { background: #fbeceb; color: #a23a30; }
+.ff-tache[data-etat="needs_input"] .ff-tache-etat { background: #fff4e3; color: #96601a; }
+.ff-tache small { display: block; color: var(--doux, #6f6b62); margin-top: 3px; font-size: 11.5px; }
+.ff-tache pre { margin: 5px 0 0; font-size: 11px; white-space: pre-wrap; word-break: break-word; color: #3c4a5a; }
+
+/* Outils */
+.ff-outil { border-top: 1px solid var(--trait, #eeeae0); padding: 9px 0 3px; }
+.ff-outil:first-of-type { border-top: 0; padding-top: 2px; }
+.ff-outil summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--texte, #1f1e1d); line-height: 1.4; }
+.ff-outil summary .ff-aide { font-weight: 400; }
+.ff-outil textarea, .ff-outil input, .ff-outil select {
+  width: 100%; margin-top: 7px; border: 1px solid var(--trait, #e7e3d9); border-radius: 9px;
+  background: var(--fond, #faf9f5); padding: 7px 9px; font-size: 12.5px; color: var(--texte, #1f1e1d);
+  outline: none; font-family: inherit;
+}
+.ff-outil textarea { font-family: var(--code, ui-monospace, Consolas, monospace); resize: vertical; }
+.ff-outil input:focus, .ff-outil select:focus, .ff-outil textarea:focus { border-color: rgba(59, 110, 165, 0.5); background: #fff; }
+.ff-grille-champs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ff-grille-champs label, .ff-plein { display: block; font-size: 11px; color: var(--doux, #6f6b62); margin-top: 7px; }
+.ff-grille-champs label input, .ff-grille-champs label select { margin-top: 3px; }
+.ff-plein input { margin-top: 3px; }
+.ff-ligne-btn { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.ff-aide { font-size: 11px; color: var(--faible, #9a958a); line-height: 1.45; }
+.ff-resultat {
+  margin: 0; max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  background: #0f1726; color: #dbe7f5; border-radius: 11px; padding: 10px 12px;
+  font-family: var(--code, ui-monospace, Consolas, monospace); font-size: 11.5px; line-height: 1.5;
+}
+.ff-journal-bloc { margin-top: 14px; }
+.ff-journal { display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow-y: auto; }
+.ff-appel { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: baseline; font-size: 12px; line-height: 1.4; }
+.ff-appel time { color: var(--faible, #9a958a); font-size: 10.5px; white-space: nowrap; }
+.ff-appel code { font-family: var(--code, ui-monospace, Consolas, monospace); font-size: 11px; color: #264a73; }
+.ff-appel .ff-statut { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--doux, #6f6b62); }
+.ff-appel[data-statut="erreur"] .ff-statut { color: #a23a30; }
+.ff-appel[data-statut="fait"] .ff-statut { color: #2f6a4d; }
+.ff-appel p { grid-column: 2 / -1; margin: 0; color: var(--doux, #6f6b62); font-size: 11.5px; word-break: break-word; }
+.ff-note-bas { margin: 16px auto 0; max-width: 760px; text-align: center; font-size: 11px; line-height: 1.55; color: var(--faible, #9a958a); }
+.ff-note-bas a { color: inherit; }
+
+@media (max-width: 900px) {
+  .ff-grille { grid-template-columns: 1fr; }
+}
+@media (max-width: 520px) {
+  .ff-grille-champs { grid-template-columns: 1fr; }
+  .ff-modes { padding-left: 0; padding-right: 0; }
+  .ff-mode { font-size: 11px; padding: 5px 9px; }
+  .ff-barre-boutons button { padding: 6px 10px; font-size: 11.5px; }
+}

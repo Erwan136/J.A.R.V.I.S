@@ -1,6 +1,7 @@
 import { griffin } from "@winding-labs/griffin";
 import { espaceAction, espaceExecuter, espacePreparer, routinesExecuter, poulsEspace, pcPrendre, pcResultat, relaisClaude, pcEnLigne, pcNoterVu, ATTENTE_CLAUDE_MS, agentCapture, agentCapturesLire, agentCaptureSupprimer, commandeDirecte, intentionLocale, reponseLocale, ESPACE_OUTILS, CONSIGNE_ESPACE } from "./espace_serveur.js";
 import { skydiveAction, skydiveAgent } from "./skydive.js";
+import { freefallAction, freefallAgent, freefallExecuter } from "./freefall.js";
 import { CATALOGUE } from "./catalogue.js";
 import * as dim from "./dimensions.js";
 import * as agents from "./agents.js";
@@ -601,7 +602,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v197";
+const VERSION = "v198";
 // Phrases d'attente : le client precharge leur voix pour qu'elles sortent
 // instantanement (memes textes dans public/index.html).
 export const ACK_RECHERCHE = "Je suis en train de rechercher ça sur le net, Monsieur.";
@@ -712,7 +713,7 @@ const CHEMINS_PUBLICS = new Set([
 const PREFIXES_PUBLICS = ["/icons/", "/polices/"];
 // Fichiers d'installation de l'agent PC : aucun secret dedans, ils doivent
 // pouvoir se telecharger depuis PowerShell sans session navigateur.
-const TELECHARGEMENTS_PUBLICS = new Set(["/agent-pc.py", "/Agent-PC.cmd", "/skydive-pc.py", "/Skydive-PC.cmd"]);
+const TELECHARGEMENTS_PUBLICS = new Set(["/agent-pc.py", "/Agent-PC.cmd", "/skydive-pc.py", "/Skydive-PC.cmd", "/freefall-pc.py", "/Freefall-PC.cmd"]);
 
 function cheminPublic(chemin) {
   return CHEMINS_PUBLICS.has(chemin) || PREFIXES_PUBLICS.some((p) => chemin.startsWith(p));
@@ -5398,7 +5399,7 @@ const OUTILS = [{
 // garde tous les outils.
 const OUTILS_VIF = [{
   functionDeclarations: OUTILS[0].functionDeclarations.filter((d) =>
-    d.name.startsWith("espace_") || d.name === "action_pc" || d.name === "skydive"
+    d.name.startsWith("espace_") || d.name === "action_pc" || d.name === "skydive" || d.name === "freefall"
     || ["recherche_web", "actualites", "meteo", "vent_lancieux", "marees", "fenetre_session",
       "creer_evenement", "annuler_evenement", "gmail_ouvrir", "gmail_lire", "gmail_chercher", "gmail_brouillon",
       "gmail_supprimer", "envoyer_mail", "lire_site", "drive_chercher", "drive_lire",
@@ -5774,6 +5775,11 @@ async function executerOutil(nom, args, env, attente) {
     if (!/^erreur espace/i.test(String(res || ""))) skydiveLancee = true;
     return res;
   }
+  if (nom === "freefall") {
+    const res = await freefallExecuter({ env }, a0);
+    if (!/^Freefall n'est pas joignable/i.test(String(res || ""))) freefallLancee = true;
+    return res;
+  }
   try {
     if (nom === "recherche_web") {
       const r = await rechercheWeb(a0.question || "", env, attente);
@@ -6032,6 +6038,8 @@ let dernierModeleUtilise = "";
 // Vrai quand l'outil skydive vient de lancer une session dans ce tour : la page
 // ouvre alors Skydive toute seule a la fin de la reponse.
 let skydiveLancee = false;
+// Meme chose pour Freefall (agent ecran open source).
+let freefallLancee = false;
 
 // Modele de Skydive : le principal d'abord (il voit l'image), le leger en
 // secours si Flash est sature ou en quota.
@@ -7424,6 +7432,29 @@ async function gererRequete(request, env, execution) {
         return json(await skydiveAgent({ env }, o, {
           appelModele: (corps) => appelModeleSkydive(env, corps, attente),
         }));
+      } catch (e) {
+        return json({ erreur: erreurDouce(e) }, 502);
+      }
+    }
+
+    // Freefall : la page /freefall et le chat envoient des outils MCP ; le pont
+    // freefall_pc.py sur le PC (cle machine) les execute en local et renvoie
+    // le resultat et les captures d'ecran.
+    if (url.pathname === "/freefall" && request.method === "POST") {
+      try {
+        const o = await request.json().catch(() => ({}));
+        return json(await freefallAction({ env }, o));
+      } catch (e) {
+        return json({ erreur: erreurDouce(e) }, 502);
+      }
+    }
+
+    if (url.pathname === "/freefall/agent") {
+      try {
+        if (!(await jetonMachineValide(request, url, env))) return json({ erreur: "cle invalide" }, 401);
+        if (request.method !== "POST") return json({ erreur: "methode inconnue" }, 405);
+        const o = await request.json().catch(() => ({}));
+        return json(await freefallAgent({ env }, o));
       } catch (e) {
         return json({ erreur: erreurDouce(e) }, 502);
       }
@@ -9195,6 +9226,7 @@ async function gererRequete(request, env, execution) {
               etatChat.canal = canal;
               etatChat.erreur = null;
               skydiveLancee = false;
+              freefallLancee = false;
               envoie({ debut: true });
               // Un signe de vie regulier : la page ne doit jamais croire que
               // c'est fini pendant que le modele travaille.
@@ -9297,8 +9329,9 @@ async function gererRequete(request, env, execution) {
                 const pDelai = traceServeur(env, "delai", "total=" + (Date.now() - debutRequete) + "ms contexte=" + (journalDelais.contexte || 0) + "ms modele=" + (journalDelais.modele || 0) + "ms " + (dernierModeleUtilise || ""));
                 if (attente) attente(pDelai); else await pDelai;
                 await budgetAjouter(env, texte, reponse);
-                envoie({ fin: true, reponse, pourquoi: await pourquoiReponse(env), skydive: skydiveLancee });
+                envoie({ fin: true, reponse, pourquoi: await pourquoiReponse(env), skydive: skydiveLancee, freefall: freefallLancee });
                 skydiveLancee = false;
+                freefallLancee = false;
                 const taches = [
                   filEcrire(env, canal, "user", texte),
                   filEcrire(env, canal, "assistant", reponse),
@@ -9315,8 +9348,9 @@ async function gererRequete(request, env, execution) {
                 if (estErreurQuota(e)) {
                   const doux = messageQuota();
                   envoie({ t: (aParle ? "\n\n" : "") + doux });
-                  envoie({ fin: true, reponse: doux, pourquoi: await pourquoiReponse(env), skydive: skydiveLancee });
+                  envoie({ fin: true, reponse: doux, pourquoi: await pourquoiReponse(env), skydive: skydiveLancee, freefall: freefallLancee });
                   skydiveLancee = false;
+                  freefallLancee = false;
                 } else {
                   envoie({ erreur: erreurDouce(e) });
                 }

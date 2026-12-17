@@ -15,6 +15,7 @@
   "shortcuts": [
     { "name": "Parler à JARVIS", "short_name": "Parler", "url": "/?demande=1", "icons": [{ "src": "icons/logo-jarvis-192.png", "sizes": "192x192" }] },
     { "name": "Brief du matin", "short_name": "Brief", "url": "/?vue=brief", "icons": [{ "src": "icons/logo-jarvis-192.png", "sizes": "192x192" }] },
-    { "name": "Veille", "short_name": "Veille", "url": "/?veille=1", "icons": [{ "src": "icons/logo-jarvis-192.png", "sizes": "192x192" }] }
+    { "name": "Veille", "short_name": "Veille", "url": "/?veille=1", "icons": [{ "src": "icons/logo-jarvis-192.png", "sizes": "192x192" }] },
+    { "name": "Freefall", "short_name": "Freefall", "url": "/freefall", "icons": [{ "src": "icons/logo-jarvis-192.png", "sizes": "192x192" }] }
   ]
 }

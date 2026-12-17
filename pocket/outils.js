@@ -20,6 +20,7 @@ const DESCRIPTION = {
   espace_lister: ["lecture", "Lister les tâches, notes, projets ou dossiers."],
   action_pc: ["sensible", "Piloter le PC Windows (ouvrir, taper, volume, verrouiller, éteindre...)."],
   skydive: ["sensible", "Regarder l'écran et piloter la souris et le clavier du PC."],
+  freefall: ["sensible", "Piloter Freefall sur le PC : voir l'écran, lancer des tâches, envoyer des commandes, questions, pointeur, modes."],
   retenir_relation: ["reversible", "Retenir un lien durable entre deux choses."],
   proposer_modification: ["reversible", "Enregistrer une demande de modification du code de JARVIS."],
   creer_evenement: ["reversible", "Créer un rendez-vous dans l'agenda Google."],

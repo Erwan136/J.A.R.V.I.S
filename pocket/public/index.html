@@ -551,9 +551,9 @@
     .md { font-size: 14.5px; }
   }
 </style>
-<link rel="stylesheet" href="espace.css?v=197" />
-<link rel="stylesheet" href="coquille.css?v=197" />
-<link rel="stylesheet" href="bureau.css?v=197" />
+<link rel="stylesheet" href="espace.css?v=198" />
+<link rel="stylesheet" href="coquille.css?v=198" />
+<link rel="stylesheet" href="bureau.css?v=198" />
 </head>
 <body>
 <button id="disposition-flottant" type="button" title="mise en page de l'accueil">☷</button>
@@ -570,13 +570,13 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v197 &middot; automatique</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v198 &middot; automatique</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="matiere-bouton" type="button" title="dossiers et mes chats Gemini">Dossiers</button>
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
     <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="demander une modification de JARVIS" style="display:none">✎<i id="nb-props" hidden></i></button>
-    <a class="hud-bouton" href="/atelier_page?v=197" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
+    <a class="hud-bouton" href="/atelier_page?v=198" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
     <button class="hud-bouton" id="questionnaire-bouton" type="button" title="questionnaire de configuration">📋</button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <a class="hud-bouton" href="/agents_page" title="agents IA" style="text-decoration:none">🤖</a>
@@ -700,6 +700,7 @@
         <button type="submit" title="envoyer">➤</button>
       </form>
       <button class="pilote-action pilote-action-large" type="button" data-pilote="skydive"><span>✦</span><div><b>Skydive — je pilote ton PC</b><small>je vois ton écran en direct, je déplace la souris et je tape à ta place</small></div><i>→</i></button>
+      <button class="pilote-action pilote-action-large" type="button" data-pilote="freefall"><span>❖</span><div><b>Freefall — l'agent écran open source</b><small>voit l'écran et agit avec ton modèle, garde-fou et 4 modes</small></div><i>→</i></button>
       <div class="pilote-grille">
         <button class="pilote-action" type="button" data-pilote="ecran"><span>🖥</span><b>Voir mon écran</b><small>partage un écran, je l'analyse</small></button>
         <button class="pilote-action" type="button" data-pilote="brief"><span>☀</span><b>Brief du jour</b><small>école, tâches, priorités</small></button>
@@ -862,7 +863,7 @@
   <div class="panneau">
     <div class="panneau-tete">
       <b>Modifications du code</b>
-      <a href="/atelier_page?v=197" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
+      <a href="/atelier_page?v=198" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
       <button id="fermer-propositions" type="button" title="fermer">✕</button>
     </div>
     <form class="demande-agent" id="demande-agent">
@@ -2509,6 +2510,7 @@ async function reponseFlux(texte, image, t0, dejaOuvert, oreilleMs) {
   let ackDit = "";
   let ackParle = false;
   let skydiveLance = false;
+  let freefallLance = false;
   let pourquoiEnCours = null;
   let dernier = 0;
   let reponseLocale = false;
@@ -2567,6 +2569,7 @@ async function reponseFlux(texte, image, t0, dejaOuvert, oreilleMs) {
     }
     if (o.fin && o.pourquoi) pourquoiEnCours = o.pourquoi;
     if (o.fin && o.skydive) skydiveLance = true;
+    if (o.fin && o.freefall) freefallLance = true;
     if (o.ouvrir && !dejaOuvert) {
       dejaOuvert = true;
       try { window.open(String(o.ouvrir), "_blank"); } catch (e) { /* bloque par le navigateur */ }
@@ -2622,6 +2625,11 @@ async function reponseFlux(texte, image, t0, dejaOuvert, oreilleMs) {
   if (skydiveLance) {
     note("Skydive lancé — j'ouvre le pilote…");
     setTimeout(() => { try { location.href = "/skydive"; } catch (e) {} }, 900);
+  }
+  // L'outil freefall vient de lancer l'agent ecran open source : on ouvre son tableau de bord.
+  if (freefallLance) {
+    note("Freefall lancé — j'ouvre son tableau de bord…");
+    setTimeout(() => { try { location.href = "/freefall"; } catch (e) {} }, 900);
   }
 }
 
@@ -3105,6 +3113,7 @@ if (voilePilote) {
     if (quoi === "brief" || quoi === "jour") return piloteBrief();
     if (quoi === "verrou") { piloteEnvoyerPc("verrouiller"); return; }
     if (quoi === "skydive") { fermerPilote(); location.href = "/skydive"; return; }
+    if (quoi === "freefall") { fermerPilote(); location.href = "/freefall"; return; }
     if (quoi === "espace") { fermerPilote(); const b = document.getElementById("espace-bouton"); if (b) b.click(); }
     if (quoi === "cockpit") { window.open("/cockpit", "_blank", "noopener"); fermerPilote(); }
   }));
@@ -4783,7 +4792,7 @@ function envoyerMesure(o) {
 }
 
 // Suite d'un tour vocal une fois le texte connu (oreille en flux, en lot ou
-// locale) : veille, ordres, conversation. Extrait de traiterAudio (v197).
+// locale) : veille, ordres, conversation. Extrait de traiterAudio (v198).
 async function traiterTexte(dit, but, oreilleMs, source) {
   const suite = but === "suite";
   const tDebut = performance.now();
@@ -6373,11 +6382,11 @@ else verifierAcces();
 })();
 </script>
 <button type="button" id="jarvis-alerte-banniere" hidden style="position:fixed;right:18px;bottom:18px;z-index:99999;max-width:min(380px,calc(100vw - 36px));padding:12px 14px;border-radius:12px;background:#1c1a17;color:#f6f1e7;border:1px solid rgba(245,196,111,.45);box-shadow:0 10px 30px rgba(0,0,0,.28);font:14px/1.45 system-ui,sans-serif;text-align:left;cursor:pointer;"></button>
-<script src="flux.js?v=197"></script>
-<script src="refonte.js?v=197"></script>
-<script src="espace.js?v=197"></script>
-<script src="coquille.js?v=197"></script>
-<script src="bureau.js?v=197"></script>
+<script src="flux.js?v=198"></script>
+<script src="refonte.js?v=198"></script>
+<script src="espace.js?v=198"></script>
+<script src="coquille.js?v=198"></script>
+<script src="bureau.js?v=198"></script>
 <script>
 async function viderHistorique() {
   if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;

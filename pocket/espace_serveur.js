@@ -4,6 +4,7 @@
    Ce module est importé par worker.js et bundlé par esbuild.
    ============================================================ */
 import { skydiveAction } from "./skydive.js";
+import { freefallExecuter } from "./freefall.js";
 
 const TABLES = {
   espace_projets: ["id", "titre", "description", "statut", "echeance", "cree", "maj"],
@@ -62,7 +63,8 @@ export const CONSIGNE_ESPACE = " Tu disposes aussi de son ESPACE personnel (tach
   + " Pour automatiser ce qui revient (« chaque matin a 7h30... », « prepare tout chaque lundi... »), utilise l'outil espace_routine : il cree une routine qui execute seule des actions sur le PC a heure dite (Europe/Paris), meme quand Monsieur ne demande rien. Cree-la directement, repete l'heure et les jours dans ta reponse et indique Mon espace > Routines. Les actions sensibles (verrouiller, eteindre, redemarrer, fermer_app) sont refusees par l'outil : si Monsieur en veut une dans une routine, dis-lui de la creer dans Mon espace > Routines (bouton Nouvelle routine). Si le PC est eteint, les actions partent a son prochain demarrage."
   + " Pour lire ce que Monsieur vient de copier (« resume ce que j'ai copie »), appelle action_pc avec action lire_presse_papier : le texte copie revient dans la reponse de l'outil ; reponds seulement d'apres ce texte."
   + " Pour une question vraiment difficile (raisonnement, explication, comparaison), tu peux consulter Claude Code installe sur le PC de Monsieur avec action_pc, action claude_question, cible = la question complete avec le contexte utile : c'est l'abonnement Claude Code de Monsieur, le PC doit etre allume et la reponse prend 10 a 50 secondes. La reponse de Claude revient dans le resultat de l'outil ; reponds ensuite d'apres elle, sans l'inventer ni la contredire. Ne l'utilise pas pour les taches simples, et jamais si Monsieur demande d'aller sur Internet ou d'agir sur son PC."
-  + " Pour FAIRE une vraie tache sur son PC (ranger des fichiers, remplir un formulaire, repondre a un mail, construire quelque chose, ou lui MONTRER ou cliquer), utilise l'outil skydive : JARVIS regarde l'ecran en direct et pilote la souris et le clavier, et Monsieur suit et confirme les actions sensibles dans la page Skydive. Dis-le en une phrase simple quand tu lances Skydive.";
+  + " Pour FAIRE une vraie tache sur son PC (ranger des fichiers, remplir un formulaire, repondre a un mail, construire quelque chose, ou lui MONTRER ou cliquer), utilise l'outil skydive : JARVIS regarde l'ecran en direct et pilote la souris et le clavier, et Monsieur suit et confirme les actions sensibles dans la page Skydive. Dis-le en une phrase simple quand tu lances Skydive."
+  + " Pour l'agent ecran open source Freefall (installe sur le PC, serveur MCP local, modeles au choix, modes dry-run/background/drive/guide), utilise l'outil freefall : action=tache avec texte et mode pour lancer une mission, voir pour observer l'ecran et ses taches, taches/statut pour suivre, agir pour des lignes de commande precises, decider pour poser des questions fermees sur l'ecran, pointer pour designer un element, stop pour arreter, mode pour changer de mode, diagnostic/capacites/modeles pour l'etat. Prefere freefall quand Monsieur le nomme ou veut choisir le mode ou le modele ; sinon garde skydive. La page Freefall s'ouvre pour suivre et arreter.";
 
 export async function reamenagerEspace(env) {
   const sql = env.DB;
@@ -207,6 +209,23 @@ export const ESPACE_OUTILS = [
         vitesse: { type: "STRING", enum: ["lent", "normal", "rapide"], description: "Vitesse du curseur : lent, normal (defaut) ou rapide" },
       },
       required: ["objectif"],
+    },
+  },
+  {
+    name: "freefall",
+    description: "Pilote Freefall, l'agent ecran open source installe sur le PC de Monsieur (https://github.com/walidboulanouar/freefall) via son serveur MCP local : il voit l'ecran et agit avec le modele choisi, avec son propre garde-fou (confirmation avant envoi, suppression, paiement) et quatre modes (dry-run, background, drive, guide). Utilise cet outil quand Monsieur nomme Freefall, demande un de ses modes, ou veut observer l'ecran, lancer une tache, suivre ou lister les taches, envoyer des commandes precises (click, type, press, scroll, open...), poser une question fermee sur l'ecran (predicat, choix, score), pointer un element, arreter, changer de mode, ou verifier Freefall (diagnostic, capacites, modeles). La page Freefall s'ouvre pour suivre la capture, les taches et arreter.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        action: { type: "STRING", enum: ["tache", "voir", "taches", "statut", "agir", "decider", "pointer", "stop", "mode", "etat", "capacites", "modeles"], description: "tache (defaut) pour lancer une mission, voir pour observer l'ecran, taches/statut pour suivre, agir pour des lignes de commande, decider pour des questions fermees, pointer pour designer un element, stop pour arreter, mode pour changer de mode, etat/diagnostic, capacites, modeles" },
+        texte: { type: "STRING", description: "Pour action=tache : la mission complete a confier a Freefall, avec le contexte utile" },
+        mode: { type: "STRING", enum: ["dry-run", "background", "drive", "guide"], description: "Mode Freefall (optionnel pour une tache, obligatoire pour action=mode). dry-run montre sans agir, background agit dans l'app, drive utilise la vraie souris (accord requis dans Freefall), guide montre et explique" },
+        id: { type: "INTEGER", description: "Pour action=statut : identifiant numerique de la tache Freefall" },
+        lignes: { type: "STRING", description: "Pour action=agir : lignes de commande Freefall, une par ligne (click X Y, type \"texte\", press enter, scroll X Y DX DY, open \"Safari\", wait MS, done \"resume\"...)" },
+        questions: { type: "ARRAY", description: "Pour action=decider : 1 a 8 questions fermees sur l'ecran", items: { type: "OBJECT", properties: { name: { type: "STRING" }, kind: { type: "STRING", enum: ["predicate", "choice", "score"] }, instructions: { type: "STRING" }, options: { type: "ARRAY", items: { type: "STRING" } }, levels: { type: "INTEGER" } }, required: ["instructions"] } },
+        instruction: { type: "STRING", description: "Pour action=pointer : le geste court a confier au pointeur (ex. : Clique sur le bouton Appliquer)" },
+      },
+      required: ["action"],
     },
   },
 ];
@@ -1122,6 +1141,13 @@ async function outilSkydive(ctx, a) {
     + " La page Skydive s'ouvre : Monsieur y suit chaque etape et confirme les actions sensibles. Dis-lui en une phrase simple que Skydive commence.";
 }
 
+async function outilFreefall(ctx, a) {
+  const args = a && typeof a === "object" ? a : {};
+  const action = String(args.action || "tache").trim().toLowerCase();
+  const sortie = await freefallExecuter(ctx, Object.assign({}, args, { action }));
+  return String(sortie || "Freefall n'a rien renvoye.").slice(0, 8000);
+}
+
 export async function espaceExecuter(ctx, nom, args) {
   try {
     await espacePreparer(ctx);
@@ -1134,6 +1160,7 @@ export async function espaceExecuter(ctx, nom, args) {
     if (nom === "espace_objectif") return await outilObjectif(ctx, a);
     if (nom === "espace_routine") return await outilRoutine(ctx, a);
     if (nom === "skydive") return await outilSkydive(ctx, a);
+    if (nom === "freefall") return await outilFreefall(ctx, a);
     if (nom === "action_pc") {
       if (texte(a.action, 40) === "claude_question") {
         const rel = await relaisClaude(ctx, a.cible, ATTENTE_CLAUDE_OUTIL_MS);
