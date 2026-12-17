@@ -32,7 +32,19 @@ export { marees, fenetreSession, demandeMarees, envoyerPush, recherchePrevue, ve
 
 // Jeton interne, tire au demarrage de l'isolate : il permet a /voice d'appeler
 // /ask sans repasser par le mot de passe, sans jamais sortir du Worker.
-const SECRET_INTERNE = (typeof crypto !== "undefined" && crypto.randomUUID) ? crypto.randomUUID() : "interne-" + Math.random().toString(36).slice(2);
+// Genere paresseusement : Cloudflare interdit les operations aleatoires dans
+// la portee globale d'un Worker (erreur 10021 au deploiement).
+let SECRET_INTERNE = "";
+function secretInterne() {
+  if (!SECRET_INTERNE) {
+    try {
+      SECRET_INTERNE = (typeof crypto !== "undefined" && crypto.randomUUID) ? crypto.randomUUID() : "interne-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+    } catch (e) {
+      SECRET_INTERNE = "interne-" + Date.now().toString(36);
+    }
+  }
+  return SECRET_INTERNE;
+}
 
 // Ligne dure, partagee par tous les modes : pas de flagornerie, un verdict
 // honnete sur ce qui est possible, et une vraie recherche avant de conclure.
@@ -7253,7 +7265,7 @@ async function gererRequete(request, env, execution) {
 
     // Porte d'entree : sans session ni cle machine, une page renvoie vers la
     // connexion et une API repond 401.
-    const parInterne = request.headers.get("X-Jarvis-Interne") === SECRET_INTERNE;
+    const parInterne = request.headers.get("X-Jarvis-Interne") === secretInterne();
     const parClaude = url.pathname === "/ask" && request.method === "POST" && await cleClaudeValide(request, env);
     if (!parClaude && !parInterne && !cheminPublic(url.pathname) && !telechargementPublic(request, url.pathname) && !(await accesAutorise(request, url, env))) {
       if (estNavigation(request)) {
@@ -7272,7 +7284,7 @@ async function gererRequete(request, env, execution) {
       return await gererVoix(request, env, execution, {
         repondre: (corps) => gererRequete(new Request("https://jarvis.interne/ask?fmt=flux", {
           method: "POST",
-          headers: { "Content-Type": "application/json", "X-Jarvis-Interne": SECRET_INTERNE },
+          headers: { "Content-Type": "application/json", "X-Jarvis-Interne": secretInterne() },
           body: JSON.stringify(corps),
         }), env, execution),
         tts: (texte, e, opts) => demanderTts(texte, e, { fish: demanderAFish, ...(opts || {}) }),
