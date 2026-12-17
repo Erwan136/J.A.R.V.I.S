@@ -582,7 +582,7 @@ test("page v200 : flux.js et refonte.js charges, mesures, reessai, presence, wak
   assert.match(page, /const SILENCE_MS = 380;/);
   assert.doesNotMatch(page, /\?v=(?!200|1\.0)\d+/);
 
-  assert.match(sw, /jarvis-coquille-v84/);
+  assert.match(sw, /jarvis-coquille-v85/);
   assert.match(sw, /\/flux\.js\?v=200/);
   assert.match(sw, /\/refonte\.js\?v=200/);
   assert.match(sw, /voice\|/);

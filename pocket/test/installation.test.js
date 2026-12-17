@@ -196,7 +196,7 @@ test("v189 : oreille rapide (Groq d'abord) et secours vocal masculin", () => {
   assert.match(page, /if \(reste\.length > 90\)/, "les phrases sont coupees plus court pour parler plus vite");
   assert.match(page, /if \(cle\.length > 95\)/, "une phrase longue poussee d'un bloc est aussi coupee");
   assert.match(page, /if \(!ctxDecodage\) ctxDecodage = new Ctx\(\);/, "le contexte audio de transcription est reutilise");
-  assert.match(sw, /jarvis-coquille-v84/);
+  assert.match(sw, /jarvis-coquille-v85/);
   assert.doesNotMatch(page, /v=188/);
 });
 
@@ -306,7 +306,7 @@ test("v180 : l'agent PC v2, la confirmation et les actions etendues sont branche
   assert.match(page, /Télécharger agent_pc\.py \(v5\)/);
   assert.match(worker, /name: "gmail_ouvrir"/);
   assert.match(worker, /name: "gmail_brouillon"/);
-  assert.match(sw, /jarvis-coquille-v84/);
+  assert.match(sw, /jarvis-coquille-v85/);
   assert.doesNotMatch(page, /v=179/);
 });
 
@@ -337,7 +337,7 @@ test("v181 : JARVIS pilote le navigateur (agent PC v3, outils, interface)", () =
   assert.match(page, /data-pc="nav_onglet" data-cible="nouveau"/);
   assert.match(page, /id="pilote-nav-form"/);
   assert.match(page, /id="pilote-clique-form"/);
-  assert.match(sw, /jarvis-coquille-v84/);
+  assert.match(sw, /jarvis-coquille-v85/);
 });
 
 test("v182 : routines automatiques, rappels au cron et lecture du presse-papiers", () => {
@@ -366,7 +366,7 @@ test("v182 : routines automatiques, rappels au cron et lecture du presse-papiers
   assert.match(espace, /PRESETS_ROUTINES/);
   assert.match(css, /\.esp-routine /);
   assert.match(page, /Télécharger agent_pc\.py \(v5\)/);
-  assert.match(sw, /jarvis-coquille-v84/);
+  assert.match(sw, /jarvis-coquille-v85/);
   assert.doesNotMatch(page, /v=181/);
 });
 
@@ -401,7 +401,7 @@ test("v183 : relais Claude Code local (agent PC v5, worker, outils, interface)",
   assert.match(page, /demande à Claude/);
   assert.match(page, /claude_question: "Question à Claude/);
   assert.match(page, /Télécharger agent_pc\.py \(v5\)/);
-  assert.match(sw, /jarvis-coquille-v84/);
+  assert.match(sw, /jarvis-coquille-v85/);
   assert.doesNotMatch(page, /v=182/);
 });
 
@@ -427,7 +427,7 @@ test("v184 : voix rétablie (Fish s3-pro-free + secours navigateur) et messages 
   assert.match(page, /const t = brut\.replace\(\/\^\(\?:\(\?:eh\|he\|dis\)/, "memes motifs cote page que questionSimple") ;
   assert.match(page, /if \(enQuestion\(\) && !messageSansArchive\(texte\)\) corps\.archive = await archiveBridee/, "les messages simples et la conversation n'attendent pas l'archive Gemini");
   assert.match(page, /new Promise\(\(res\) => setTimeout\(\(\) => res\(""\), 300\)\)/, "l'archive ne bloque plus 3 s");
-  assert.match(sw, /jarvis-coquille-v84/);
+  assert.match(sw, /jarvis-coquille-v85/);
   assert.doesNotMatch(page, /v=183/);
 });
 
@@ -459,7 +459,7 @@ test("v186 : veille proactive des mails, alertes dans la conversation et notific
   assert.match(espace, /window\.coquilleOuvrirChat/);
   assert.match(coquille, /window\.coquilleOuvrirChat =/);
   assert.match(sw, /notificationclick/);
-  assert.match(sw, /jarvis-coquille-v84/);
+  assert.match(sw, /jarvis-coquille-v85/);
   assert.match(page, /v200/);
   assert.doesNotMatch(page, /v=186/);
 });
@@ -512,7 +512,7 @@ test("v187 : l'agent PC se télécharge et se lance sans passage manuel par Down
   assert.match(cmd, /py -3 --version/);
   assert.match(cmd, /agent_pc\.py --boucle/);
   assert.equal(lire("../public/agent-pc.py"), lire("../../agent_pc.py"), "le fichier servi est le vrai agent");
-  assert.match(sw, /jarvis-coquille-v84/);
+  assert.match(sw, /jarvis-coquille-v85/);
   assert.match(page, /v200/);
 });
 

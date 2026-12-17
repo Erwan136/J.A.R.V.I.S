@@ -383,6 +383,8 @@ test("v200 : la page branche la transcription vive, le barge-in local et l'arret
   assert.match(page, /surFinal:/);
   assert.match(page, /JarvisFlux\.demarrerSession/);
   assert.match(page, /motif = "flux"/);
+  assert.match(page, /function demarrerViveNavigateur/);
+  assert.match(page, /function arreterViveNavigateur/);
 
   // Barge-in local continu avec annulation d'echo, seuil adaptatif et arret LLM.
   assert.match(page, /echoCancellation: true/);
@@ -416,7 +418,7 @@ test("v200 : la page branche la transcription vive, le barge-in local et l'arret
 
   // Version et cache.
   assert.match(worker, /const VERSION = "v200"/);
-  assert.match(sw, /jarvis-coquille-v84/);
+  assert.match(sw, /jarvis-coquille-v85/);
   assert.match(sw, /\/flux\.js\?v=200/);
   assert.match(page, /flux\.js\?v=200/);
 });

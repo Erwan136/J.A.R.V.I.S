@@ -406,7 +406,7 @@ print(json.dumps(out))
   assert.match(page, /o\.fin && o\.freefall/);
   assert.match(page, /location\.href = "\/freefall"/);
   const sw = fs.readFileSync(path.join(POCKET, "public", "sw.js"), "utf8");
-  assert.match(sw, /jarvis-coquille-v84/);
+  assert.match(sw, /jarvis-coquille-v85/);
   assert.match(sw, /\/freefall\.js\?v=200/);
   assert.match(sw, /\/freefall\.css\?v=200/);
   const workerSrc = fs.readFileSync(path.join(POCKET, "worker.js"), "utf8");

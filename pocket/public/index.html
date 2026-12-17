@@ -1444,6 +1444,47 @@ function fermerVive() {
   viveTexte.textContent = "";
 }
 
+/* Repli de transcription vive quand Deepgram Flux n'est pas configure ou
+   echoue : la reconnaissance du navigateur affiche le texte pendant la
+   phrase. La transcription finale reste celle de /stt (Groq ou Gemini). */
+let recoVive = null;
+function demarrerViveNavigateur() {
+  if (recoVive || !sonActif || enQuestion()) return;
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return;
+  let r = null;
+  try {
+    r = new SR();
+    r.lang = "fr-FR";
+    r.continuous = true;
+    r.interimResults = true;
+    r.maxAlternatives = 1;
+    r.onresult = (e) => {
+      if (recoVive !== r || !e || !e.results) return;
+      let texte = "";
+      let fini = false;
+      for (let i = 0; i < e.results.length; i++) {
+        const res = e.results[i];
+        texte += String((res && res[0] && res[0].transcript) || "");
+        if (res && res.isFinal) fini = true;
+      }
+      texte = texte.replace(/\s+/g, " ").trim();
+      if (texte) majVive(texte, fini ? "final" : "ecoute");
+    };
+    r.onerror = () => {};
+    r.onend = () => { if (recoVive === r) recoVive = null; };
+    r.start();
+    recoVive = r;
+  } catch (e) { recoVive = null; }
+}
+
+function arreterViveNavigateur() {
+  const r = recoVive;
+  recoVive = null;
+  if (!r) return;
+  try { r.onresult = null; r.onend = null; r.onerror = null; if (r.abort) r.abort(); else r.stop(); } catch (e) {}
+}
+
 function enQuestion() { return mode === "questions"; }
 
 function repos() {
@@ -4868,6 +4909,7 @@ async function ecouter(auto, raison) {
     return;
   }
   arreterBargeIn();
+  arreterViveNavigateur();
   autoCoupe = false;
   bargeCoupe = false;
   couper();
@@ -5030,11 +5072,23 @@ async function ecouter(auto, raison) {
             arreter();
           }
         },
-      }).catch(() => null);
+        surErreur: () => {
+          // Flux tombe en cours de phrase : le texte continue avec le navigateur.
+          if (!ferme && capture && capture.flux === flux && !recoVive) demarrerViveNavigateur();
+        },
+      }).then((s) => {
+        if ((!s || !s.actif) && !ferme && capture && capture.flux === flux) demarrerViveNavigateur();
+        return s;
+      }).catch(() => {
+        if (!ferme && capture && capture.flux === flux) demarrerViveNavigateur();
+        return null;
+      });
     } catch (e) { promesseFlux = null; }
   }
 
   capture = { rec, flux, ctx, but, parle: () => parle };
+  // Ni Flux ni session en cours : la barre vive utilise le navigateur.
+  if (but !== "veille" && !promesseFlux) demarrerViveNavigateur();
 
   // le telephone peut couper le micro quand l'appli passe derriere : on le voit
   flux.getAudioTracks().forEach((piste) => {
@@ -5063,6 +5117,7 @@ async function ecouter(auto, raison) {
     try { if (proc) { proc.onaudioprocess = null; proc.disconnect(); } } catch (e) {}
     try { if (muet) muet.disconnect(); } catch (e) {}
     capture = null;
+    arreterViveNavigateur();
     relacherEcran();
     micro.classList.remove("enregistre");
     micro.textContent = "🎙";
