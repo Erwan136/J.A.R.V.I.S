@@ -441,8 +441,20 @@ export function routeurInstant(texte, options = {}) {
 export function routeurModele(texte, o = {}) {
   const t = sansAccents(String(texte || ""));
   if (o.local) return "local";
-  if (o.riche || o.revisions) return "flash";
-  if (/\b(?:code|script|python|javascript|html|css|react|sql|bug|erreur|refactor|commit|github|fichier|dossier|installe|bibliotheque)\b/.test(t)) return "claude";
+  // Les revisions restent sur Gemini (fiches et exercices prepares par matiere).
+  if (o.revisions) return "flash";
+  // Taches de developpement : Claude Code sur le PC. Pas de mots trop larges
+  // (« programme », « fonction », « bibliotheque ») qui attrapent le quotidien.
+  if (/\b(?:code|script|python|javascript|typescript|html|css|react|node|sql|bug|stack\s*trace|refactor|commit|github|regex|algorithme|algo|compile|framework)\b/.test(t)) return "claude";
+  // Demande longue ou multi-etapes : un modele plus fort vaut l'attente.
+  if (t.length > 180) return "claude";
+  // Marqueurs de raisonnement, d'analyse ou de redaction approfondie.
+  const fort = /\b(?:resous|resoudre|demontre|demonstration|deduis|raisonne|raisonnement|approfondi|approfondie|en\s+detail|etape\s+par\s+etape|pas\s+a\s+pas|plan\s+detaille|dissertation|argumente|corrige|correction|optimise|optimiser|strategie|aide\s*-?\s*moi\s+a|comment\s+faire\s+pour|comment\s+resoudre|qu\s*'?est[- ]ce\s+que\s+tu\s+penses|que\s+penses\s+tu|expose|introduction|probleme\s+de|exercice\s+de|devoir\s+de|philosophie|mathematiques|equation|integrale|derivee|physique|chimie|svt|brevet|bac)\b/.test(t);
+  const analyse = /\banalyse(?:r)?\s+(?:ce|cet|cette|le|la|les|un|une|mon|ma|mes|ton|ta|tes|son|sa|ses|des|du)\s+(?:texte|document|situation|probleme|dossier|article|oeuvre|livre|film|sujet|donnees|resultat|resultats|phrase|extrait)\b/.test(t);
+  const redige = /\bredige(?:r)?\s+(?:(?:un|une|mon|ma|mes|des|le|la)\s+)?(?:dissertation|essai|texte|article|lettre|discours|rapport|expose|introduction|conclusion|paragraphe|argumentation)\b/.test(t);
+  if (fort || analyse || redige) return "claude";
+  // Mode Questions : developpement normal sur Gemini, sauf demande complexe ci-dessus.
+  if (o.riche) return "flash";
   if (/\b(?:cherche|recherche|actualite|prix|combien\s+coute|compare|comparaison|pourquoi|comment|explique|difference|redige|introduction|expose)\b/.test(t)) return "flash";
   return "flash-lite";
 }

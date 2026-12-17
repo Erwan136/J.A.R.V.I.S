@@ -1,4 +1,4 @@
-// JARVIS — tests de la refonte v202 (P0.1 a P2.8).
+// JARVIS — tests de la refonte v203 (P0.1 a P2.8).
 // Les fournisseurs externes (Deepgram, Groq, ElevenLabs, Gemini, Ollama) sont
 // simules : aucun appel reseau reel, aucune cle necessaire.
 import test from "node:test";
@@ -293,7 +293,18 @@ test("P0.5 : heure, calculs, rappel, site, routine, injection et choix du modele
   assert.match(inj.reponse, /ne révèle pas mes consignes/i);
   assert.equal(routeurModele("écris-moi une fonction JavaScript pour trier un tableau"), "claude");
   assert.equal(routeurModele("Bonjour, ça va ?"), "flash-lite");
-  assert.equal(routeurModele("Explique le théorème de Pythagore en détail", { riche: true }), "flash");
+  assert.equal(routeurModele("Explique le théorème de Pythagore en détail", { riche: true }), "claude", "explication approfondie en Questions : Claude aussi");
+  assert.equal(routeurModele("Explique le théorème de Pythagore en détail"), "claude", "explication approfondie en conversation : Claude");
+  assert.equal(routeurModele("Pourquoi le ciel est bleu ?", { riche: true }), "flash", "question de culture en Questions : Gemini");
+  assert.equal(routeurModele("Explique-moi le rôle d'une note de synthèse"), "flash", "explication simple : Gemini Flash rapide");
+  assert.equal(routeurModele("Résous cette équation : 2x + 3 = 11"), "claude", "mathématiques : Claude");
+  assert.equal(routeurModele("Analyse ce texte : la liberté consiste-t-elle à faire ce qu'on veut ?"), "claude", "analyse de texte : Claude");
+  assert.equal(routeurModele("Rédige un mail pour reporter le rendez-vous"), "flash", "rédaction simple : Gemini");
+  assert.equal(routeurModele("Rédige une dissertation sur la liberté"), "claude", "rédaction longue : Claude");
+  assert.equal(routeurModele("x".repeat(200)), "claude", "message long : Claude");
+  assert.equal(routeurModele("Quelle est la capitale de l'Italie ?"), "flash-lite", "question simple : reponse rapide");
+  assert.equal(routeurModele("Quel est le programme du cinéma ce soir ?"), "flash-lite", "le mot programme ne part pas chez Claude");
+  assert.equal(routeurModele("Quelle est la fonction du foie ?"), "flash-lite", "le mot fonction ne part pas chez Claude");
 });
 
 test("P0.5 : le Worker repond sans modele (heure, calcul, rappel) et route les injections", async () => {
@@ -526,7 +537,15 @@ test("P2.3/P2.7/P2.8 : local, personnalite, live, produit (export sans secret, a
   assert.equal(aucune.disponible, false);
   const gem = configLive({ GEMINI_API_KEY: "g" });
   assert.equal(gem.disponible, true);
-  assert.match(JSON.stringify(messageSetupGemini(gem)), /gemini-2\.5-flash-native-audio/);
+  assert.equal(gem.modele, "gemini-live-1");
+  assert.match(JSON.stringify(messageSetupGemini(gem)), /gemini-live-1/);
+  assert.equal(configLive({ GEMINI_API_KEY_2: "g2" }).disponible, true, "deuxieme cle Gemini acceptee pour le live");
+  assert.equal(configLive({ GEMINI_API_KEYS: "a,b" }).disponible, true, "liste de cles Gemini acceptee pour le live");
+  const avecOutil = JSON.parse(JSON.stringify(messageSetupGemini(gem, "consigne", [{ name: "demander_a_claude", parameters: { type: "OBJECT", properties: { question: { type: "STRING" } } } }])));
+  assert.equal(avecOutil.setup.tools[0].functionDeclarations[0].name, "demander_a_claude");
+  const evtsLive = decoderGeminiLive(JSON.stringify({ serverContent: { interrupted: true, turnComplete: true } }));
+  assert.ok(evtsLive.some((e) => e.type === "interruption"));
+  assert.ok(evtsLive.some((e) => e.type === "fin"));
   const oa = configLive({ OPENAI_API_KEY: "o" });
   assert.equal(oa.disponible, true);
   assert.match(oa.modele, /gpt-realtime/);
@@ -562,7 +581,7 @@ test("P2.3/P2.7/P2.8 : local, personnalite, live, produit (export sans secret, a
 
 /* ---------- P0.x / P2.x cote page : scripts, service worker, manifeste, flux.js ---------- */
 
-test("page v202 : flux.js et refonte.js charges, mesures, reessai, presence, wake word et scripts valides", () => {
+test("page v203 : flux.js et refonte.js charges, mesures, reessai, presence, wake word et scripts valides", () => {
   const page = lire("../public/index.html");
   const sw = lire("../public/sw.js");
   const manifest = JSON.parse(lire("../public/manifest.webmanifest"));
@@ -570,8 +589,8 @@ test("page v202 : flux.js et refonte.js charges, mesures, reessai, presence, wak
   const refonte = lire("../public/refonte.js");
   const work = lire("../worker.js");
 
-  assert.match(page, /<script src="flux\.js\?v=202"><\/script>/);
-  assert.match(page, /<script src="refonte\.js\?v=202"><\/script>/);
+  assert.match(page, /<script src="flux\.js\?v=203"><\/script>/);
+  assert.match(page, /<script src="refonte\.js\?v=203"><\/script>/);
   assert.match(page, /async function traiterTexte\(dit, but, oreilleMs, source\)/);
   assert.match(page, /JarvisFlux\.demarrerSession\(/);
   assert.match(page, /JarvisFlux\.fluxPossible\(\)/);
@@ -580,11 +599,19 @@ test("page v202 : flux.js et refonte.js charges, mesures, reessai, presence, wak
   assert.match(page, /fetch\("mesures"/);
   assert.match(page, /fetch\("\/presence"/);
   assert.match(page, /const SILENCE_MS = 380;/);
-  assert.doesNotMatch(page, /\?v=(?!202|1\.0)\d+/);
+  assert.doesNotMatch(page, /\?v=(?!203|1\.0)\d+/);
+  assert.match(page, /id="live-bouton"/);
+  assert.match(page, /async function demarrerLive\(\)/);
+  assert.match(page, /JSON\.stringify\(\{ type: "config", mode: "live" \}\)/);
+  assert.match(page, /JarvisFlux\.attacherPcm\(liveCtx/);
+  assert.match(page, /if \(liveDemarrage\) return;/, "double appui protege");
+  assert.match(page, /liveTampon\.push\(buffer\)/, "audio bufferise avant le pret serveur");
+  assert.match(page, /liveViderAutre/, "cascade TTS jouee en file sans chevauchement");
+  assert.match(page, /if \(m\.mime && \/pcm\/i\.test/, "PCM seulement si annonce");
 
-  assert.match(sw, /jarvis-coquille-v87/);
-  assert.match(sw, /\/flux\.js\?v=202/);
-  assert.match(sw, /\/refonte\.js\?v=202/);
+  assert.match(sw, /jarvis-coquille-v88/);
+  assert.match(sw, /\/flux\.js\?v=203/);
+  assert.match(sw, /\/refonte\.js\?v=203/);
   assert.match(sw, /voice\|/);
   assert.match(sw, /mesures\|/);
 
@@ -601,7 +628,7 @@ test("page v202 : flux.js et refonte.js charges, mesures, reessai, presence, wak
   assert.match(refonte, /\/export/);
 
   assert.match(work, /url\.pathname === "\/voice"/);
-  assert.match(work, /const VERSION = "v202"/);
+  assert.match(work, /const VERSION = "v203"/);
   assert.match(work, /flux: !!env\.DEEPGRAM_API_KEY/);
   assert.match(work, /memoireV2\.citerSouvenirs/);
   assert.match(work, /demanderTts\(phrase, env, \{ fish: demanderAFish, brut: true \}\)/);
@@ -667,14 +694,22 @@ test("P0.2/P2.1 : /voice relaie l'audio binaire vers Live et le pont Live encode
   const client = cree();
   const serveur = cree();
   function Paire() { this[0] = client; this[1] = serveur; }
-  const wsGemini = { accept() {}, envois: [], send(d) { this.envois.push(JSON.parse(d)); }, addEventListener() {} };
+  const wsGemini = { accept() {}, envois: [], listeners: {}, send(d) { this.envois.push(JSON.parse(d)); }, addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); } };
   const VraiResponse = globalThis.Response;
   globalThis.Response = class extends VraiResponse {
     constructor(body, init) { if (init && init.status === 101) init = { ...init, status: 200 }; super(body, init); }
   };
   try {
     const req = new Request("https://jarvis.test/voice", { headers: { Upgrade: "websocket" } });
-    const r = await gererVoix(req, { GEMINI_API_KEY: "g" }, {}, { WebSocketPair: Paire, fetchImpl: async () => ({ webSocket: wsGemini }) });
+    const memorises = [];
+    const r = await gererVoix(req, { GEMINI_API_KEY: "g" }, {}, {
+      WebSocketPair: Paire,
+      fetchImpl: async () => ({ webSocket: wsGemini }),
+      consigne: async () => "Consigne live de test",
+      outils: [{ name: "demander_a_claude", parameters: { type: "OBJECT", properties: { question: { type: "STRING" } } } }],
+      executerOutil: async () => "reponse de claude",
+      memoriser: async (u, a) => { memorises.push([u, a]); },
+    });
     assert.equal(r.status, 200);
     const declencher = async (data) => {
       for (const f of serveur.listeners.message || []) await f({ data });
@@ -682,9 +717,26 @@ test("P0.2/P2.1 : /voice relaie l'audio binaire vers Live et le pont Live encode
     };
     await declencher(JSON.stringify({ type: "config", mode: "live" }));
     assert.ok(serveur.envoyes.some((m) => m.type === "pret" && m.mode === "live"), JSON.stringify(serveur.envoyes));
+    const setup = wsGemini.envois[0].setup;
+    assert.match(setup.systemInstruction.parts[0].text, /Consigne live de test/);
+    assert.equal(setup.tools[0].functionDeclarations[0].name, "demander_a_claude");
     await declencher(new Uint8Array([1, 2, 3]).buffer);
     const audio = wsGemini.envois.filter((x) => x.realtimeInput).map((x) => x.realtimeInput.audio.data);
     assert.deepEqual(audio, ["AQID"]);
+    // Appel d'outil Claude par le modele live, puis reponse toolResponse.
+    for (const f of wsGemini.listeners.message || []) {
+      await f({ data: JSON.stringify({ toolCall: { functionCalls: [{ id: "c1", name: "demander_a_claude", args: { question: "Combien font 17 x 23 ?" } }] } }) });
+    }
+    await new Promise((res) => setTimeout(res, 10));
+    const tr = wsGemini.envois.find((x) => x.toolResponse);
+    assert.ok(tr, "toolResponse envoye a Gemini Live");
+    assert.equal(tr.toolResponse.functionResponses[0].response.result, "reponse de claude");
+    // Fin de tour : l'echange est memorise dans le fil.
+    for (const f of wsGemini.listeners.message || []) {
+      await f({ data: JSON.stringify({ serverContent: { inputTranscription: { text: "Bonjour" }, outputTranscription: { text: "Bonjour Monsieur" }, turnComplete: true } }) });
+    }
+    await new Promise((res) => setTimeout(res, 10));
+    assert.deepEqual(memorises[0], ["Bonjour", "Bonjour Monsieur"]);
     await declencher(JSON.stringify({ type: "stop" }));
     assert.ok(serveur.envoyes.some((m) => m.type === "coupe"));
   } finally {
@@ -692,7 +744,7 @@ test("P0.2/P2.1 : /voice relaie l'audio binaire vers Live et le pont Live encode
   }
 });
 
-test("page v202 : panneau 2.0 complet (missions, corpus, onboarding, mesures, reprise, approbations, veille locale)", () => {
+test("page v203 : panneau 2.0 complet (missions, corpus, onboarding, mesures, reprise, approbations, veille locale)", () => {
   const refonte = lire("../public/refonte.js");
   const flux = lire("../public/flux.js");
   const page = lire("../public/index.html");

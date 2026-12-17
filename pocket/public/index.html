@@ -300,6 +300,8 @@
   button:disabled { opacity: 0.35; }
   #envoyer { background: rgba(255, 179, 71, 0.12); color: var(--gold); border-color: rgba(255, 179, 71, 0.3); }
   #micro.enregistre { background: var(--gold); color: #10161f; border-color: var(--gold); }
+  #live-bouton { font-size: 10px; letter-spacing: .12em; min-width: 54px; padding: 0 8px; color: var(--txt); }
+  #live-bouton.actif { background: rgba(255, 90, 80, 0.18); border-color: rgba(255, 90, 80, 0.45); color: #ff8a80; }
   #stop { background: rgba(255, 90, 80, 0.12); color: var(--rouge); border-color: rgba(255, 90, 80, 0.35); font-size: 15px; }
   #stop:active { background: rgba(255, 90, 80, 0.3); }
   #joindre { font-size: 17px; }
@@ -580,9 +582,9 @@
     .md { font-size: 14.5px; }
   }
 </style>
-<link rel="stylesheet" href="espace.css?v=202" />
-<link rel="stylesheet" href="coquille.css?v=202" />
-<link rel="stylesheet" href="bureau.css?v=202" />
+<link rel="stylesheet" href="espace.css?v=203" />
+<link rel="stylesheet" href="coquille.css?v=203" />
+<link rel="stylesheet" href="bureau.css?v=203" />
 </head>
 <body>
 <button id="disposition-flottant" type="button" title="mise en page de l'accueil">☷</button>
@@ -599,13 +601,13 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v202 &middot; automatique</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v203 &middot; automatique</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="matiere-bouton" type="button" title="dossiers et mes chats Gemini">Dossiers</button>
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
     <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="demander une modification de JARVIS" style="display:none">✎<i id="nb-props" hidden></i></button>
-    <a class="hud-bouton" href="/atelier_page?v=202" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
+    <a class="hud-bouton" href="/atelier_page?v=203" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
     <button class="hud-bouton" id="questionnaire-bouton" type="button" title="questionnaire de configuration">📋</button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <a class="hud-bouton" href="/agents_page" title="agents IA" style="text-decoration:none">🤖</a>
@@ -877,6 +879,7 @@
   <button id="voix-question" class="voix-question" type="button" title="JARVIS lit ses réponses" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.2L12 5.5v13L7.2 14.5H4Z"/><path d="M15.5 9a4.3 4.3 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg><span>Voix</span></button>
   <button id="coupe" type="button" title="Couper le son" aria-label="Couper le son"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.2L12 5.5v13L7.2 14.5H4Z"/><path d="M15.5 9a4.3 4.3 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
   <button id="micro" type="button" title="Micro" aria-label="Micro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.8" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button>
+  <button id="live-bouton" type="button" title="Audio live (conversation continue)" aria-label="Audio live" aria-pressed="false">LIVE</button>
   <button id="envoyer" type="submit" title="Envoyer" aria-label="Envoyer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
 </form>
 <div class="composeur-aide">JARVIS peut faire des erreurs. Vérifiez les informations importantes.</div>
@@ -896,7 +899,7 @@
   <div class="panneau">
     <div class="panneau-tete">
       <b>Modifications du code</b>
-      <a href="/atelier_page?v=202" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
+      <a href="/atelier_page?v=203" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
       <button id="fermer-propositions" type="button" title="fermer">✕</button>
     </div>
     <form class="demande-agent" id="demande-agent">
@@ -5342,7 +5345,7 @@ function envoyerMesure(o) {
 }
 
 // Suite d'un tour vocal une fois le texte connu (oreille en flux, en lot ou
-// locale) : veille, ordres, conversation. Extrait de traiterAudio (v202).
+// locale) : veille, ordres, conversation. Extrait de traiterAudio (v203).
 /* Textes qui reviennent quand Whisper transcrit du silence ou du bruit :
    ils ne doivent jamais devenir un message de Monsieur. */
 function texteHallucine(texte) {
@@ -5619,6 +5622,305 @@ reacteur.addEventListener("click", () => {
   if (capture && capture.but !== "veille") { arreter(); return; }
   if (lecteur) { couper(); return; }
   parlerMaintenant();
+});
+
+/* ---------- audio live (Gemini Live, WebSocket /voice) ---------- */
+const liveBouton = document.getElementById("live-bouton");
+let liveActif = false;
+let liveDemarrage = false;
+let livePret = false;
+let liveWs = null;
+let liveCtx = null;
+let liveDetacher = null;
+let liveFluxMicro = null;
+let liveSources = new Set();
+let liveAutres = new Set();
+let liveFileAutre = [];
+let liveAutreEnCours = null;
+let liveAutreUrl = "";
+let liveTampon = [];
+let liveProchaine = 0;
+let liveBulle = -1;
+let liveEntendu = "";
+
+function liveMajEntendu(morceau) {
+  const t = String(morceau || "").trim();
+  if (!t) return;
+  const ancien = liveEntendu.trim();
+  if (!ancien) liveEntendu = t;
+  else if (t.startsWith(ancien)) liveEntendu = t;
+  else if (ancien.endsWith(t)) { /* deja la */ }
+  else liveEntendu = ancien + (/^[.,!?;:]/.test(t) ? "" : " ") + t;
+  majVive(liveEntendu, "ecoute");
+}
+
+function liveArreterAudio() {
+  liveProchaine = 0;
+  for (const s of liveSources) { try { s.onended = null; s.stop(); } catch (e) {} }
+  liveSources.clear();
+  liveAutreEnCours = null;
+  for (const el of liveAutres) { try { el.onended = null; el.onerror = null; el.pause(); } catch (e) {} }
+  liveAutres.clear();
+  for (const item of liveFileAutre) { try { URL.revokeObjectURL(item.url); } catch (e) {} }
+  liveFileAutre = [];
+  if (liveAutreUrl) { try { URL.revokeObjectURL(liveAutreUrl); } catch (e) {} liveAutreUrl = ""; }
+}
+
+function liveViderTampon() {
+  if (!liveWs || liveWs.readyState !== 1) { liveTampon = []; return; }
+  const lots = liveTampon;
+  liveTampon = [];
+  for (const b of lots) { try { liveWs.send(b); } catch (e) {} }
+}
+
+function liveAjouterEntendu() {
+  const t = liveEntendu.trim();
+  liveEntendu = "";
+  if (!t) return;
+  if (liveBulle >= 0) liveBulle = -1;
+  messages.push({ qui: "moi", texte: t, iso: new Date().toISOString() });
+  rendre();
+  fermerVive();
+}
+
+function liveAssurerBulle() {
+  if (liveBulle >= 0 && messages[liveBulle]) return;
+  messages.push({ qui: "jarvis", texte: "", iso: new Date().toISOString() });
+  liveBulle = messages.length - 1;
+  rendre();
+}
+
+function liveJouerPcm(b64, mime) {
+  if (!liveCtx || !liveActif) return;
+  let pcm;
+  try {
+    const bin = atob(String(b64 || ""));
+    const octets = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) octets[i] = bin.charCodeAt(i);
+    pcm = new Int16Array(octets.buffer);
+  } catch (e) { return; }
+  if (!pcm.length) return;
+  const m = /rate=(\d+)/i.exec(String(mime || ""));
+  const taux = m ? Number(m[1]) : 24000;
+  try {
+    const buf = liveCtx.createBuffer(1, pcm.length, taux);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < pcm.length; i++) data[i] = pcm[i] / 32768;
+    const src = liveCtx.createBufferSource();
+    src.buffer = buf;
+    src.connect(liveCtx.destination);
+    const maintenant = liveCtx.currentTime;
+    if (liveProchaine < maintenant + 0.02) liveProchaine = maintenant + 0.04;
+    src.start(liveProchaine);
+    liveProchaine += buf.duration;
+    liveSources.add(src);
+    src.onended = () => { liveSources.delete(src); };
+  } catch (e) { /* audio bonus */ }
+}
+
+function liveViderAutre() {
+  if (liveAutreEnCours || !liveFileAutre.length || !liveActif) return;
+  const item = liveFileAutre.shift();
+  liveAutreUrl = item.url;
+  const el = new Audio(item.url);
+  liveAutreEnCours = el;
+  liveAutres.add(el);
+  const finir = () => {
+    if (liveAutreEnCours === el) liveAutreEnCours = null;
+    liveAutres.delete(el);
+    try { URL.revokeObjectURL(item.url); } catch (e) {}
+    if (liveAutreUrl === item.url) liveAutreUrl = "";
+    liveViderAutre();
+  };
+  el.onended = finir;
+  el.onerror = finir;
+  el.play().catch(finir);
+}
+
+function liveJouerAutre(b64, mime) {
+  if (!liveActif) return;
+  try {
+    const bin = atob(String(b64 || ""));
+    const octets = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) octets[i] = bin.charCodeAt(i);
+    const blob = new Blob([octets], { type: String(mime || "audio/mpeg").split(";")[0] });
+    liveFileAutre.push({ url: URL.createObjectURL(blob) });
+    liveViderAutre();
+  } catch (e) { /* audio bonus */ }
+}
+
+function traiterLive(m) {
+  if (!m || typeof m !== "object") return;
+  if (m.type === "pret") {
+    livePret = true;
+    liveViderTampon();
+    if (m.mode === "cascade") {
+      note("live indisponible — mode vocal normal");
+      modeAffichage("ecoute", "vocal — parle, Monsieur");
+    } else {
+      modeAffichage("ecoute", "live actif — parle, Monsieur");
+      majVive(liveEntendu, "ecoute");
+    }
+    return;
+  }
+  if (m.type === "final") {
+    if (m.texte) { liveEntendu = String(m.texte).trim(); majVive(liveEntendu, "ecoute"); }
+    return;
+  }
+  if (m.type === "ack" && m.texte) { note(String(m.texte)); return; }
+  if (m.type === "tts_erreur") { note("synthèse vocale indisponible", true); return; }
+  if (m.type === "interim") { liveMajEntendu(m.texte || m.transcript || ""); return; }
+  if (m.type === "token") {
+    const t = String(m.texte || m.text || "");
+    if (!t) return;
+    liveAjouterEntendu();
+    liveAssurerBulle();
+    if (messages[liveBulle]) {
+      messages[liveBulle].texte = String(messages[liveBulle].texte || "") + t;
+      majBulle(liveBulle);
+    }
+    modeAffichage("parle", "live — JARVIS répond");
+    return;
+  }
+  if (m.type === "tts") {
+    if (!m.audio) return;
+    liveAjouterEntendu();
+    // PCM seulement si le serveur l'annonce (Gemini Live / OpenAI) ; la
+    // cascade Fish envoie du MP3 sans mime ou avec audio/mpeg.
+    if (m.mime && /pcm/i.test(String(m.mime))) liveJouerPcm(m.audio, m.mime);
+    else liveJouerAutre(m.audio, m.mime || "audio/mpeg");
+    modeAffichage("parle", "live — JARVIS parle");
+    return;
+  }
+  if (m.type === "interruption" || m.type === "coupe") {
+    liveArreterAudio();
+    if (liveActif) { modeAffichage("ecoute", "live — à toi, Monsieur"); majVive(liveEntendu, "ecoute"); }
+    return;
+  }
+  if (m.type === "indisponible") {
+    note("vocal indisponible" + (m.raison ? " : " + m.raison : ""), true);
+    arreterLive(true);
+    return;
+  }
+  if (m.type === "fin") {
+    liveAjouterEntendu();
+    liveBulle = -1;
+    fermerVive();
+    if (liveActif) modeAffichage("ecoute", "live actif — parle, Monsieur");
+    return;
+  }
+  if (m.type === "info" && m.message) note(m.message);
+  else if (m.type === "erreur" && m.message) note(m.message, true);
+}
+
+function arreterLive(silencieux) {
+  const etait = liveActif;
+  liveActif = false;
+  liveDemarrage = false;
+  livePret = false;
+  liveTampon = [];
+  liveArreterAudio();
+  try { if (liveWs) { liveWs.onclose = null; liveWs.onerror = null; liveWs.close(); } } catch (e) {}
+  liveWs = null;
+  try { if (liveDetacher) liveDetacher.detach(); } catch (e) {}
+  liveDetacher = null;
+  try { if (liveFluxMicro) liveFluxMicro.getTracks().forEach((t) => t.stop()); } catch (e) {}
+  liveFluxMicro = null;
+  liveEntendu = "";
+  liveBulle = -1;
+  if (liveBouton) {
+    liveBouton.textContent = "LIVE";
+    liveBouton.classList.remove("actif");
+    liveBouton.setAttribute("aria-pressed", "false");
+  }
+  if (etait) {
+    occupe = false;
+    boutonStop.hidden = true;
+    envoyer.disabled = false;
+    fermerVive();
+    micro.classList.remove("enregistre");
+    repos();
+    modeAffichage("", enQuestion() ? "mode questions — pose ta question" : "conversation — appuie pour parler");
+    if (!silencieux) note("audio live arrêté");
+  }
+}
+
+async function demarrerLive() {
+  if (liveDemarrage) return;
+  if (liveActif) { arreterLive(false); return; }
+  if (!window.JarvisFlux || typeof window.JarvisFlux.attacherPcm !== "function" || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    note("audio live indisponible sur ce navigateur", true);
+    return;
+  }
+  liveDemarrage = true;
+  if (capture || occupe || lecteur) interrompre();
+  arreterEcouteStop();
+  arreterBargeIn();
+  couper();
+  occupe = true;
+  boutonStop.hidden = true;
+  debloquerAudio();
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) throw new Error("AudioContext absent");
+    if (!liveCtx) liveCtx = ctxAudio || new AC();
+    if (liveCtx.state === "suspended") { try { await liveCtx.resume(); } catch (e) {} }
+    const flux = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    liveFluxMicro = flux;
+    const source = liveCtx.createMediaStreamSource(flux);
+    liveArreterAudio();
+    liveEntendu = "";
+    liveBulle = -1;
+    livePret = false;
+    liveTampon = [];
+    liveActif = true;
+    if (liveBouton) {
+      liveBouton.textContent = "STOP";
+      liveBouton.classList.add("actif");
+      liveBouton.setAttribute("aria-pressed", "true");
+    }
+    majVive("", "ecoute");
+    modeAffichage("ecoute", "live — connexion…");
+    const proto = location.protocol === "https:" ? "wss://" : "ws://";
+    const ws = new WebSocket(proto + location.host + "/voice");
+    liveWs = ws;
+    ws.binaryType = "arraybuffer";
+    ws.onopen = () => { try { ws.send(JSON.stringify({ type: "config", mode: "live" })); } catch (e) {} };
+    ws.onmessage = (ev) => {
+      if (liveWs !== ws) return;
+      let m = null;
+      try { m = JSON.parse(ev.data); } catch (e) { return; }
+      traiterLive(m);
+    };
+    ws.onerror = () => { if (liveWs === ws) note("connexion live impossible", true); };
+    ws.onclose = () => {
+      if (liveWs !== ws) return;
+      note("session live terminée");
+      arreterLive(true);
+    };
+    const det = await window.JarvisFlux.attacherPcm(liveCtx, source, (buffer) => {
+      if (liveWs !== ws) return;
+      if (ws.readyState === 1 && livePret) { try { ws.send(buffer); } catch (e) {} }
+      else if (liveTampon.length < 50) liveTampon.push(buffer);
+    });
+    if (!liveActif || liveWs !== ws) { try { det.detach(); } catch (e) {} return; }
+    liveDetacher = det;
+  } catch (e) {
+    const msg = (window.JarvisFlux && window.JarvisFlux.messageMicro) ? window.JarvisFlux.messageMicro(e) : "micro ou audio live indisponible";
+    note(msg, true);
+    occupe = false;
+    boutonStop.hidden = true;
+    envoyer.disabled = false;
+    repos();
+    arreterLive(true);
+  } finally {
+    liveDemarrage = false;
+  }
+}
+
+if (liveBouton) liveBouton.addEventListener("click", () => { demarrerLive(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden" && liveActif) arreterLive(true);
 });
 
 /* ---------- modes ---------- */
@@ -6976,11 +7278,11 @@ else verifierAcces();
 })();
 </script>
 <button type="button" id="jarvis-alerte-banniere" hidden style="position:fixed;right:18px;bottom:18px;z-index:99999;max-width:min(380px,calc(100vw - 36px));padding:12px 14px;border-radius:12px;background:#1c1a17;color:#f6f1e7;border:1px solid rgba(245,196,111,.45);box-shadow:0 10px 30px rgba(0,0,0,.28);font:14px/1.45 system-ui,sans-serif;text-align:left;cursor:pointer;"></button>
-<script src="flux.js?v=202"></script>
-<script src="refonte.js?v=202"></script>
-<script src="espace.js?v=202"></script>
-<script src="coquille.js?v=202"></script>
-<script src="bureau.js?v=202"></script>
+<script src="flux.js?v=203"></script>
+<script src="refonte.js?v=203"></script>
+<script src="espace.js?v=203"></script>
+<script src="coquille.js?v=203"></script>
+<script src="bureau.js?v=203"></script>
 <script>
 async function viderHistorique() {
   if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;

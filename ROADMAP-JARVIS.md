@@ -221,6 +221,17 @@ Le mode conversation envoyait au modèle des messages que Monsieur n'avait pas d
 
 ---
 
+## 3 septies. Audio live dans la conversation et routage intelligent (v203, 17 décembre 2026)
+
+- **Audio live accessible depuis la conversation principale** : un bouton `LIVE` dans la barre du composeur ouvre le WebSocket `/voice` en mode `live` (Gemini Live `gemini-live-1`, clés `GEMINI_API_KEY`, `GEMINI_API_KEY_2`, `GEMINI_API_KEY_3` ou `GEMINI_API_KEYS`). Le micro part en PCM16 16 kHz via l'AudioWorklet existant (`JarvisFlux.attacherPcm`), la voix revient en PCM 24 kHz jouée sans coupure par WebAudio, la transcription vive s'affiche dans `#transcription-vive` et les échanges s'ajoutent dans le fil de conversation. L'interruption serveur (`interrupted`) coupe immédiatement la lecture ; un repli en cascade reste possible si Live échoue. `/health` public indique maintenant `live: true/false` sans exposer de clé.
+- **Consigne et outils Live** : le mode live reçoit une consigne dynamique (identité, date, contexte personnel court) et l'outil `demander_a_claude` qui interroge Claude Code sur le PC allumé pour les questions difficiles, puis répond à partir du résultat. Les événements `goAway` et `interrupted` sont relayés à la page.
+- **Routage plus intelligent** : `routeurModele` envoie vers Claude (quand le PC est en ligne) les demandes de code, les messages longs (> 180 caractères) et les marqueurs de travail approfondi (démontre, résous, en détail, étape par étape, dissertation, analyse, compare, etc.). Les explications simples et questions factuelles courtes restent sur Gemini Flash / Flash-Lite pour la vitesse. Si Claude n'est pas joignable, une demande complexe utilise le prompt développé et `thinkingLevel: "high"` sur Gemini Flash au lieu du mode conversation allégé.
+- **Version** : `v203`, service worker `jarvis-coquille-v88`.
+
+**Limites vérifiées dans le sandbox** : le routage, la configuration Live, le setup avec outils, le décodage des interruptions et le mode dégradé sont couverts par les tests (367 tests, bench 52/52 + 10/10). Aucune vraie session Gemini Live, aucun micro ni haut-parleur et aucun relais Claude réel n'ont pu être testés ici : le vrai fonctionnement audio et la qualité des réponses Claude restent à vérifier sur la machine de Monsieur, PC allumé et clé Gemini configurée.
+
+---
+
 ## 4. Ordre recommandé pour le prochain sprint
 
 1. **P0.6 + P0.4** (mesurer avant/après : latence par étage + jeu WER) — quelques jours.

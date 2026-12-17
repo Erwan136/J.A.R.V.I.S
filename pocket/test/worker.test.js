@@ -1164,7 +1164,8 @@ test("porte : /health sans session montre la version et des diagnostics non sens
   const r = await worker.fetch(new Request("https://jarvis.test/health"), env, {});
   assert.equal(r.status, 200);
   const d = await r.json();
-  assert.deepEqual(Object.keys(d).sort(), ["automatique", "flux", "ok", "oreille", "serper", "version", "voix"]);
+  assert.deepEqual(Object.keys(d).sort(), ["automatique", "flux", "live", "ok", "oreille", "serper", "version", "voix"]);
+  assert.equal(d.live, true, "le mode live est annonce quand une cle Gemini existe");
   assert.equal(d.automatique, true);
   assert.equal(d.serper, true);
   assert.equal(d.voix.configuree, true);

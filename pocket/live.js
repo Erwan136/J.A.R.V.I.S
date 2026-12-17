@@ -7,12 +7,23 @@
 // orchestrateur JARVIS. Le pont est branche dans /voice?mode=live ; si la
 // connexion echoue, on retombe sur la cascade STT -> /ask -> TTS.
 
-export const LIVE_GEMINI_DEFAUT = "gemini-2.5-flash-native-audio-latest";
+// Modele GA recommande par l'API Gemini (decembre 2026) : audio natif,
+// transcription, VAD et outils. LIVE_MODEL permet de forcer un autre modele.
+export const LIVE_GEMINI_DEFAUT = "gemini-live-1";
 export const LIVE_OPENAI_DEFAUT = "gpt-realtime";
+
+function cleGeminiLive(e) {
+  const liste = String(e.GEMINI_API_KEYS || "").split(",").map((x) => x.trim()).filter(Boolean);
+  for (const k of [e.GEMINI_API_KEY, e.GEMINI_API_KEY_2, e.GEMINI_API_KEY_3, ...liste]) {
+    const v = String(k || "").trim();
+    if (v) return v;
+  }
+  return "";
+}
 
 export function configLive(env) {
   const e = env || {};
-  const gemini = String(e.GEMINI_API_KEY || "").trim();
+  const gemini = cleGeminiLive(e);
   const openai = String(e.OPENAI_API_KEY || "").trim();
   if (gemini) {
     const modele = String(e.LIVE_MODEL || LIVE_GEMINI_DEFAUT).trim();
@@ -41,20 +52,21 @@ export function configLive(env) {
   return { disponible: false, fournisseur: "aucun", modele: "", url: "", voix: "", entreeHz: 16000, sortieHz: 24000 };
 }
 
-// Message d'ouverture Gemini Live : modele, voix, consigne, transcription.
-export function messageSetupGemini(cfg, consigne = "") {
-  return {
-    setup: {
-      model: "models/" + cfg.modele,
-      generationConfig: {
-        responseModalities: ["AUDIO"],
-        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: cfg.voix || "Puck" } } },
-      },
-      systemInstruction: { parts: [{ text: consigne || "Tu es JARVIS, l'assistant personnel de Monsieur. Reponds en francais, ton pose et bref, et appelle-le Monsieur." }] },
-      inputAudioTranscription: {},
-      outputAudioTranscription: {},
+// Message d'ouverture Gemini Live : modele, voix, consigne, transcription et
+// outils (functionDeclarations au format OpenAPI allege).
+export function messageSetupGemini(cfg, consigne = "", outils = []) {
+  const setup = {
+    model: "models/" + cfg.modele,
+    generationConfig: {
+      responseModalities: ["AUDIO"],
+      speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: cfg.voix || "Puck" } } },
     },
+    systemInstruction: { parts: [{ text: consigne || "Tu es JARVIS, l'assistant personnel de Monsieur. Reponds en francais, ton pose et bref, et appelle-le Monsieur." }] },
+    inputAudioTranscription: {},
+    outputAudioTranscription: {},
   };
+  if (Array.isArray(outils) && outils.length) setup.tools = [{ functionDeclarations: outils }];
+  return { setup };
 }
 
 export function messageSetupOpenAI(cfg, consigne = "") {
@@ -85,7 +97,9 @@ export function decoderGeminiLive(brut) {
     if (p && p.inlineData && p.inlineData.data) out.push({ type: "tts", audio: p.inlineData.data, mime: p.inlineData.mimeType || "audio/pcm;rate=24000" });
     if (p && typeof p.text === "string" && p.text) out.push({ type: "token", texte: p.text });
   }
+  if (sc.interrupted) out.push({ type: "interruption" });
   if (sc.turnComplete) out.push({ type: "fin" });
+  if (d.goAway) out.push({ type: "info", message: "session live bientôt fermée" });
   if (d.toolCall && Array.isArray(d.toolCall.functionCalls)) {
     for (const f of d.toolCall.functionCalls) out.push({ type: "outil", id: f.id, nom: f.name, args: f.args || {} });
   }
@@ -118,7 +132,9 @@ export async function pontLive(env, cfg, deps = {}) {
   if (!ws) throw new Error("connexion live refusee");
   ws.accept();
   const envoyer = deps.envoyer || (() => {});
-  const setup = cfg.fournisseur === "openai-realtime" ? messageSetupOpenAI(cfg) : messageSetupGemini(cfg);
+  const setup = cfg.fournisseur === "openai-realtime"
+    ? messageSetupOpenAI(cfg, deps.consigne || "")
+    : messageSetupGemini(cfg, deps.consigne || "", deps.outils || []);
   try { ws.send(JSON.stringify(setup)); } catch (e) {}
   ws.addEventListener("message", async (ev) => {
     const evenements = cfg.fournisseur === "openai-realtime" ? decoderOpenAILive(ev.data) : decoderGeminiLive(ev.data);

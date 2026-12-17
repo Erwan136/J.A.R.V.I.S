@@ -1,4 +1,4 @@
-// JARVIS — mode conversation vocal v202 : transcription vive, fin de tour
+// JARVIS — mode conversation vocal v203 : transcription vive, fin de tour
 // Flux immediate, barge-in et arret de generation. Fournisseurs simules.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -46,7 +46,7 @@ function baseMemoire() {
   };
 }
 
-test("v202 : decoderFlux distingue interim, eager, final et debut de tour", () => {
+test("v203 : decoderFlux distingue interim, eager, final et debut de tour", () => {
   const eager = JarvisFlux.decoderFlux(JSON.stringify({ type: "TurnInfo", event: "EagerEndOfTurn", transcript: "Bonjour Monsieur" }));
   assert.equal(eager.type, "tour");
   assert.equal(eager.eager, true);
@@ -63,7 +63,7 @@ test("v202 : decoderFlux distingue interim, eager, final et debut de tour", () =
   assert.equal(update.fin, false);
 });
 
-test("v202 : session Flux affiche les intermediaires et rend le final sans attendre CloseStream", async () => {
+test("v203 : session Flux affiche les intermediaires et rend le final sans attendre CloseStream", async () => {
   const etats = [];
   const envois = [];
   let ws = null;
@@ -121,7 +121,7 @@ test("v202 : session Flux affiche les intermediaires et rend le final sans atten
   }
 });
 
-test("v202 : session Flux sans final attend le CloseStream puis retombe sur l'interimaire", async () => {
+test("v203 : session Flux sans final attend le CloseStream puis retombe sur l'interimaire", async () => {
   let ws = null;
   class WSFactice {
     constructor() { this.readyState = 1; this.envois = []; ws = this; }
@@ -147,7 +147,7 @@ test("v202 : session Flux sans final attend le CloseStream puis retombe sur l'in
   }
 });
 
-test("v202 : lireLignesFlux annule le lecteur des que le signal du tour est coupe", async () => {
+test("v203 : lireLignesFlux annule le lecteur des que le signal du tour est coupe", async () => {
   const enc = new TextEncoder();
   const flux = new ReadableStream({
     start(c) {
@@ -166,7 +166,7 @@ test("v202 : lireLignesFlux annule le lecteur des que le signal du tour est coup
   assert.deepEqual(recus, [{ t: "Bonjour " }]);
 });
 
-test("v202 : traiterTourVoix arrete net les jetons, le TTS et la fin apres barge-in", async () => {
+test("v203 : traiterTourVoix arrete net les jetons, le TTS et la fin apres barge-in", async () => {
   const enc = new TextEncoder();
   let arret = false;
   let appelsTts = 0;
@@ -200,7 +200,7 @@ test("v202 : traiterTourVoix arrete net les jetons, le TTS et la fin apres barge
   assert.ok(!envois.some((m) => typeof m.texte === "string" && m.texte.includes("la suite")));
 });
 
-test("v202 : /voice stop annule le tour en cours et laisse repartir un nouveau tour tout de suite", async () => {
+test("v203 : /voice stop annule le tour en cours et laisse repartir un nouveau tour tout de suite", async () => {
   const cotes = [];
   function Paire() { this[0] = cote(0); this[1] = cote(1); }
   function cote(i) {
@@ -274,7 +274,7 @@ test("v202 : /voice stop annule le tour en cours et laisse repartir un nouveau t
   assert.ok(appelsTts >= 1);
 });
 
-test("v202 : /voice coupe le tour en cours quand Flux detecte une nouvelle fin de tour (barge-in)", async () => {
+test("v203 : /voice coupe le tour en cours quand Flux detecte une nouvelle fin de tour (barge-in)", async () => {
   const cotes = [];
   function Paire() { this[0] = cote(0); this[1] = cote(1); }
   function cote(i) {
@@ -342,7 +342,7 @@ test("v202 : /voice coupe le tour en cours quand Flux detecte une nouvelle fin d
   assert.ok(!serveur.envoyes.some((m) => typeof m.texte === "string" && m.texte.includes("FIN OBSOLETE")));
 });
 
-test("v202 : mesures enregistrent le delai de barge-in et migrent une ancienne table", async () => {
+test("v203 : mesures enregistrent le delai de barge-in et migrent une ancienne table", async () => {
   const env = { DB: baseMemoire() };
   // Ancienne table sans interruption_ms (v199) : la migration doit l'ajouter.
   await env.DB.prepare("CREATE TABLE mesures (id INTEGER PRIMARY KEY AUTOINCREMENT, quand TEXT, oreille_ms REAL DEFAULT 0, silence_ms REAL DEFAULT 0, premier_jeton_ms REAL DEFAULT 0, premier_son_ms REAL DEFAULT 0, fin_ms REAL DEFAULT 0, local INTEGER DEFAULT 0, mode TEXT DEFAULT '', fournisseur TEXT DEFAULT '', voix TEXT DEFAULT '')").run();
@@ -363,7 +363,7 @@ test("v202 : mesures enregistrent le delai de barge-in et migrent une ancienne t
   assert.equal(res.dernieres[1].barge, true);
 });
 
-test("v202 : /stt rejette les phrases inventees par Whisper sur du silence", async () => {
+test("v203 : /stt rejette les phrases inventees par Whisper sur du silence", async () => {
   const original = globalThis.fetch;
   globalThis.fetch = async (url) => {
     if (String(url).includes("api.groq.com")) {
@@ -420,7 +420,7 @@ test("v202 : /stt rejette les phrases inventees par Whisper sur du silence", asy
   } finally { globalThis.fetch = original; }
 });
 
-test("v202 : le VAD ignore les bruits courts et le barge-in ne s'arme que pendant la voix", () => {
+test("v203 : le VAD ignore les bruits courts et le barge-in ne s'arme que pendant la voix", () => {
   const page = lire("../public/index.html");
   function charger(code, nom, options) {
     const messages = [];
@@ -479,7 +479,7 @@ test("v202 : le VAD ignore les bruits courts et le barge-in ne s'arme que pendan
   assert.ok(coupe.ms >= 80 && coupe.ms <= 320, "le delai mesure reste sous 300 ms apres le debut de la voix");
 });
 
-test("v202 : « ça va » et « tu m'entends » repondent tout de suite, sans modele", async () => {
+test("v203 : « ça va » et « tu m'entends » repondent tout de suite, sans modele", async () => {
   const original = globalThis.fetch;
   let appels = 0;
   globalThis.fetch = async () => { appels += 1; throw new Error("aucun appel reseau attendu"); };
@@ -509,14 +509,14 @@ test("v202 : « ça va » et « tu m'entends » repondent tout de suite, sans mo
   } finally { globalThis.fetch = original; }
 });
 
-test("v202 : le minuteur de parler() lit monControleur declare hors du try", () => {
+test("v203 : le minuteur de parler() lit monControleur declare hors du try", () => {
   const page = lire("../public/index.html");
   assert.match(page, /let monControleur = null;[\s\S]{0,240}?\n\s*try \{/);
   assert.match(page, /controleur = new AbortController\(\);\s*monControleur = controleur;/);
   assert.ok(!/controleur = new AbortController\(\);\s*const monControleur/.test(page), "monControleur ne doit pas rester bloque dans le try");
 });
 
-test("v202 : filtre d'hallucinations et anti-echo exercés directement", () => {
+test("v203 : filtre d'hallucinations et anti-echo exercés directement", () => {
   const page = lire("../public/index.html");
   const debut = page.indexOf("function texteHallucine(");
   const fin = page.indexOf("async function traiterTexte(");
@@ -540,7 +540,7 @@ test("v202 : filtre d'hallucinations et anti-echo exercés directement", () => {
   assert.equal(f.echoRecentJarvis("je vous ecoute monsieur voici la reponse"), false, "la fenetre anti-echo expire apres 12 s");
 });
 
-test("v202 : la page branche la transcription vive, le barge-in local et l'arret de generation", () => {
+test("v203 : la page branche la transcription vive, le barge-in local et l'arret de generation", () => {
   const page = lire("../public/index.html");
   const refonte = lire("../public/refonte.js");
   const sw = lire("../public/sw.js");
@@ -627,8 +627,8 @@ test("v202 : la page branche la transcription vive, le barge-in local et l'arret
   assert.match(refonte, /Date\.now\(\) - \(d\.debutLecture \|\| 0\) < 160/);
 
   // Version et cache.
-  assert.match(worker, /const VERSION = "v202"/);
-  assert.match(sw, /jarvis-coquille-v87/);
-  assert.match(sw, /\/flux\.js\?v=202/);
-  assert.match(page, /flux\.js\?v=202/);
+  assert.match(worker, /const VERSION = "v203"/);
+  assert.match(sw, /jarvis-coquille-v88/);
+  assert.match(sw, /\/flux\.js\?v=203/);
+  assert.match(page, /flux\.js\?v=203/);
 });

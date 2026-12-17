@@ -1,6 +1,6 @@
 /* JARVIS — coquille hors ligne : le reseau d'abord, le cache en secours. */
-const CACHE = "jarvis-coquille-v87";
-const STATIQUES = ["/", "/cockpit", "/agents_page", "/skydive", "/freefall", "/freefall.css?v=202", "/freefall.js?v=202", "/skydive.css?v=202", "/skydive.js?v=202", "/atelier_page?v=202", "/espace.js?v=202", "/espace.css?v=202", "/coquille.css?v=202", "/coquille.js?v=202", "/bureau.css?v=202", "/bureau.js?v=202", "/flux.js?v=202", "/refonte.js?v=202", "/polices/inter.woff2", "/polices/newsreader.woff2", "/icons/logo-jarvis-192.png", "/icons/logo-jarvis-512.png", "/icons/logo-jarvis-180.png", "/icons/logo-jarvis-64.png"];
+const CACHE = "jarvis-coquille-v88";
+const STATIQUES = ["/", "/cockpit", "/agents_page", "/skydive", "/freefall", "/freefall.css?v=203", "/freefall.js?v=203", "/skydive.css?v=203", "/skydive.js?v=203", "/atelier_page?v=203", "/espace.js?v=203", "/espace.css?v=203", "/coquille.css?v=203", "/coquille.js?v=203", "/bureau.css?v=203", "/bureau.js?v=203", "/flux.js?v=203", "/refonte.js?v=203", "/polices/inter.woff2", "/polices/newsreader.woff2", "/icons/logo-jarvis-192.png", "/icons/logo-jarvis-512.png", "/icons/logo-jarvis-180.png", "/icons/logo-jarvis-64.png"];
 
 function gardable(r) {
   return !!r && r.ok && !r.redirected && r.type !== "opaqueredirect";

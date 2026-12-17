@@ -1,5 +1,5 @@
 import { griffin } from "@winding-labs/griffin";
-import { espaceAction, espaceExecuter, espacePreparer, routinesExecuter, poulsEspace, pcPrendre, pcResultat, relaisClaude, pcEnLigne, pcNoterVu, ATTENTE_CLAUDE_MS, agentCapture, agentCapturesLire, agentCaptureSupprimer, commandeDirecte, intentionLocale, reponseLocale, ESPACE_OUTILS, CONSIGNE_ESPACE } from "./espace_serveur.js";
+import { espaceAction, espaceExecuter, espacePreparer, routinesExecuter, poulsEspace, pcPrendre, pcResultat, relaisClaude, pcEnLigne, pcNoterVu, ATTENTE_CLAUDE_MS, ATTENTE_CLAUDE_OUTIL_MS, agentCapture, agentCapturesLire, agentCaptureSupprimer, commandeDirecte, intentionLocale, reponseLocale, ESPACE_OUTILS, CONSIGNE_ESPACE } from "./espace_serveur.js";
 import { skydiveAction, skydiveAgent } from "./skydive.js";
 import { freefallAction, freefallAgent } from "./freefall.js";
 import { CATALOGUE } from "./catalogue.js";
@@ -602,13 +602,26 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v202";
+const VERSION = "v203";
 // Phrases d'attente : le client precharge leur voix pour qu'elles sortent
 // instantanement (memes textes dans public/index.html).
 export const ACK_RECHERCHE = "Je suis en train de rechercher ça sur le net, Monsieur.";
 export const ACK_TRAVAIL = "Je m'en occupe, Monsieur.";
 export const ACK_COURT = "Un instant, Monsieur.";
 const ACK_DELAI_MS = 750;
+// Outils declares a la session Gemini Live. Le modele live parle seul : pour
+// une question difficile, il appelle Claude Code sur le PC (comme le texte).
+const OUTILS_LIVE = [{
+  name: "demander_a_claude",
+  description: "Interroge Claude Code installe sur le PC de Monsieur pour une question vraiment difficile : code, mathématiques, raisonnement, analyse, rédaction longue ou explication approfondie. Le PC doit être allumé. N'utilise cet outil que pour les questions complexes ; pour une question simple, réponds directement.",
+  parameters: {
+    type: "OBJECT",
+    properties: {
+      question: { type: "STRING", description: "La question complète et autonome, avec le contexte utile." },
+    },
+    required: ["question"],
+  },
+}];
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -6242,8 +6255,8 @@ async function discuter(texte, env, ctx, trace, canal, options, attente) {
       contents,
       tools: (o.riche || o.revisions) ? OUTILS : OUTILS_VIF,
       generationConfig: o.riche
-        ? { temperature: 0.55, maxOutputTokens: 6500, thinkingConfig: { thinkingLevel: "low" } }
-        : { temperature: 0.65, maxOutputTokens: 900, thinkingConfig: { thinkingLevel: "low" } },
+        ? { temperature: 0.55, maxOutputTokens: 6500, thinkingConfig: { thinkingLevel: o.intense ? "high" : "low" } }
+        : { temperature: 0.65, maxOutputTokens: 900, thinkingConfig: { thinkingLevel: o.intense ? "high" : "low" } },
     };
     const parts = await appelGemini(env, corps, "chat", attente);
     const appels = parts.filter((p) => p.functionCall && p.functionCall.name);
@@ -6609,8 +6622,8 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
       contents,
       tools: (o.riche || o.revisions) ? OUTILS : OUTILS_VIF,
       generationConfig: o.riche
-        ? { temperature: 0.55, maxOutputTokens: 6500, thinkingConfig: { thinkingLevel: "low" } }
-        : { temperature: conversationVive ? 0.7 : 0.65, maxOutputTokens: conversationVive ? 400 : 900, thinkingConfig: { thinkingLevel: "low" } },
+        ? { temperature: 0.55, maxOutputTokens: 6500, thinkingConfig: { thinkingLevel: o.intense ? "high" : "low" } }
+        : { temperature: conversationVive ? 0.7 : 0.65, maxOutputTokens: conversationVive ? 400 : 900, thinkingConfig: { thinkingLevel: o.intense ? "high" : "low" } },
     };
     const avant = complet.length;
     const besoinOutil = /(mail|gmail|courriel|agenda|calendrier|drive|fichier|t[âa]che|note|projet|espace|recherche|cherche|actualit|m[ée]t[ée]o|ouvre|lance|v[ée]rifie|ajoute|supprime|envoie|programme|routine|chaque|automatis|rappelle|[ée]cole|devoir|musique|chanson|volume|\bson\b|tape|copie|presse[- ]papier|raccourci|pause|suivant|pr[ée]c[ée]dent|verrouille|[ée]teins|red[ée]marre|ferme|capture|dossier|t[ée]l[ée]chargement|bureau|bloc-notes|notepad|spotify|chrome|discord|whatsapp|telegram|outlook|navigateur|clique|d[ée]file|onglet|\bpage\b|remplis|saisis|[ée]cris|\blis\b|consulte|connecte)/i.test(texte);
@@ -7326,7 +7339,40 @@ async function gererRequete(request, env, execution) {
           signal: signal || undefined,
         }), env, execution),
         tts: (texte, e, opts) => demanderTts(texte, e, { fish: demanderAFish, ...(opts || {}) }),
-        executerOutil: (nom, args) => executerOutil(nom, args, env, attente),
+        outils: OUTILS_LIVE,
+        consigne: async () => {
+          let ctx = "";
+          try {
+            ctx = await contexteBride("", env, 1200, { rapide: true });
+          } catch (e) { ctx = ""; }
+          let dateTxt = "";
+          try { dateTxt = quand(); } catch (e) { dateTxt = ""; }
+          return "Tu es JARVIS, l'assistant personnel de Monsieur. Tu parles en français, ton posé, précis et naturel, et tu l'appelles Monsieur. "
+            + dateTxt
+            + "Réponds directement, sans préambule ni formule d'attente. Pour une question simple, réponds en une ou deux phrases. "
+            + "Pour une question complexe (code, mathématiques, raisonnement, analyse, rédaction longue, explication approfondie), appelle l'outil demander_a_claude avec la question complète, puis réponds clairement à partir de son résultat. "
+            + "Si l'outil échoue ou si le PC n'est pas disponible, réponds toi-même du mieux possible sans inventer. Tu peux aussi utiliser les informations de contexte ci-dessous quand elles sont utiles. "
+            + (ctx ? " Contexte personnel : " + String(ctx).slice(0, 3000) : "");
+        },
+        memoriser: (user, assistant) => {
+          const p = (async () => {
+            await filEcrire(env, "telephone", "user", user);
+            await filEcrire(env, "telephone", "assistant", assistant);
+            try { await cerveau.observerReponse(env, user); } catch (e) { /* facultatif */ }
+          })().catch(() => {});
+          tacheDeFond(attente, () => p);
+          return p;
+        },
+        executerOutil: async (nom, args) => {
+          if (nom === "demander_a_claude") {
+            const question = String((args && (args.question || args.texte)) || "").trim();
+            if (!question) return "Question vide.";
+            const rel = await demanderClaude(env, { question, contexte: "", consigne: "", ms: ATTENTE_CLAUDE_OUTIL_MS || 45000 });
+            if (rel && rel.ok) return String(rel.texte || "").slice(0, 6000);
+            return messageClaudeIndisponible(rel || { raison: "indisponible" });
+          }
+          return executerOutil(nom, args, env, attente);
+        },
       });
     }
 
@@ -8141,6 +8187,7 @@ async function gererRequete(request, env, execution) {
             derniere: derniereVoix ? { ok: derniereVoix.ok, statut: derniereVoix.statut, ms: derniereVoix.ms } : null,
           },
           flux: !!env.DEEPGRAM_API_KEY,
+          live: configLive(env).disponible,
           oreille: {
             groq: !!env.GROQ_API_KEY,
             gemini: clesGemini(env).length > 0,
@@ -8972,6 +9019,10 @@ async function gererRequete(request, env, execution) {
         const formatSortie = url.searchParams.get("fmt") || "";
         // Deuxieme etage du routeur (P0.5) : moteur adapte a la demande.
         const moteurChoisi = routeurModele(texte, { riche, revisions });
+        // Demande complexe : on enrichit le prompt et on pousse la reflexion
+        // Gemini (si Claude n'est pas joignable) au lieu du mode conversation.
+        const intense = !simple && !revisions && !image && moteurChoisi === "claude";
+        if (intense) riche = true;
 
         // Ordres nets (« ouvre ecoledirecte.com », « eteins le pc ») : on agit
         // directement, sans laisser le modele repondre qu'il ne peut pas.
@@ -9355,7 +9406,7 @@ async function gererRequete(request, env, execution) {
                   let minuteurGlobal = null;
                   try {
                     reponse = await Promise.race([
-                      discuterFlux(texte, env, "", canal, { riche, image, revisions, matiere, archive, documents, expert, sansGemini: quotaEpuse && (secoursPret || relaisClaudeTente), ctxPromesse: ctxComplet, onAck: envoyerAck }, attente, (t) => { noterParole(); envoie({ t }); }),
+                      discuterFlux(texte, env, "", canal, { riche, image, revisions, matiere, archive, documents, expert, intense, sansGemini: quotaEpuse && (secoursPret || relaisClaudeTente), ctxPromesse: ctxComplet, onAck: envoyerAck }, attente, (t) => { noterParole(); envoie({ t }); }),
                       new Promise((_, rejeter) => {
                         minuteurGlobal = setTimeout(() => rejeter(new Error("Le modele n'a pas repondu a temps.")), 100000);
                       }),
@@ -9418,7 +9469,7 @@ async function gererRequete(request, env, execution) {
           expert === "sante" && !quotaActif() ? rechercheSante(texte, env) : Promise.resolve(""),
         ]);
         const trace = [];
-        const reponse = await discuter(texte, env, [ctx, ctxSante].filter(Boolean).join("\n\n"), trace, canal, { riche, image, revisions, matiere, archive, documents: await documentsPromesse, expert, sansGemini: quotaActif() && secoursPret }, attente);
+        const reponse = await discuter(texte, env, [ctx, ctxSante].filter(Boolean).join("\n\n"), trace, canal, { riche, image, revisions, matiere, archive, documents: await documentsPromesse, expert, intense, sansGemini: quotaActif() && secoursPret }, attente);
         const pDelai = traceServeur(env, "delai", "total=" + (Date.now() - debutRequete) + "ms contexte=" + (journalDelais.contexte || 0) + "ms modele=" + (journalDelais.modele || 0) + "ms " + (dernierModeleUtilise || ""));
         if (attente) attente(pDelai); else await pDelai;
         await budgetAjouter(env, texte, reponse);

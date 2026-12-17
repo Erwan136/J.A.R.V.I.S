@@ -185,6 +185,41 @@ export async function gererVoix(request, env, execution, deps = {}) {
   const envoyer = (o) => {
     try { serveur.send(JSON.stringify(o)); } catch (e) { /* socket ferme */ }
   };
+  // Memoire du tour live : Gemini envoie la transcription d'entree par
+  // morceaux et le texte de sortie en jetons. A la fin du tour, on enregistre
+  // l'echange dans le fil de conversation (comme /ask) pour que JARVIS s'en
+  // souvienne et que l'historique de la page le retrouve.
+  let liveDit = "";
+  let liveRepondu = "";
+  const ajouterMorceau = (ancien, morceau) => {
+    const t = String(morceau || "").trim();
+    const a = String(ancien || "").trim();
+    if (!t) return a;
+    if (!a) return t;
+    if (t.startsWith(a)) return t;
+    if (a.endsWith(t)) return a;
+    return a + (/^[.,!?;:]/.test(t) ? "" : " ") + t;
+  };
+  const envoyerLive = (m) => {
+    if (m && typeof m === "object") {
+      if (m.type === "interim" && m.texte) liveDit = ajouterMorceau(liveDit, m.texte);
+      else if (m.type === "final" && m.texte) liveDit = String(m.texte).trim();
+      else if (m.type === "token" && m.texte) liveRepondu += String(m.texte);
+      else if (m.type === "fin") {
+        const u = liveDit.trim();
+        const a = liveRepondu.trim();
+        liveDit = "";
+        liveRepondu = "";
+        if (u && a && typeof deps.memoriser === "function") {
+          try {
+            const p = deps.memoriser(u, a);
+            if (p && typeof p.catch === "function") p.catch(() => {});
+          } catch (e) { /* la memoire ne bloque jamais la voix */ }
+        }
+      }
+    }
+    envoyer(m);
+  };
   const fermerFlux = () => {
     try { if (etat.flux) etat.flux.close(); } catch (e) {}
     etat.flux = null;
@@ -292,13 +327,17 @@ export async function gererVoix(request, env, execution, deps = {}) {
         const cfg = configLive(env);
         if (cfg.disponible) {
           try {
+            const consigne = typeof deps.consigne === "function" ? await deps.consigne() : (deps.consigne || "");
+            const outils = typeof deps.outils === "function" ? await deps.outils() : (deps.outils || []);
             etat.live = await pontLive(env, cfg, {
               fetchImpl: deps.fetchImpl,
-              envoyer,
+              envoyer: envoyerLive,
               repondre: deps.repondre,
               executerOutil: deps.executerOutil,
+              consigne: String(consigne || ""),
+              outils: Array.isArray(outils) ? outils : [],
             });
-            envoyer({ type: "pret", mode: "live", fournisseur: cfg.fournisseur });
+            envoyer({ type: "pret", mode: "live", fournisseur: cfg.fournisseur, modele: cfg.modele });
             return;
           } catch (e) {
             envoyer({ type: "info", message: "mode live indisponible, retour a la cascade" });

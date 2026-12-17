@@ -82,6 +82,24 @@ test("v194 : en conversation, le modele leger repond avec un prompt allege et ra
   assert.ok(lignes.some((l) => l.fin && l.reponse === "Réponse de test."));
 });
 
+test("v203 : une demande complexe en conversation renforce la reflexion et le prompt", async () => {
+  const { lignes, gemini } = await appelFlux(
+    "Explique le théorème de Pythagore en détail",
+    "fluide",
+    (u) => (u.includes("generativelanguage")
+      ? new Response(SSE, { status: 200, headers: { "Content-Type": "text/event-stream" } })
+      : new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } })),
+  );
+  assert.equal(gemini.length, 1);
+  assert.match(gemini[0].url, /gemini-3\.5-flash:streamGenerateContent/, "demande complexe sans Claude : Gemini Flash");
+  const corps = JSON.parse(gemini[0].body);
+  assert.equal(corps.generationConfig.thinkingConfig.thinkingLevel, "high");
+  assert.equal(corps.generationConfig.maxOutputTokens, 6500);
+  const systeme = corps.systemInstruction.parts.map((p) => p.text).join(" ");
+  assert.match(systeme, /MODE QUESTIONS/, "prompt developpe pour une demande complexe");
+  assert.ok(lignes.some((l) => l.fin && l.reponse === "Réponse de test."));
+});
+
 test("v194 : en mode Questions, le modele principal developpe autant que Gemini", async () => {
   const { gemini } = await appelFlux(
     "Pourquoi le ciel est bleu ?",
