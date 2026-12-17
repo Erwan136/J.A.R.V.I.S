@@ -1,0 +1,194 @@
+# J.A.R.V.I.S. — feuille de route pour un assistant personnel au niveau au-dessus
+
+_17 décembre 2026 — document de travail, version v196._
+
+Ce document rassemble :
+
+1. ce qui a été livré dans la v196 pour la vitesse et les transcriptions ;
+2. ce que font les meilleurs assistants personnels (recherche web, GitHub, YouTube, décembre 2026) ;
+3. la liste complète et priorisée de ce qu'il reste à faire ;
+4. les sources et vidéos.
+
+Les chiffres de latence cités viennent des éditeurs ou des vidéos. Ils donnent un ordre de grandeur, pas une promesse pour notre stack (Cloudflare Worker + Gemini + Groq + Fish). Les gains réels de la v196 doivent être mesurés sur un vrai téléphone : voir la note affichée sous chaque réponse (« réponse en … s · oreille … s »).
+
+---
+
+## 1. Ce qui est fait dans la v196 (« voix éclair »)
+
+- **Audio brut envoyé directement à l'oreille** : plus de conversion WAV systématique côté navigateur. Le blob Opus (webm) ou AAC (mp4) part tel quel vers `/stt` puis Groq Whisper `large-v3-turbo`. La conversion WAV 16 kHz ne sert plus que de repli si Groq échoue et que Gemini ne lit pas le format (`besoin_wav`).
+- **Fin de parole plus rapide** : `SILENCE_MS` passe de 800 à 550 ms, `MIN_MS` de 400 à 300 ms, dans l'AudioWorklet et le VAD de secours. Cela rapproche l'envoi de ~250–300 ms.
+- **Réponses locales réellement instantanées** : `repondreRapide` renvoie d'abord la phrase, puis écrit l'historique, la mémoire et le budget en arrière-plan (`waitUntil`). Le cerveau (`observerReponse`) et la lecture du quota D1 ne bloquent plus les salutations et questions simples. « Comment ça va ? », l'heure, la date, « merci » partent sans modèle et sans attendre la base.
+- **Phrases d'introduction immédiates** :
+  - recherche web prévue → **« Je suis en train de rechercher ça sur le net, Monsieur. »** (dès la première ligne du flux) ;
+  - demande longue ou coûteuse (analyse, comparaison, rédaction, outil, question de fond en mode Questions) → **« Je m'en occupe, Monsieur. »** ;
+  - demande courte : minuteur ramené de 900 à 750 ms, puis **« Un instant, Monsieur. »** si le modèle n'a rien dit. Si le modèle répond plus vite, aucune phrase inutile ne retarde la vraie voix.
+  - Les trois phrases d'attente sont **pré-synthétisées** par Fish dès le premier geste tactile (`prechaufferVoix`), pour sortir sans attendre le TTS.
+- **Contexte conversationnel borné à 700 ms** (au lieu de 1 200 ms) : si la mémoire D1 traîne, JARVIS répond sans elle plutôt que de faire attendre.
+- **Mesure de l'oreille** : `/stt` renvoie `ms` et `fournisseur` ; la note de réponse affiche « réponse en X s · oreille Y s ».
+- **Amorce de vocabulaire facultative** : variable `GROQ_STT_PROMPT` (ex. « JARVIS, Skydive, Skystyle, Lancieux, EcoleDirecte, Erwan »). Désactivée par défaut, car non mesurée sur un vrai corpus.
+- Vérifié : `npm test` → **260 tests passent**, `npm run build` OK. Non mesuré : latence réelle sur téléphone (pas de micro ni de clés réelles dans le sandbox).
+
+### Ce que la v196 ne peut pas faire seule
+
+Une transcription HTTP après la fin de parole cumule toujours : silence de fin de tour + envoi + inférence Whisper + réponse + synthèse. Même optimisée, elle reste autour de **1 à 2 s** pour une phrase simple, pas 300 ms. Pour franchir un vrai palier (« dix fois plus rapide » ressenti), il faut passer au **streaming** : micro ouvert en WebSocket, transcription au fil de l'eau, détection sémantique de fin de tour. C'est le premier chantier P0 ci-dessous.
+
+---
+
+## 2. Ce que font les meilleurs Jarvis (recherche)
+
+### 2.1 Les patterns qui reviennent partout
+
+- **Passerelle + nœuds** (OpenClaw) : un « gateway » central relie les canaux (Telegram, WhatsApp, Discord, iMessage, app web) à des nœuds (PC, Mac, téléphone) qui exécutent les actions. Un seul cerveau, plusieurs corps.
+- **Fichiers d'âme en clair** (`SOUL.md`, `IDENTITY.md`, `USER.md`, `MEMORY.md`, `HEARTBEAT.md`) : la personnalité, les règles, le profil de l'utilisateur et la mémoire vivent dans des fichiers markdown lisibles et modifiables. Simple, robuste, portable.
+- **Compétences (« skills »), MCP et cron** : des paquets de compétences réutilisables (instructions + scripts + outils), le protocole MCP (Model Context Protocol, standard pour brancher des outils externes sans réécrire le cerveau) et des tâches planifiées (brief du matin, veille, rappels) rendent l'assistant proactif sans qu'on lui parle.
+- **Mémoire longue et « rêverie »** : consolidation asynchrone des échanges en faits durables, graphe de connaissances temporel (Graphiti/Zep, Mem0), fichiers mémoire + notes (Obsidian). Les faits changent avec le temps et il faut pouvoir les dater, les invalider, les citer.
+- **Proactivité avec jugement** : contenu des alertes, heures calmes, seuil d'importance, coût d'interruption. Un assistant utile n'est pas un assistant qui envoie 40 notifications.
+- **Sécurité et approbations** : sandbox (Docker), actions sensibles confirmées, journal d'audit, jetons limités, attention aux injections de prompt dans les pages web, mails et documents. L'écosystème OpenClaw a dû corriger de nombreuses failles de sécurité en 2026 ; ses tutoriels insistent sur l'isolation réseau, Docker et les mises à jour.
+- **Voix locale ou hybride** : wake word locale, STT/TTS locaux (Home Assistant + FasterWhisper / Parakeet / Piper / Kokoro, openWakeWord, whisper.cpp), LLM local (Ollama, Gemma, Qwen) pour la confidentialité et le hors-ligne, cloud seulement quand il faut.
+- **Routage de modèles et budget** : petit modèle rapide pour la conversation, modèle fort pour les questions, Claude Code sur le PC pour le code, cache de contexte, plafond de coût. Dans la vidéo « How I AI », un CTO fait tourner un OpenClaw « chief of staff » sur Mac Mini et compare un modèle flash à une facture Anthropic de 500–600 $/mois.
+- **Outils fiables avant tout** : la vidéo FatihMakes Mark 58 annonce 99–100 % de bons choix d'outil sur 110 requêtes réelles en 7 langues (chiffre de l'auteur, non vérifié par nous). Le ressenti « supra-intelligent » vient souvent de là : appeler le bon outil, au bon moment, sans inventer.
+
+### 2.2 Voix : les chiffres utiles (décembre 2026)
+
+- **Détection de fin de tour** : LiveKit Turn Detector v1.1 détecte la fin de tour **15 à 34 % plus tôt** que la v1, à même taux de fausses coupures ; sur son banc de 2 288 tours, **810 ms** en moyenne, 462 ms sur le jeu d'origine avec 5 % de coupures. Deepgram Flux, lui, annonce **~260 ms** de détection de fin de tour intégrée au modèle, avec événements `EagerEndOfTurn` pour lancer le LLM plus tôt. Un simple minuteur de silence (notre 550 ms) est le maillon faible.
+- **STT en streaming** : Deepgram Flux / Nova-3, ElevenLabs Scribe v3 Live, AssemblyAI, Soniox. Tarifs Deepgram affichés : Flux STT multilingue **0,0078 $/min**, Nova-3 monolingue **0,0043–0,0077 $/min** selon le mode. Le Voice Agent API Deepgram (STT + LLM + TTS en un WebSocket) coûte 4,50 $/h en standard.
+- **STT en lot** : Groq `whisper-large-v3-turbo` reste excellent et déjà branché ; sa faiblesse est structurelle (il faut avoir fini de parler et tout envoyer).
+- **TTS** : Fish `s3-pro-free` (notre choix actuel) reste correct et gratuit. Pour le temps réel, les références du secteur citent ElevenLabs Flash, Cartesia Sonic et Deepgram Aura-2 ; streaming par morceaux de 20–100 ms.
+- **Speech-to-speech** : Gemini Live API (utilisé par FatihMakes pour son « Mark 48 instantané », qui annonce la fin des délais de 4 s) et OpenAI Realtime permettent de couper JARVIS en pleine phrase. Plus naturel, mais moins de contrôle sur les outils et plus cher.
+- **Contraintes Cloudflare Workers** : un Worker peut relayer un WebSocket, mais une conversation vocale longue avec son état (historique, audio en cours, timers) demande un Durable Object ; le CPU est limité et les appels sortants doivent rester bornés. Un Durable Object par conversation est la voie propre pour un flux vocal permanent.
+
+### 2.3 Ce que montrent les vidéos
+
+- Les tutoriels OpenClaw (freeCodeCamp, Tech With Tim, Peter Yang) montrent surtout : installation locale/VPS, canaux de messagerie, fichiers `IDENTITY`/`USER`/`SOUL`, mémoire, skills, cron, voix, Docker.
+- Les projets « Jarvis » (FatihMakes, Lars Juhl Jensen, Arctek Systems, jaredrhod, Barth) convergent vers : wake word, voix locale ou hybride, contrôle du PC, mémoire fichiers, veille proactive, écran/vision.
+- Les démos les plus impressionnantes (« chief of staff ») reposent sur des **missions longues en arrière-plan** et des **approbations** bien dosées, pas seulement sur un prompt magique.
+
+---
+
+## 3. La liste complète de ce qui reste à faire
+
+Légende : **P0** = réflexe temps réel (maintenant), **P1** = intelligence du quotidien (ensuite), **P2** = niveau supérieur (Iron Man). Effort indicatif : S (< 1 jour), M (1–3 jours), L (1 semaine et +).
+
+### P0 — Réflexe temps réel et fiabilité de la voix
+
+- [ ] **P0.1 — STT en streaming + fin de tour sémantique** (L)
+  Objectif : fin de parole → texte final en **300–500 ms**, texte intermédiaire affiché pendant qu'on parle, plus de coupure au milieu d'une hésitation.
+  Piste : WebSocket navigateur → Deepgram Flux multilingue (ou ElevenLabs Scribe v3 Live). Le Worker crée un jeton éphémère via une route `/stt/jeton` (la clé ne va jamais dans la page) ; la page ouvre le WebSocket, envoie les buffers PCM16 16 kHz ; sur `UtteranceEnd`/`EndOfTurn`, elle appelle `/ask` (ou un futur `/voice`). Garder Groq `/stt` en secours si le WebSocket échoue. Coût maîtrisé : ~0,008 $/min.
+  Fichiers : `pocket/public/index.html` (`ecouter`, AudioWorklet, `traiterAudio`), `pocket/worker.js` (route jeton), tests avec serveur WS simulé.
+  Réf. : docs Deepgram Flux, tarifs Deepgram, vidéo/benchmark LiveKit Turn Detector.
+- [ ] **P0.2 — Pipeline `/voice` unifié en WebSocket** (L)
+  Objectif : supprimer les allers-retours HTTP entre STT, `/ask` et `/tts`. Un Durable Object par conversation reçoit l'audio, streame la transcription, lance le modèle, renvoie les jetons et l'audio TTS dans le même flux. Le client n'a plus qu'à jouer les morceaux.
+  Bénéfice attendu : -150 à -400 ms par tour, et surtout la possibilité de **barge-in** (couper JARVIS en parlant) et de messages proactifs poussés dans la même session.
+  À faire après P0.1 (le WebSocket STT peut déjà vivre sans Durable Object).
+- [ ] **P0.3 — Barge-in réel et TTS qui suit le streaming** (M)
+  Objectif : quand Monsieur reparle, la voix se coupe net (pas 500 ms après) et la nouvelle demande part immédiatement ; le TTS commence à la première phrase (déjà le cas) et, idéalement, par morceaux de 20–100 ms via un TTS streaming (Cartesia Sonic / ElevenLabs Flash) si Fish ne streame pas.
+  Fichiers : `voixContinue`/`couper`/`ecouter` dans `index.html`, `demanderAFish` dans `worker.js`.
+- [ ] **P0.4 — Jeu d'évaluation de la transcription (vérité terrain)** (M)
+  Objectif : arrêter de deviner. Enregistrer 60–100 extraits réels (silence, bruit, voiture, prénoms, vocabulaire école/voile/Lancieux/Skydive, nombres, dates) + leur texte attendu. Mesurer le **WER** (taux d'erreur par mots) de Groq, Gemini et du futur fournisseur streaming. Tester `GROQ_STT_PROMPT` et les mots-clés personnalisés (Deepgram keyterms) sur ce jeu avant/après.
+  Ajouter aussi un bouton « corriger la transcription » qui alimente les mots-clés appris.
+- [ ] **P0.5 — Routage instantané élargi** (M)
+  Objectif : viser « instantané » pour tout ce qui est déterministe : heure, date, calculs (déjà), minuteurs/rappels (« rappelle-moi dans 10 minutes »), musique, volume, verrouillage PC, ouvrir un site, marées/météo simples, « quelle heure est-il à New York ». Aujourd'hui, ces cas passent encore souvent par le modèle.
+  Méthode : enrichir `intentionLocale`/`competenceLocale`/`commandeDirecte`, avec un tableau de tests de latence. Deuxième étage : un routeur léger qui choisit entre réponse locale, Flash-Lite (conversation), Flash (questions), Claude PC (code/tâches longues).
+- [ ] **P0.6 — Tableau de bord latence et coût** (S–M)
+  Objectif : mesurer chaque étage (silence, STT, file, 1er jeton LLM, TTS 1er octet, fin) et exposer p50/p95 dans `/health` + cockpit. Déjà en place : `derniereTranscription` et la note « oreille X s ». Ajouter le temps du premier son et le taux de réponses locales. Sans mesure, pas de « 10× » crédible.
+- [ ] **P0.7 — Fiabilité réseau et messages d'erreur utiles** (S)
+  Objectif : si le WebSocket tombe, basculer en lot sans que Monsieur s'en rende compte ; si le micro est occupé ou refusé, le dire en une phrase claire ; si Groq échoue et que Gemini échoue, proposer « réessayer » directement au lieu de demander de répéter.
+
+### P1 — L'assistant vraiment intelligent au quotidien
+
+- [ ] **P1.1 — Mémoire durable v2 et rêverie asynchrone** (L)
+  Fichiers mémoire à la OpenClaw (`SOUL`, `IDENTITY`, `USER`, `MEMORY`) accessibles et modifiables dans Mon espace, en plus de la table D1 actuelle. Faits datés avec source et confiance, invalidation des faits périmés (modèle Graphiti/Zep), déduplication, consolidation nocturne par cron (« rêverie » : résumer la journée, repérer les contradictions, préparer les sujets du lendemain). Chaque réponse peut citer ses souvenirs.
+  Réf. : Graphiti (graphe temporel), Mem0, fichiers `USER.md`/`MEMORY.md` d'OpenClaw.
+- [ ] **P1.2 — Proactivité avec jugement** (M–L)
+  Brancher le « cerveau » existant sur plus de signaux : Gmail, agenda, tâches, EcoleDirecte, marées, météo, colis, factures. Scorer chaque signal (urgence × importance × coût d'interruption), respecter les heures calmes et les préférences apprises, plafonner le nombre d'alertes par jour. Brief du matin et bilan du soir déjà présents : les rendre personnalisés et actionnables (boutons Oui/Non, report, appel).
+  Réf. : vidéo « chief of staff » OpenClaw, HEARTBEAT.md, cron.
+- [ ] **P1.3 — Registre d'outils avec niveaux de risque et approbations** (L)
+  Chaque outil déclare : lecture seule / action réversible / action sensible / irréversible. Les actions sensibles demandent confirmation (déjà partiellement le cas pour le PC et Skydive), avec délai d'expiration, journal d'audit, possibilité d'annuler. Jetons par usage (Google, PC, GitHub) et clés jamais exposées à la page. Défenses anti-injection de prompt : tout contenu externe (page, mail, document) est traité comme des données, jamais comme des ordres ; liste blanche d'outils par source. S'inspirer des leçons de sécurité d'OpenClaw (sandbox Docker, mises à jour, revue des skills).
+- [ ] **P1.4 — Continuité multi-canaux et présence** (M)
+  Le même fil, la même mémoire et les mêmes missions sur téléphone, PC, Telegram, push. Reprise de contexte (« continue sur mon PC »), choix du canal selon la présence (écouteurs, PC allumé, app fermée), notifications push utiles (déjà en place) et liens profonds vers la bonne vue.
+- [ ] **P1.5 — Banc d'essai « JARVIS Benchmark »** (M)
+  100–200 scénarios réels : texte, voix simulée, outils attendus, réponse attendue, contraintes de latence. Lancer à chaque déploiement : taux de bon outil, taux de réponse locale, WER, p95 de latence, tests d'injection de prompt. Les tests actuels (260) protègent le code ; ce banc protège l'expérience.
+- [ ] **P1.6 — Connaissance personnelle et documents** (M–L)
+  Indexation de l'archive Gemini, des documents de cours, des projets et des notes ; recherche hybride (mots-clés D1 FTS5 + embeddings Cloudflare Vectorize) ; réponses sourcées avec le document d'origine ; édition Google Docs/Sheets par le PC ; croissance du graphe de connaissances (personnes, lieux, matières, projets).
+- [ ] **P1.7 — Chaînes de repli et coûts** (S–M)
+  Pour chaque brique : STT (Deepgram → Groq → Gemini), LLM (Flash → Flash-Lite → Claude PC → Groq), TTS (Fish → navigateur). Quotas par usage, cache de réponses/contextes, déduplication des appels, page « coûts du jour » dans le cockpit. Objectif : JARVIS reste utile même quand un fournisseur tombe ou que le quota gratuit est épuisé.
+
+### P2 — Le niveau au-dessus (Iron Man)
+
+- [ ] **P2.1 — Mode conversation « live » speech-to-speech** (L)
+  Tester Gemini Live API / OpenAI Realtime comme mode vocal « naturel » : interruption instantanée, ton plus humain, latence minimale. Garder les outils et la mémoire côté serveur (orchestrateur), le modèle live ne fait que parler et demander des outils. À comparer au pipeline cascade P0.1/P0.2 sur latence, coût et fiabilité.
+  Réf. : FatihMakes Mark 48 (« Gemini Live API, no more 4-second delay »), Gemini Live API.
+- [ ] **P2.2 — Wake word locale et écoute permanente maîtrisée** (M–L)
+  « Hey Jarvis » local (openWakeWord / modèles embarqués) sur PC et téléphone, avec indicateur visuel clair, arrêt facile et zéro audio envoyé avant le réveil. Puis VAD locale et, à terme, STT local (`faster-whisper` / `whisper.cpp`).
+  Réf. : Home Assistant Assist + Wyoming (FasterWhisper, Piper, Kokoro), Arctek Systems, openWakeWord.
+- [ ] **P2.3 — Mode local-first et hors-ligne** (L)
+  Sur le PC : Ollama (Qwen/Gemma) + STT local + TTS local (Piper/Kokoro) pour les demandes privées ou sans réseau. Routeur selon sensibilité/connexion : « reste chez moi » vs « cloud ». S'inspirer des vidéos « 100 % local » et d'OpenJarvis (Stanford) pour l'évaluation efficacité/énergie.
+- [ ] **P2.4 — Contexte ambiant, vision et capteurs** (M–L)
+  Écran compris (déjà), photo goûter/tableau, position/domicile, agenda du jour, trafic, météo locale : JARVIS anticipe (« tu pars dans 20 min, il faut 25 min »). Toujours avec consentement et indicateur.
+- [ ] **P2.5 — Raccourcis appris et routines** (M)
+  « Comme d'habitude », « prépare ma soirée », « range mes cours » : détecter les séquences répétées, proposer de les enregistrer comme routine, puis les exécuter d'un mot. Liste éditable dans Mon espace.
+- [ ] **P2.6 — Orchestration multi-agents et missions longues** (L)
+  JARVIS supervise des sous-agents spécialisés (recherche web, code, appels/voix, achats, révisions, école) avec objectifs, budget, avancement et validation aux étapes clés. Missions longues (« prépare mon exposé pour vendredi ») qui continuent en arrière-plan et livrent un résultat.
+  Réf. : OpenClaw subagents, vidéo How I AI.
+- [ ] **P2.7 — Voix et personnalité** (M)
+  Voix constante avec Fish ou un TTS streaming expressif ; gestion des interjections, des pauses, du ton (rassurant, taquin, factuel) ; style « Monsieur » tenu partout, sans être lourd. Tests d'écoute réguliers.
+- [ ] **P2.8 — Produit et finitions** (M–L)
+  Application mobile/PWA soignée (widget, raccourci Siri/Assistant, Live Activity), onboarding clair, réglages compréhensibles, export/sauvegarde des données, page « ce que JARVIS sait de moi », accessibilité, audits de sécurité et sauvegardes.
+
+---
+
+## 4. Ordre recommandé pour le prochain sprint
+
+1. **P0.6 + P0.4** (mesurer avant/après : latence par étage + jeu WER) — quelques jours.
+2. **P0.1** (STT streaming + fin de tour) — le vrai saut de vitesse ressenti.
+3. **P0.2/P0.3** (flux voix unifié + barge-in).
+4. **P1.1 + P1.5** (mémoire v2 + banc d'essai) pour que chaque évolution soit mesurée.
+5. **P1.3** (sécurité des outils) avant d'ouvrir plus d'actions automatiques.
+6. **P1.2** (proactivité) puis P2.
+
+Objectifs chiffrés à suivre :
+- fin de parole → premier son : **< 1 s** (ordre de grandeur actuel à mesurer précisément avec P0.6) ;
+- premier jeton en conversation : **< 600 ms** ;
+- transcription d'une phrase courte : **p50 < 400 ms** ;
+- WER français sur le jeu de test : **< 8 %** ;
+- zéro mauvaise action sensible sans approbation ;
+- coût quotidien plafonné et visible.
+
+---
+
+## 5. Sources et vidéos (vérifiées le 17 décembre 2026)
+
+### Vidéos YouTube
+
+- OpenClaw Full Tutorial for Beginners — freeCodeCamp / neuralkian : https://www.youtube.com/watch?v=n1sfrc-RjyM
+- OpenClaw Full Course: Setup, Skills, Voice, Memory & More — Tech With Tim : https://www.youtube.com/watch?v=vte-fDoZczE
+- He built a personal AI Chief of Staff with OpenClaw — How I AI : https://www.youtube.com/watch?v=DuYVOYsoJcw
+- I Built My Own Jarvis from Iron Man with OpenClaw! — Educative : https://www.youtube.com/watch?v=-lAAC19JBXQ
+- Master OpenClaw in 30 Minutes (5 Real Use Cases + Setup + Memory) — Peter Yang : https://www.youtube.com/watch?v=ji_Sd4si7jo
+- I Built a Real Jarvis That Can Control My Computer — Jarvis Mark X — FatihMakes : https://www.youtube.com/watch?v=ZD6kf9w9Sy0
+- Jarvis Mark 48 — Step by Step Guide (Gemini Live API, réponse instantanée) — FatihMakes : https://www.youtube.com/watch?v=gOQZWP6c9WE
+- Install Jarvis from scratch — Open Source (Mark 58) — FatihMakes : https://www.youtube.com/watch?v=dCQqW8x5eUA
+- Building my J.A.R.V.I.S.: Privacy-centric AI-enabled smart home — Lars Juhl Jensen : https://www.youtube.com/watch?v=RLLvSgsDqP8
+- Local voice pipeline in Home Assistant — Lars Juhl Jensen : https://www.youtube.com/watch?v=aRAh9F07oFA
+- Self-Hosted JARVIS: Local Voice AI Controlling My Lights, PC & More — Arctek Systems : https://www.youtube.com/watch?v=dOeFE4fBrEg
+- [Free on Github] My Jarvis AI Assistant — jaredrhod : https://www.youtube.com/watch?v=FiOTrxq9ckM
+- I Built the AI Personal Assistant We've All Dreamed Of (Jarvis-OS) — Barth : https://www.youtube.com/watch?v=oP8kKUKfq3w
+- The End of Annoying AI Interruptions? LiveKit Turn Detector v1 Tested — LiveKit / codeSTACKr : https://www.youtube.com/watch?v=3qyWxq4b91c
+- OpenJarvis: Personal AI, on Personal Devices — AMD Developer Central : https://www.youtube.com/watch?v=DdNPESul5yc
+
+### Pages et dépôts
+
+- OpenClaw (dépôt et docs) : https://github.com/openclaw/openclaw — https://docs.openclaw.ai
+- LiveKit Turn Detector v1.1 (chiffres de latence) : https://livekit.io/blog/turn-detector-v1-1 — docs : https://docs.livekit.io/agents/logic/turns/turn-detector/
+- Deepgram Flux (STT streaming, ~260 ms de fin de tour) : https://developers.deepgram.com/docs/flux/quickstart — agent : https://developers.deepgram.com/docs/flux/agent — tarifs : https://deepgram.com/pricing
+- Deepgram Voice Agent API (STT + LLM + TTS en un WebSocket) : https://deepgram.com/product/voice-agent-api
+- ElevenLabs Speech to Text (Scribe v3 / v3 Live) : https://elevenlabs.io/docs/overview/capabilities/speech-to-text
+- Groq Speech to Text (Whisper large-v3-turbo) : https://console.groq.com/docs/speech-to-text
+- Graphiti (graphe de connaissances temporel, Zep) : https://github.com/getzep/Graphiti
+- Mem0 (couche mémoire) : https://github.com/mem0ai/mem0
+- Home Assistant Assist (voix locale) : https://www.home-assistant.io/docs/assist — https://www.home-assistant.io/voice_control/voice_remote_local_assistant
+- Open Interpreter 01 : https://github.com/openinterpreter/01
+- Leon : https://github.com/leon-ai/leon
+- Jarvis-OS (Barth) : https://github.com/Grominet95/jarvis-OS
+
+_Note : les chiffres annoncés dans les vidéos YouTube (Mark 48 « 0 % de lag », Mark 58 « 99–100 % de bons outils ») sont des affirmations de leurs auteurs, pas des mesures indépendantes._

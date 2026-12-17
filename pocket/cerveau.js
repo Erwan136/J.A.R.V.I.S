@@ -706,15 +706,31 @@ export async function boucleCerveau(env, ctx = {}) {
 
 export async function observerReponse(env, texteBrut) {
   if (!env || !env.DB) return { ok: false };
-  await schemaCerveau(env);
   const t = String(texteBrut || "").trim();
   if (!t) return { ok: true, fermees: [], creees: [] };
-  const today = jourParis();
   const res = { ok: true, fermees: [], creees: [] };
 
   // Un engagement dit en passant (« je dois… », « rappelle-moi de… ») devient
   // une boucle que le cerveau suivra.
   const m = /\?\s*$/.test(t) ? null : t.match(/(?:^|[.!?]\s+)(?:je dois|il faut que je|faut que je|rappelle-moi de|pense à|n'oublie pas de)\s+(.{4,140})/i);
+
+  const norm = sansAccents(t).toLowerCase();
+  const mot = norm.replace(/[.!?;]+$/g, "").trim();
+  // « Ok merci » ou « d'accord, bonne nuit » ne sont pas des validations : il
+  // faut un oui net, ou un oui suivi d'une action concrète.
+  const ouiSeul = /^(?:oui|ouais|ok|d'accord|vas-y|fais-le|fais le|je le fais|j'ai fait|c'est fait|fait)$/.test(mot);
+  const ouiAction = /^(?:oui|ouais|ok|d'accord|vas-y)\b[^.!?]{0,60}\b(?:ajoute|ajoute-le|fais|fais-le|crée|cree|rédige|redige|reporte|prépare|prepare|envoie|ouvre|supprime|marque)\b/.test(norm);
+  const oui = ouiSeul || ouiAction || /^(?:oui|ouais)\b/.test(norm);
+  const non = /^(?:non|nan|laisse|abandonne|je ne veux pas|non merci)\b/.test(norm)
+    || /^(?:pas maintenant|plus tard)\b/.test(norm);
+
+  // Rien a observer (salutation, question ordinaire...) : on sort avant toute
+  // lecture ou creation de table. Le cerveau n'ajoute aucune latence aux
+  // reponses locales.
+  if (!m && !oui && !non) return res;
+
+  const today = jourParis();
+  await schemaCerveau(env);
   if (m) {
     const sujet = m[1].replace(/[.!?;]+$/g, "").trim();
     const cle = "engagement:" + slug(sujet);
@@ -727,16 +743,6 @@ export async function observerReponse(env, texteBrut) {
       } catch (e) { /* rien */ }
     }
   }
-
-  const norm = sansAccents(t).toLowerCase();
-  const mot = norm.replace(/[.!?;]+$/g, "").trim();
-  // « Ok merci » ou « d'accord, bonne nuit » ne sont pas des validations : il
-  // faut un oui net, ou un oui suivi d'une action concrète.
-  const ouiSeul = /^(?:oui|ouais|ok|d'accord|vas-y|fais-le|fais le|je le fais|j'ai fait|c'est fait|fait)$/.test(mot);
-  const ouiAction = /^(?:oui|ouais|ok|d'accord|vas-y)\b[^.!?]{0,60}\b(?:ajoute|ajoute-le|fais|fais-le|crée|cree|rédige|redige|reporte|prépare|prepare|envoie|ouvre|supprime|marque)\b/.test(norm);
-  const oui = ouiSeul || ouiAction || /^(?:oui|ouais)\b/.test(norm);
-  const non = /^(?:non|nan|laisse|abandonne|je ne veux pas|non merci)\b/.test(norm)
-    || /^(?:pas maintenant|plus tard)\b/.test(norm);
   if (!oui && !non) return res;
 
   const depuis = new Date(Date.now() - 72 * 3600000).toISOString();

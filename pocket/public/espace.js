@@ -1416,16 +1416,27 @@
     dicteeEnCours = false;
     try {
       const brut = new Blob(morceaux, { type: rec.mimeType || "audio/webm" });
-      let audio = brut;
-      if (typeof window.audioEnWav === "function") { try { audio = await window.audioEnWav(brut); } catch (e) { audio = brut; } }
-      const url = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result)); fr.readAsDataURL(audio); });
-      const r = await fetch("/stt", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ audio: url, mime: audio.type || "audio/wav" }),
-        signal: delai(45000),
-      });
-      const d = await r.json().catch(() => ({}));
+      // Audio brut d'abord (petit et rapide) ; le WAV 16 kHz seulement si le
+      // serveur le demande apres echec de Groq et de Gemini.
+      let envoi = brut;
+      let d = {};
+      for (let essai = 0; essai < 2; essai += 1) {
+        const url = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result)); fr.readAsDataURL(envoi); });
+        const r = await fetch("/stt", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ audio: url, mime: envoi.type || "audio/webm" }),
+          signal: delai(45000),
+        });
+        d = await r.json().catch(() => ({}));
+        if (r.ok && !d.besoin_wav) break;
+        if (essai === 0 && d.besoin_wav && !/wav/i.test(String(envoi.type || "")) && typeof window.audioEnWav === "function") {
+          let wav = null;
+          try { wav = await window.audioEnWav(brut); } catch (e) { wav = null; }
+          if (wav && wav !== brut) { envoi = wav; continue; }
+        }
+        break;
+      }
       if (!d.texte) { dire(d.erreur || "je n'ai pas compris"); return; }
       inp.value = (inp.value ? inp.value.replace(/\s+$/, "") + " " : "") + d.texte;
       inp.focus();

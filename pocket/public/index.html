@@ -551,9 +551,9 @@
     .md { font-size: 14.5px; }
   }
 </style>
-<link rel="stylesheet" href="espace.css?v=195" />
-<link rel="stylesheet" href="coquille.css?v=195" />
-<link rel="stylesheet" href="bureau.css?v=195" />
+<link rel="stylesheet" href="espace.css?v=196" />
+<link rel="stylesheet" href="coquille.css?v=196" />
+<link rel="stylesheet" href="bureau.css?v=196" />
 </head>
 <body>
 <button id="disposition-flottant" type="button" title="mise en page de l'accueil">☷</button>
@@ -570,13 +570,13 @@
 </div>
 
 <header>
-  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v195 &middot; automatique</small></div>
+  <div class="marque"><a href="/cockpit" title="ouvrir le cockpit">J.A.R.V.I.S.</a><a class="lien-cockpit" href="/cockpit" title="le cockpit — veille, carte, précepteur, conseil">◈</a><small id="version-app">mark X &middot; v196 &middot; automatique</small></div>
   <div class="hud-droite">
     <button class="hud-bouton" id="matiere-bouton" type="button" title="dossiers et mes chats Gemini">Dossiers</button>
     <button class="hud-bouton" id="prefs-reponse-bouton" type="button" title="préférences de réponse de JARVIS">🗣</button>
     <button class="hud-bouton" id="outils-bouton" type="button" title="outils et réglages">⚙</button>
     <button class="hud-bouton" id="ouvrir-propositions" type="button" title="demander une modification de JARVIS" style="display:none">✎<i id="nb-props" hidden></i></button>
-    <a class="hud-bouton" href="/atelier_page?v=195" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
+    <a class="hud-bouton" href="/atelier_page?v=196" title="atelier de code — préparer, tester, fusionner" style="text-decoration:none">🛠</a>
     <button class="hud-bouton" id="questionnaire-bouton" type="button" title="questionnaire de configuration">📋</button>
     <button class="hud-bouton" id="espace-bouton" type="button" title="ouvrir mon espace">▦</button>
     <a class="hud-bouton" href="/agents_page" title="agents IA" style="text-decoration:none">🤖</a>
@@ -862,7 +862,7 @@
   <div class="panneau">
     <div class="panneau-tete">
       <b>Modifications du code</b>
-      <a href="/atelier_page?v=195" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
+      <a href="/atelier_page?v=196" style="font-size:9px;letter-spacing:.12em;color:var(--or);text-decoration:none;border:1px solid rgba(255,179,71,.3);border-radius:6px;padding:5px 7px;">ATELIER</a>
       <button id="fermer-propositions" type="button" title="fermer">✕</button>
     </div>
     <form class="demande-agent" id="demande-agent">
@@ -1329,8 +1329,10 @@ let messages = filChat;
 
 const SEUIL_PAROLE = 0.03;
 const SEUIL_SILENCE = 0.015;
-const SILENCE_MS = 800;
-const MIN_MS = 400;
+// 550 ms de silence suffisent pour clore une phrase (contre 800 ms avant) :
+// la parole part plus vite vers l'oreille sans couper les hesitations courtes.
+const SILENCE_MS = 550;
+const MIN_MS = 300;
 const MAX_MS = 20000;
 
 /* ---------- affichage ---------- */
@@ -1984,7 +1986,7 @@ function debloquerAudio() {
     if (ctxAudio.state === "suspended") ctxAudio.resume().catch(() => {});
     if (!prechauffe) {
       prechauffe = true;
-      setTimeout(() => { chargerTts("Bonjour."); }, 250);
+      setTimeout(() => { prechaufferVoix(); }, 250);
     }
     // Charge la liste des voix du navigateur pour le secours de synthese.
     try { if (window.speechSynthesis && window.speechSynthesis.getVoices) window.speechSynthesis.getVoices(); } catch (err) {}
@@ -2081,7 +2083,7 @@ function dansFileTts(tache) {
   });
 }
 
-function chargerTts(texte) {
+function chargerTts(texte, discret) {
   const cle = String(texte || "").trim();
   if (!cle) return Promise.resolve(null);
   if (cacheTts.has(cle)) return cacheTts.get(cle);
@@ -2099,15 +2101,19 @@ function chargerTts(texte) {
         await new Promise((ok) => setTimeout(ok, 350));
         continue;
       }
-      ttsServeurKo = Date.now();
-      ttsPauseMs = TTS_PAUSE_HTTP_MS;
+      if (!discret) {
+        ttsServeurKo = Date.now();
+        ttsPauseMs = TTS_PAUSE_HTTP_MS;
+      }
       return null;
     }
     return null;
   })
     .catch(() => {
-      ttsServeurKo = Date.now();
-      ttsPauseMs = 60000;
+      if (!discret) {
+        ttsServeurKo = Date.now();
+        ttsPauseMs = 60000;
+      }
       return null;
     })
     .then((brut) => {
@@ -2120,6 +2126,24 @@ function chargerTts(texte) {
     cacheTts.delete(vieux);
   }
   return p;
+}
+
+// Phrases d'attente (mêmes textes que worker.js) : synthétisées à l'avance
+// pour que l'introduction sorte sans attendre Fish au moment de la recherche.
+const PHRASES_ACK = [
+  "Je suis en train de rechercher ça sur le net, Monsieur.",
+  "Je m'en occupe, Monsieur.",
+  "Un instant, Monsieur.",
+];
+let prechauffeFaite = false;
+async function prechaufferVoix() {
+  if (prechauffeFaite || !sonActif) return;
+  prechauffeFaite = true;
+  for (const phrase of PHRASES_ACK) {
+    if (!sonActif) return;
+    try { await chargerTts(phrase, true); } catch (e) { /* la voix navigateur prendra le relais */ }
+    await new Promise((ok) => setTimeout(ok, 120));
+  }
 }
 
 async function jouerBrut(brut) {
@@ -2444,7 +2468,7 @@ function lienDemande(texte) {
   return "";
 }
 
-async function reponseFlux(texte, image, t0, dejaOuvert) {
+async function reponseFlux(texte, image, t0, dejaOuvert, oreilleMs) {
   const corps = { text: texte, mode };
   corps.chat = chatCourant;
   if (projetCourant) corps.projet = projetCourant;
@@ -2524,8 +2548,8 @@ async function reponseFlux(texte, image, t0, dejaOuvert) {
       modeAffichage("pense", "encore un instant… " + s + " s");
     }
     if (typeof o.ack === "string" && o.ack) {
-      // Accuse de reception : « Je cherche, un instant. » s'affiche et se dit
-      // tout de suite, puis le vrai texte remplace cette phrase a l'arrivee.
+      // Accuse de reception : la phrase d'attente s'affiche et se dit tout de
+      // suite, puis le vrai texte remplace cette phrase a l'arrivee.
       ackDit = o.ack;
       if (!complet) { messages[place].texte = ackDit; rafraichir(true); }
       if (voix && !ackParle) { ackParle = true; voix.pousser(ackDit + " "); }
@@ -2569,7 +2593,8 @@ async function reponseFlux(texte, image, t0, dejaOuvert) {
   rafraichir(true);
   resumerSiBesoin();
   if (!complet) throw new Error(erreur || "réponse vide");
-  note("réponse en " + ((performance.now() - t0) / 1000).toFixed(1) + " s");
+  note("réponse en " + ((performance.now() - t0) / 1000).toFixed(1) + " s"
+    + (oreilleMs ? " · oreille " + (oreilleMs / 1000).toFixed(1) + " s" : ""));
   if (voix) await voix.finir();
   // L'outil skydive vient de lancer une session : on ouvre le pilote une fois
   // la phrase de JARVIS terminee, pour que Monsieur voie et confirme.
@@ -2579,7 +2604,7 @@ async function reponseFlux(texte, image, t0, dejaOuvert) {
   }
 }
 
-async function parler(texte) {
+async function parler(texte, oreilleMs) {
   // Un nouveau message ne doit jamais etre ignore en silence : s'il y a deja
   // une reponse en cours, on l'arrete et on traite celui-ci.
   if (occupe) interrompre();
@@ -2626,7 +2651,7 @@ async function parler(texte) {
     // mot, au lieu d'attendre la fin de la génération. C'était la cause de la
     // longue attente silencieuse en mode questions.
     if (enQuestion()) autoCoupe = true;
-    await reponseFlux(texte, image, t0, !!lien);
+    await reponseFlux(texte, image, t0, !!lien, oreilleMs || 0);
   } catch (e) {
     tracer("erreur", String((e && e.name) || "") + " " + String((e && e.message) || e || ""));
     const brut = String((e && e.message) || e || "incident");
@@ -2737,6 +2762,7 @@ function basculerSon() {
   try { localStorage.setItem("jarvis_son", sonActif ? "1" : "0"); } catch (e) {}
   if (!sonActif) { couper(); arreterEcouteStop(); }
   majVoix();
+  if (sonActif) prechaufferVoix();
   toast(sonActif ? "voix des réponses activée" : "réponses muettes");
 }
 
@@ -4688,6 +4714,10 @@ async function audioEnWav(blob) {
 
 async function traiterAudio(blob, but) {
   const suite = but === "suite";
+  // Duree de l'oreille pour CE tour, affichee dans la note avec le temps de
+  // reponse. Pas de variable globale : un message tape n'herite jamais d'une
+  // ancienne mesure vocale.
+  let oreilleMs = 0;
   if (suite) suiteEnCours = true;
   if (!suite) {
     occupe = true;
@@ -4695,26 +4725,41 @@ async function traiterAudio(blob, but) {
   }
   modeAffichage("pense", "transcription…");
   try {
-    const pret = await audioEnWav(blob);
-    const audio = await enBase64(pret);
-    const ctrlStt = new AbortController();
-    const gardeStt = setTimeout(() => ctrlStt.abort(), 35000);
-    let r;
-    try {
-      r = await fetch("stt", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ audio, mime: pret.type || "audio/wav" }),
-        signal: ctrlStt.signal,
-      });
-    } catch (e) {
-      if (e && e.name === "AbortError") throw new Error("transcription bloquée après 35 s — réessaie en parlant plus près du micro");
-      throw e;
-    } finally {
-      clearTimeout(gardeStt);
+    const tStt = performance.now();
+    // Audio brut (opus ou mp4, quelques dizaines de Ko) envoye tel quel :
+    // plus de conversion WAV ni de gros fichier a televerser. Le WAV 16 kHz
+    // reste le repli quand Groq echoue et que Gemini ne lit pas le format.
+    let envoi = blob;
+    let r = null;
+    let d = {};
+    for (let essai = 0; essai < 2; essai += 1) {
+      const audio = await enBase64(envoi);
+      const ctrlStt = new AbortController();
+      const gardeStt = setTimeout(() => ctrlStt.abort(), 35000);
+      try {
+        r = await fetch("stt", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ audio, mime: envoi.type || "audio/mp4" }),
+          signal: ctrlStt.signal,
+        });
+      } catch (e) {
+        if (e && e.name === "AbortError") throw new Error("transcription bloquée après 35 s — réessaie en parlant plus près du micro");
+        throw e;
+      } finally {
+        clearTimeout(gardeStt);
+      }
+      d = await r.json().catch(() => ({}));
+      if (r.ok && !d.besoin_wav) break;
+      if (essai === 0 && d.besoin_wav && !/wav/i.test(String(envoi.type || ""))) {
+        modeAffichage("pense", "transcription…");
+        const wav = await audioEnWav(blob);
+        if (wav && wav !== blob) { envoi = wav; continue; }
+      }
+      break;
     }
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.erreur || ("transcription " + r.status));
+    if (!r || !r.ok || d.besoin_wav) throw new Error((d && d.erreur) || ("transcription " + (r ? r.status : 0)));
+    oreilleMs = performance.now() - tStt;
     let dit = String(d.texte || "").trim();
     if (but !== "veille") dit = dit.replace(/^\s*(hey\s+)?jarvis\s*[,.;:!?…-]*\s*/i, "").trim();
     if (suite) suiteEnCours = false;
@@ -4741,7 +4786,7 @@ async function traiterAudio(blob, but) {
         suiteEnAttente = dit;
         note("je finis d'écrire, puis je vous réponds");
       } else {
-        await parler(dit);
+        await parler(dit, oreilleMs);
       }
       return;
     }
@@ -6207,9 +6252,9 @@ else verifierAcces();
 })();
 </script>
 <button type="button" id="jarvis-alerte-banniere" hidden style="position:fixed;right:18px;bottom:18px;z-index:99999;max-width:min(380px,calc(100vw - 36px));padding:12px 14px;border-radius:12px;background:#1c1a17;color:#f6f1e7;border:1px solid rgba(245,196,111,.45);box-shadow:0 10px 30px rgba(0,0,0,.28);font:14px/1.45 system-ui,sans-serif;text-align:left;cursor:pointer;"></button>
-<script src="espace.js?v=195"></script>
-<script src="coquille.js?v=195"></script>
-<script src="bureau.js?v=195"></script>
+<script src="espace.js?v=196"></script>
+<script src="coquille.js?v=196"></script>
+<script src="bureau.js?v=196"></script>
 <script>
 async function viderHistorique() {
   if (!confirm("Voulez-vous vraiment vider l'historique des modifications ?")) return;

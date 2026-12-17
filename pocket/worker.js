@@ -569,7 +569,13 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v195";
+const VERSION = "v196";
+// Phrases d'attente : le client precharge leur voix pour qu'elles sortent
+// instantanement (memes textes dans public/index.html).
+export const ACK_RECHERCHE = "Je suis en train de rechercher ça sur le net, Monsieur.";
+export const ACK_TRAVAIL = "Je m'en occupe, Monsieur.";
+export const ACK_COURT = "Un instant, Monsieur.";
+const ACK_DELAI_MS = 750;
 const journalDelais = { contexte: null, modele: null, quand: null };
 // Ou en est la derniere demande ? Sert a diagnostiquer sans acces a la page.
 const etatChat = { debut: null, etape: null, canal: null, duree: null, erreur: null };
@@ -957,25 +963,43 @@ async function traceServeur(env, etape, detail) {
 }
 
 let quotaLu = false;
-async function quotaCharger(env) {
-  if (quotaLu || !env.DB) return;
-  quotaLu = true;
-  try {
-    const r = await env.DB.prepare("SELECT cle, valeur FROM reglages WHERE cle LIKE 'quota_%' OR cle LIKE 'flash_%'").all();
-    const m = {};
-    for (const x of (r.results || [])) m[x.cle] = x.valeur;
-    flashPause.jusqua = Number(m.flash_jusqua || 0);
-    flashPause.raison = m.flash_raison || "";
-    // Un quota note par une version precedente est ignore : le modele de
-    // secours peut avoir change, et un deploiement doit reessayer une fois.
-    if (m.quota_version !== VERSION) return;
-    const jusqua = Number(m.quota_jusqua || 0);
-    if (jusqua > Date.now()) {
-      quotaEtat.jusqua = jusqua;
-      quotaEtat.note = m.quota_note || "";
-      quotaEtat.parJour = m.quota_par_jour === "1";
+let quotaPromesse = null;
+function quotaCharger(env) {
+  if (!env || !env.DB) return Promise.resolve();
+  if (quotaLu) return Promise.resolve();
+  // Une seule lecture a la fois : une requete locale qui la lance en tache de
+  // fond ne fait pas croire a la requete suivante que le quota est deja lu.
+  if (quotaPromesse) return quotaPromesse;
+  quotaPromesse = (async () => {
+    let minuteur = null;
+    try {
+      // Borne dure : une base lente ne doit pas geler les reponses modele.
+      const r = await Promise.race([
+        env.DB.prepare("SELECT cle, valeur FROM reglages WHERE cle LIKE 'quota_%' OR cle LIKE 'flash_%'").all(),
+        new Promise((_, rejeter) => { minuteur = setTimeout(() => rejeter(new Error("quota: base lente")), 1000); }),
+      ]);
+      const m = {};
+      for (const x of (r.results || [])) m[x.cle] = x.valeur;
+      flashPause.jusqua = Number(m.flash_jusqua || 0);
+      flashPause.raison = m.flash_raison || "";
+      // Un quota note par une version precedente est ignore : le modele de
+      // secours peut avoir change, et un deploiement doit reessayer une fois.
+      if (m.quota_version === VERSION) {
+        const jusqua = Number(m.quota_jusqua || 0);
+        if (jusqua > Date.now()) {
+          quotaEtat.jusqua = jusqua;
+          quotaEtat.note = m.quota_note || "";
+          quotaEtat.parJour = m.quota_par_jour === "1";
+        }
+      }
+    } catch (e) { /* pas encore de reglage quota, ou base trop lente */ }
+    finally {
+      if (minuteur) clearTimeout(minuteur);
+      quotaLu = true;
+      quotaPromesse = null;
     }
-  } catch (e) { /* pas encore de reglage quota */ }
+  })();
+  return quotaPromesse;
 }
 
 export function messageQuota() {
@@ -2911,7 +2935,8 @@ function sujetNomme(texte) {
 // Menu unique pour les deux dialogues : la recherche avant le modele renvoie
 // soit une reponse deja sourcee, soit un bloc a injecter dans le prompt.
 // Meme condition que rechercheAvantModele, en synchrone : sert a prevenir
-// Monsieur (« Je cherche, un instant ») avant une recherche qui peut durer.
+// Monsieur (« Je suis en train de rechercher ça sur le net, Monsieur. ») avant
+// une recherche qui peut durer.
 function recherchePrevue(texte, memes, o) {
   const options = o || {};
   if ((options.image && !options.image.ecran) || options.revisions) return false;
@@ -2920,6 +2945,30 @@ function recherchePrevue(texte, memes, o) {
   const recherchePrix = besoinRechercheWeb(texte) || (demandeWeb && besoinRechercheWeb(precedente));
   const sujet = !recherchePrix && !demandeWeb && options.riche && sujetNomme(texte);
   return !!(recherchePrix || demandeWeb || sujet);
+}
+
+// Introduction immediate : recherche web annoncee d'abord, puis les demandes
+// longues ou couteuses (analyse, redaction, outils, question de fond). Une
+// demande courte ordinaire garde le minuteur de 750 ms : si le modele repond
+// plus vite, aucune phrase d'attente inutile ne retarde la vraie voix.
+export function ackPrevu(texte, memes, o) {
+  const options = o || {};
+  if (recherchePrevue(texte, memes, options)) return ACK_RECHERCHE;
+  if (options.image || options.revisions) return "";
+  const t = String(texte || "").trim();
+  if (!t) return "";
+  const mots = t.split(/\s+/).length;
+  const longTexte = t.length >= 110 || mots >= 20;
+  // Verbe d'action long en tete de phrase uniquement : « le code postal »,
+  // « le programme de demain » ou « une liste de courses » ne declenchent
+  // plus un accusé de reception qui retarderait une reponse courte.
+  const debutLong = /^(?:(?:peux[- ]tu|tu peux|est[- ]ce que tu peux|pourrais[- ]tu|aide[- ]moi [àa])\s+)?(?:me\s+)?(?:analys(?:e|er|ez)|compar(?:e|er|ez)|r[ée]sum(?:e|er|ez)|pr[ée]par(?:e|er|ez)|organis(?:e|er|ez)|planifi(?:e|er|ez)|r[ée]dig(?:e|er|ez)|corrig(?:e|er|ez)|tradui(?:s|re|sez)|g[ée]n[èe]r(?:e|er|ez)|d[ée]velopp(?:e|er|ez)|trouve[- ]moi|envoie|cr[ée](?:e|er|ez)|ajout(?:e|er|ez)|supprim(?:e|er|ez)|modifi(?:e|er|ez))\b/i.test(t)
+    || /\b(?:code|programme)[- ]moi\b/i.test(t)
+    || /\bexplique(?:r|-moi)?\s+en\s+d[ée]tail\b/i.test(t)
+    || (t.length >= 40 && /\b(?:en d[ée]tail|point par point|[ée]tape par [ée]tape)\b/i.test(t));
+  const questionLongue = !!options.riche && (t.length >= 80 || debutLong);
+  if (longTexte || debutLong || questionLongue) return ACK_TRAVAIL;
+  return "";
 }
 
 async function rechercheAvantModele(texte, memes, env, attente, o) {
@@ -4657,7 +4706,7 @@ async function demanderClaude(env, o) {
 }
 
 // Relais hors flux : renvoie la reponse deja envoyee (repondreRapide) ou l'echec.
-async function tenterClaudeRapide(env, o, url) {
+async function tenterClaudeRapide(env, o, url, attente) {
   if (!(await pcEnLigne({ env }))) return { ok: false, rel: { ok: false, raison: "pc_absent" } };
   const ctxClaude = [o.contexte || "", await contexteRecentClaude(env, o.canal)].filter(Boolean).join("\n\n");
   const rel = await demanderClaude(env, { question: o.question, contexte: ctxClaude, consigne: o.consigne || "", ms: ATTENTE_CLAUDE_MS });
@@ -4665,46 +4714,62 @@ async function tenterClaudeRapide(env, o, url) {
   const reponse = await repondreRapide(env, {
     texte: o.texte, rep: rel.texte, canal: o.canal,
     outils: [{ outil: "claude", args: { question: String(o.question || "").slice(0, 120), ok: true } }],
-  }, url);
+  }, url, attente);
   return { ok: true, reponse };
+}
+
+// Les ecritures (historique, memoire, budget) partent apres la reponse : une
+// salutation ou un ordre direct ne doit pas attendre plusieurs allers-retours
+// D1 avant d'afficher et de dire sa phrase.
+function tacheDeFond(attente, tache) {
+  let p;
+  try { p = Promise.resolve().then(tache); } catch (e) { return; }
+  p.catch(() => {});
+  if (typeof attente === "function") { try { attente(p); } catch (e) {} }
 }
 
 // Reponse immediate, sans Gemini : ordre direct, salutation, ou quota epuise.
 // Elle suit exactement le meme protocole que le flux normal, donc la page et
 // la voix n'ont rien de special a faire.
-async function repondreRapide(env, o, url) {
+async function repondreRapide(env, o, url, attente) {
   const texte = o.texte;
   const rep = o.rep;
   const espace = o.espace || "";
   const filtre = o.filtre || "";
-  await budgetAjouter(env, texte, rep);
-  await Promise.all([
-    filEcrire(env, o.canal, "user", texte),
-    filEcrire(env, o.canal, "assistant", rep),
-    memoireEcrire(env, "user", texte),
-    memoireEcrire(env, "assistant", rep),
-  ].map((p) => p.catch(() => {})));
-  const pourquoi = await pourquoiReponse(env);
+  // Pourquoi leger, sans lire D1 : le detail complet n'a de sens que pour une
+  // reponse du modele.
+  const pourquoi = o.pourquoi || { modele: "réponse rapide", faits: [], memoire: 0, sources: [], budget: null };
   const sortie = url.searchParams.get("fmt");
   const ouvrir = o.ouvrir || "";
+  let reponse;
   if (sortie === "flux") {
     const corps = JSON.stringify({ debut: true }) + "\n"
       + JSON.stringify({ t: rep }) + "\n"
       + JSON.stringify({ fin: true, reponse: rep, pourquoi, ouvrir, espace, filtre }) + "\n";
-    return new Response(corps, {
+    reponse = new Response(corps, {
       headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", ...CORS },
     });
+  } else if (sortie === "text") {
+    reponse = json({ question: texte, reponse: rep, ouvrir, espace, filtre, outils: o.outils || [], pourquoi });
+  } else {
+    const audio = await demanderAFish(rep, env);
+    reponse = new Response(audio, {
+      headers: {
+        "Content-Type": "audio/mpeg", "Content-Length": String(audio.byteLength),
+        "X-Reponse": encodeURIComponent(rep).slice(0, 900), "X-Ouvrir": ouvrir, "Cache-Control": "no-store", ...CORS,
+      },
+    });
   }
-  if (sortie === "text") {
-    return json({ question: texte, reponse: rep, ouvrir, espace, filtre, outils: o.outils || [], pourquoi });
-  }
-  const audio = await demanderAFish(rep, env);
-  return new Response(audio, {
-    headers: {
-      "Content-Type": "audio/mpeg", "Content-Length": String(audio.byteLength),
-      "X-Reponse": encodeURIComponent(rep).slice(0, 900), "X-Ouvrir": ouvrir, "Cache-Control": "no-store", ...CORS,
-    },
+  tacheDeFond(attente, async () => {
+    await budgetAjouter(env, texte, rep);
+    await Promise.all([
+      filEcrire(env, o.canal, "user", texte),
+      filEcrire(env, o.canal, "assistant", rep),
+      memoireEcrire(env, "user", texte),
+      memoireEcrire(env, "assistant", rep),
+    ].map((p) => p.catch(() => {})));
   });
+  return reponse;
 }
 
 // Competence texte (traduction, correction, resume, reecriture) : un seul
@@ -6447,7 +6512,7 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
   // Meme garde que dans discuter(), mais le texte doit partir dans le flux :
   // le prix sourcé est ecrit tel quel, sans laisser le modele le reecrire.
   // Meme garde que dans discuter() : recherche serveur avant le modele.
-  if (typeof o.onAck === "function" && recherchePrevue(texte, memes, o)) o.onAck("Je cherche, un instant.");
+  if (typeof o.onAck === "function" && recherchePrevue(texte, memes, o)) o.onAck(ACK_RECHERCHE);
   const avant = ((!o.image || o.image.ecran) && !o.revisions && !estRev(ici))
     ? await rechercheAvantModele(texte, memes, env, attente, o)
     : null;
@@ -6485,7 +6550,7 @@ async function discuterFlux(texte, env, ctx, canal, options, attente, onTexte) {
       // Une reponse courte deja complete ne doit pas attendre un outil
       // supplementaire : c'est ce qui faisait patienter 25 s pour « Madrid ».
       if (conversationVive && !besoinOutil && complet.trim()) return complet.trim();
-      if (typeof o.onAck === "function") o.onAck("Je cherche, un instant.");
+      if (typeof o.onAck === "function") o.onAck(ACK_TRAVAIL);
       contents.push({ role: "model", parts: r.appels });
       const reponses = [];
       let tacheSeule = null;
@@ -6586,8 +6651,9 @@ async function transcrireGemini(base64, mime, env, attente) {
 async function transcrireGroq(base64, mime, env) {
   const octets = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
   const extensions = {
-    "audio/mp4": "m4a", "audio/mpeg": "mp3", "audio/webm": "webm",
-    "audio/ogg": "ogg", "audio/wav": "wav", "audio/x-wav": "wav",
+    "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/mpeg": "mp3", "audio/webm": "webm",
+    "audio/ogg": "ogg", "audio/wav": "wav", "audio/x-wav": "wav", "audio/aac": "aac",
+    "audio/flac": "flac",
   };
   const forme = new FormData();
   forme.append("file", new Blob([octets], { type: mime }), "audio." + (extensions[mime] || "m4a"));
@@ -6595,6 +6661,10 @@ async function transcrireGroq(base64, mime, env) {
   forme.append("language", "fr");
   forme.append("response_format", "json");
   forme.append("temperature", "0");
+  // Amorce de vocabulaire facultative (GROQ_STT_PROMPT) : des noms propres
+  // connus de Monsieur, pour reduire les « Gervis » ou « Skystile ».
+  const amorce = String(env.GROQ_STT_PROMPT || "").trim();
+  if (amorce) forme.append("prompt", amorce.slice(0, 400));
   const r = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
     method: "POST",
     headers: { "Authorization": "Bearer " + env.GROQ_API_KEY },
@@ -8511,19 +8581,24 @@ export default {
     }
 
     if (url.pathname === "/stt" && request.method === "POST") {
+      let mime = "audio/mp4";
       try {
         const o = await request.json();
         const data = String(o.audio || "").replace(/^data:[^,]+,/, "");
-        const mime = String(o.mime || "audio/mp4").split(";")[0];
+        mime = String(o.mime || "audio/mp4").split(";")[0];
         if (!data) return json({ erreur: "audio vide" }, 400);
         const t0 = Date.now();
         const trace = {};
         const texte = await transcrire(data, mime, env, attente, trace);
-        derniereTranscription = { ms: Date.now() - t0, caracteres: texte.length, quand: new Date().toISOString(), fournisseur: trace.fournisseur || "" };
-        console.log("stt " + Math.round(data.length / 1024) + " Ko -> " + texte.length + " car. en " + (Date.now() - t0) + " ms");
-        return json({ texte });
+        const ms = Date.now() - t0;
+        derniereTranscription = { ms, caracteres: texte.length, quand: new Date().toISOString(), fournisseur: trace.fournisseur || "" };
+        console.log("stt " + Math.round(data.length / 1024) + " Ko (" + mime + ") -> " + texte.length + " car. en " + ms + " ms " + (trace.fournisseur || ""));
+        return json({ texte, ms, fournisseur: trace.fournisseur || "" });
       } catch (e) {
-        return json({ erreur: String((e && e.message) || e) }, 502);
+        // Groq a echoue et Gemini n'a pas pu lire le format : la page convertit
+        // une seule fois en WAV 16 kHz et renvoie l'audio. Le cas normal (webm
+        // ou mp4 brut) ne passe jamais par cette conversion.
+        return json({ erreur: String((e && e.message) || e), besoin_wav: !/wav/i.test(mime) }, 502);
       }
     }
 
@@ -8663,13 +8738,20 @@ export default {
         if (!matiere || MATIERES_REV.indexOf(matiere) < 0) matiere = "";
         canal = revisions ? ("revisions" + (matiere ? ":" + matiere : ""))
           : (chatId && chatId !== "principal" ? "chat:" + chatId : (parClaude ? "claude" : "telephone"));
-        const documents = projetId > 0 ? await projetDocumentsTexte(env, projetId) : "";
+        // Lus en parallele : le flux et son accuse de reception ne les attendent
+        // pas avant de demarrer (ils ne servent qu'au modele).
+        const documentsPromesse = projetId > 0
+          ? Promise.resolve().then(() => projetDocumentsTexte(env, projetId)).catch(() => "")
+          : Promise.resolve("");
         // Le cerveau observe la reponse de Monsieur avant tout traitement : un
         // « oui » ferme la boucle ouverte, un « je dois… » cree un engagement.
         if (!revisions && !canal.startsWith("chat:")) {
           try { await cerveau.observerReponse(env, texte); } catch (e) { /* le cerveau ne bloque jamais */ }
         }
-        await quotaCharger(env);
+        // Lue en parallele : les reponses locales n'attendent jamais la base
+        // pour connaitre l'etat du quota. Les branches qui utilisent le modele
+        // attendent quotaChargee juste avant.
+        const quotaChargee = quotaCharger(env);
         const secoursPret = !!secoursGratuit(env);
         // Un message de conversation basique (« bonjour », « tu m'entends ? »)
         // ne merite ni l'article de 400 mots du mode Questions, ni l'archive
@@ -8713,7 +8795,7 @@ export default {
               return await repondreRapide(env, {
                 texte, rep, canal, ouvrir,
                 outils: [{ outil: ordre.outil, args: ordre.args }],
-              }, url);
+              }, url, attente);
             }
           } catch (e) { /* si l'action echoue, le modele repond normalement */ }
         }
@@ -8726,7 +8808,7 @@ export default {
             return await repondreRapide(env, {
               texte, rep: mem, canal,
               outils: [{ outil: "memoire", args: { action: "locale" } }],
-            }, url);
+            }, url, attente);
           }
         }
 
@@ -8738,7 +8820,7 @@ export default {
             return await repondreRapide(env, {
               texte, rep: tacheVue.rep, canal, espace: tacheVue.espace, filtre: tacheVue.filtre,
               outils: [{ outil: "espace", args: { action: "voir-tache" } }],
-            }, url);
+            }, url, attente);
           }
         }
 
@@ -8754,7 +8836,7 @@ export default {
             return await repondreRapide(env, {
               texte, rep: reponseLocale(intention), canal,
               outils: [{ outil: "local", args: { intention } }],
-            }, url);
+            }, url, attente);
           }
         }
 
@@ -8776,18 +8858,19 @@ export default {
             return await repondreRapide(env, {
               texte, rep: locale.rep, canal,
               outils: [{ outil: locale.outil, args: locale.args }],
-            }, url);
+            }, url, attente);
           }
 
           const competence = competences.detecterCompetence(texte);
           if (competence) {
             noter("competence:" + competence.type);
+            await quotaChargee;
             const rep = await repondreCompetence(env, competence, attente);
             if (rep) {
               return await repondreRapide(env, {
                 texte, rep, canal,
                 outils: [{ outil: "competence", args: { type: competence.type, langue: competence.langue || "" } }],
-              }, url);
+              }, url, attente);
             }
           }
         }
@@ -8802,49 +8885,47 @@ export default {
           etatChat.erreur = null;
           const outilClaude = (ok) => [{ outil: "claude", args: { question: claudeDemande.slice(0, 120), ok } }];
           if (!(await pcEnLigne({ env }))) {
-            return await repondreRapide(env, { texte, rep: messageClaudeIndisponible({ raison: "pc_absent" }), canal, outils: outilClaude(false) }, url);
+            return await repondreRapide(env, { texte, rep: messageClaudeIndisponible({ raison: "pc_absent" }), canal, outils: outilClaude(false) }, url, attente);
           }
+          await quotaChargee;
           const ctxExplicit = (await Promise.all([
             contexteBride(texte, env),
             expert === "sante" && !quotaActif() ? rechercheSante(texte, env) : Promise.resolve(""),
           ])).filter(Boolean).join("\n\n");
           const essai = await tenterClaudeRapide(env, {
             texte, canal, question: claudeDemande, contexte: ctxExplicit, consigne: consigneClaude,
-          }, url);
+          }, url, attente);
           if (essai.ok) return essai.reponse;
-          return await repondreRapide(env, { texte, rep: messageClaudeIndisponible(essai.rel), canal, outils: outilClaude(false) }, url);
+          return await repondreRapide(env, { texte, rep: messageClaudeIndisponible(essai.rel), canal, outils: outilClaude(false) }, url, attente);
         }
 
         // 2) Quota Gemini epuise : Claude local d'abord (PC allume), sinon message.
-        let relaisClaudeFlux = false;
-        if (quotaActif() && !secoursPret) {
-          if (claudePossible) {
-            if (formatSortie === "flux") {
-              // Dans le flux, l'attente reste dans le ReadableStream pour que la
-              // page continue de recevoir ses signes de vie toutes les 8 s.
-              relaisClaudeFlux = claudeDemande ? true : (!simple && await pcEnLigne({ env }));
-            } else {
+        // Hors flux uniquement : en flux, l'attente du quota et le choix de
+        // Claude se font DANS le ReadableStream, apres l'envoi immediat de
+        // l'accuse de reception. Une base lente ne retarde jamais l'introduction.
+        if (formatSortie !== "flux") {
+          await quotaChargee;
+          if (quotaActif() && !secoursPret) {
+            if (claudePossible) {
               const essai = await tenterClaudeRapide(env, {
                 texte, canal, question: texte, contexte: await contexteBride(texte, env), consigne: consigneClaude,
-              }, url);
+              }, url, attente);
               if (essai.ok) return essai.reponse;
             }
-          }
-          if (!relaisClaudeFlux) {
             etatChat.debut = Date.now();
             etatChat.etape = "quota";
             etatChat.canal = canal;
             etatChat.erreur = quotaEtat.note;
-            return await repondreRapide(env, { texte, rep: messageQuota(), canal }, url);
+            return await repondreRapide(env, { texte, rep: messageQuota(), canal }, url, attente);
           }
-        }
-        // Meme quand Groq est configure, Claude local passe avant lui pendant
-        // une panne de quota, s'il est joignable.
-        if (claudePossible && !claudeDemande && !simple && formatSortie !== "flux" && quotaActif() && await pcEnLigne({ env })) {
-          const essai = await tenterClaudeRapide(env, {
-            texte, canal, question: texte, contexte: await contexteBride(texte, env), consigne: consigneClaude,
-          }, url);
-          if (essai.ok) return essai.reponse;
+          // Meme quand Groq est configure, Claude local passe avant lui pendant
+          // une panne de quota, s'il est joignable.
+          if (claudePossible && !claudeDemande && !simple && quotaActif() && await pcEnLigne({ env })) {
+            const essai = await tenterClaudeRapide(env, {
+              texte, canal, question: texte, contexte: await contexteBride(texte, env), consigne: consigneClaude,
+            }, url, attente);
+            if (essai.ok) return essai.reponse;
+          }
         }
 
         if (formatSortie === "flux") {
@@ -8852,16 +8933,10 @@ export default {
           // Conversation orale : contexte local rapide et borne, sans appels
           // reseau lents ; questions : contexte complet comme avant.
           const conversationFlux = !riche && !revisions && !(image && image.data);
-          const ctxMax = conversationFlux ? 1200 : CONTEXTE_MAX_MS;
+          // 700 ms : si la memoire D1 tarde, mieux vaut repondre sans elle que
+          // faire attendre Monsieur devant un silence.
+          const ctxMax = conversationFlux ? 700 : CONTEXTE_MAX_MS;
           const ctxOpts = conversationFlux ? { rapide: true } : undefined;
-          // Contexte (memoire, agenda, Drive) et recherche sante partent tout
-          // de suite, en parallele de l'historique lu par discuterFlux : le
-          // premier token n'attend plus leur somme.
-          const ctxComplet = (expert === "sante" && !quotaActif()
-            ? Promise.all([contexteBride(texte, env, ctxMax, ctxOpts), rechercheSante(texte, env)])
-            : contexteBride(texte, env, ctxMax, ctxOpts).then((c) => [c, ""]))
-            .then(([a, b]) => [a, b].filter(Boolean).join("\n\n"))
-            .catch(() => "");
           const corpsFlux = new ReadableStream({
             async start(controleur) {
               let vivant = true;
@@ -8881,32 +8956,55 @@ export default {
               let aParle = false;
               let ackEnvoyee = false;
               let minuteurAck = null;
-              // Accuse de reception : des qu'une recherche est prevue, ou si le
-              // modele tarde plus de 900 ms, la page affiche et dit « Je cherche ».
+              // Accuse de reception : recherche web ou demande longue annoncee
+              // tout de suite (phrase prechargee cote voix), sinon si le modele
+              // tarde plus de 750 ms la page affiche et dit « Un instant ».
               const envoyerAck = (t) => {
                 if (ackEnvoyee || aParle) return;
                 ackEnvoyee = true;
-                envoie({ ack: String(t || "Je cherche, un instant.") });
+                envoie({ ack: String(t || ACK_COURT) });
               };
               const noterParole = () => {
                 if (aParle) return;
                 aParle = true;
                 if (minuteurAck) { clearTimeout(minuteurAck); minuteurAck = null; }
               };
-              if (recherchePrevue(texte, [], { riche, image, revisions })) envoyerAck("Je cherche, un instant.");
+              const ackImmediat = ackPrevu(texte, [], { riche, image, revisions });
+              if (ackImmediat) envoyerAck(ackImmediat);
               else {
                 minuteurAck = setTimeout(() => {
-                  if (!aParle) envoyerAck(conversationFlux ? "Un instant, je regarde." : "Je cherche, un instant.");
-                }, 900);
+                  if (!aParle) envoyerAck(ACK_COURT);
+                }, ACK_DELAI_MS);
               }
               try {
                 dernieresSources = [];
                 etatChat.etape = "contexte";
+                // Quota D1 : attente bornee a 250 ms. L'accuse de reception est
+                // deja parti ; si la base est lente, on continue sans attendre.
+                await Promise.race([quotaChargee, new Promise((ok) => setTimeout(ok, 250))]);
                 const quotaEpuse = quotaActif();
+                // Contexte (memoire, agenda, Drive) et recherche sante partent
+                // maintenant, en parallele de l'historique lu par discuterFlux.
+                const ctxComplet = (expert === "sante" && !quotaEpuse
+                  ? Promise.all([contexteBride(texte, env, ctxMax, ctxOpts), rechercheSante(texte, env)])
+                  : contexteBride(texte, env, ctxMax, ctxOpts).then((c) => [c, ""]))
+                  .then(([a, b]) => [a, b].filter(Boolean).join("\n\n"))
+                  .catch(() => "");
                 let reponse = "";
                 let relaisClaudeTente = false;
-                // Demande explicite, ou quota Gemini epuise et PC joignable (Claude passe avant Groq).
-                if (claudePossible && (claudeDemande || (quotaEpuse && !simple && (relaisClaudeFlux || await pcEnLigne({ env }))))) {
+                // Demande explicite a Claude, ou quota Gemini epuise et PC joignable.
+                let claudeATenter = false;
+                if (claudePossible) {
+                  if (claudeDemande) claudeATenter = true;
+                  else if (quotaEpuse && !simple && await pcEnLigne({ env })) claudeATenter = true;
+                }
+                if (quotaEpuse && !secoursPret && !claudeATenter) {
+                  etatChat.etape = "quota";
+                  etatChat.erreur = quotaEtat.note;
+                  reponse = messageQuota();
+                  noterParole();
+                  envoie({ t: reponse });
+                } else if (claudeATenter) {
                   relaisClaudeTente = true;
                   etatChat.etape = "claude";
                   const ctxClaude = await ctxComplet;
@@ -8921,10 +9019,18 @@ export default {
                     reponse = messageClaudeIndisponible(rel);
                     noterParole();
                     envoie({ t: reponse });
+                  } else if (quotaEpuse && !secoursPret) {
+                    // Claude injoignable et Gemini epuise : message de quota normal.
+                    etatChat.etape = "quota";
+                    etatChat.erreur = quotaEtat.note;
+                    reponse = messageQuota();
+                    noterParole();
+                    envoie({ t: reponse });
                   }
                 }
                 if (!reponse) {
                   etatChat.etape = "modele";
+                  const documents = await documentsPromesse;
                   // Filet de securite : meme si un flux reste ouvert sans texte,
                   // la page recoit une erreur nette avant son propre timeout.
                   // 100 s : le relais Claude (75 s max) peut preceder un appel modele.
@@ -8992,7 +9098,7 @@ export default {
           expert === "sante" && !quotaActif() ? rechercheSante(texte, env) : Promise.resolve(""),
         ]);
         const trace = [];
-        const reponse = await discuter(texte, env, [ctx, ctxSante].filter(Boolean).join("\n\n"), trace, canal, { riche, image, revisions, matiere, archive, documents, expert, sansGemini: quotaActif() && secoursPret }, attente);
+        const reponse = await discuter(texte, env, [ctx, ctxSante].filter(Boolean).join("\n\n"), trace, canal, { riche, image, revisions, matiere, archive, documents: await documentsPromesse, expert, sansGemini: quotaActif() && secoursPret }, attente);
         const pDelai = traceServeur(env, "delai", "total=" + (Date.now() - debutRequete) + "ms contexte=" + (journalDelais.contexte || 0) + "ms modele=" + (journalDelais.modele || 0) + "ms " + (dernierModeleUtilise || ""));
         if (attente) attente(pDelai); else await pDelai;
         await budgetAjouter(env, texte, reponse);
@@ -9024,7 +9130,7 @@ export default {
         // dans le flux, au lieu d'une erreur rouge cote page.
         if (estErreurQuota(e)) {
           etatChat.erreur = String((e && e.message) || e).slice(0, 160);
-          return await repondreRapide(env, { texte, rep: messageQuota(), canal }, url);
+          return await repondreRapide(env, { texte, rep: messageQuota(), canal }, url, attente);
         }
         return json({ erreur: erreurDouce(e), trace: String((e && e.stack) || "").slice(0, 600) }, 502);
       }
