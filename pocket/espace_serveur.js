@@ -1587,8 +1587,6 @@ export function commandeDirecte(entree) {
 /* ---------- reponses locales ----------
    Salutations, heure, date : aucune raison d'appeler Gemini pour cela. Ces
    reponses partent instantanement, meme quand le quota du modele est epuise. */
-const SALUT_PREFIXE = /^(?:bonjour|salut|bonsoir|hello|coucou|hey|yo)\s+/;
-
 function sansAccents(t) {
   return String(t || "").toLowerCase().normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -1597,16 +1595,33 @@ function sansAccents(t) {
 }
 
 export function intentionLocale(entree) {
-  const t = sansAccents(entree);
+  // « sa va » / « cava » sont des transcriptions vocales courantes de « ça va ».
+  const t = sansAccents(entree).replace(/\b(?:sa va|cava)\b/g, "ca va");
   if (!t) return null;
-  if (/^(?:bonjour|salut|bonsoir|hello|coucou|hey|yo)(?: jarvis| buffy)?$/.test(t)) return "salutation";
-  if (/^(?:bonne nuit|bonne soiree|bonne journee|au revoir|a plus|a plus tard|a demain|bye)(?: jarvis| buffy)?$/.test(t)) return "adieu";
-  const nu = t.replace(SALUT_PREFIXE, "")
-    .replace(/^(?:jarvis|buffy)\s+/, "")
-    .replace(/\s+(?:jarvis|buffy)$/, "");
-  if (/^(?:ca va|comment ca va|comment vas tu|comment allez vous|tu vas bien|vous allez bien|la forme)$/.test(nu)) return "etat";
-  if (/^(?:tu es la|es tu la|tu m entends|tu me recois|t es la|tu es present)(?: javis| jarvis| buffy)?$/.test(nu)) return "presence";
-  if (/^(?:merci|merci beaucoup|merci bien|nickel merci|super merci|impeccable merci|merci a toi)$/.test(nu)) return "merci";
+  const estSalut = (x) => /^(?:bonjour|salut|bonsoir|hello|coucou|hey|yo)(?: jarvis| javis| buffy| monsieur)?$/.test(x);
+  const estAdieu = (x) => /^(?:bonne nuit|bonne soiree|bonne journee|au revoir|a plus|a plus tard|a demain|bye)(?: jarvis| javis| buffy| monsieur)?$/.test(x);
+  if (estSalut(t)) return "salutation";
+  if (estAdieu(t)) return "adieu";
+  // Enleve les mots de remplissage et les formules de politesse en tete
+  // (« ok Jarvis, est-ce que tu m'entends ? », « bonsoir, ça va ? »).
+  const prefixes = /^(?:(?:ok|okay|bon|alors|eh bien|eh|ben|bah|hey|salut|bonjour|bonsoir|hello|coucou|yo|dis moi|dis|excuse moi|pardon|s il te plait|s il vous plait|stp|svp|jarvis|javis|buffy|monsieur|est ce que|est ce qu|es ce que|tu peux me dire|peux tu me dire)\b[ ]*)+/;
+  let nu = t.replace(prefixes, "").trim();
+  if (nu && nu !== t) {
+    if (estSalut(nu)) return "salutation";
+    if (estAdieu(nu)) return "adieu";
+  }
+  if (!nu) {
+    // « Ok Jarvis, bonjour. » : le prefixe a tout mange, seul le mot final compte.
+    const dernier = t.split(" ").pop();
+    if (estSalut(dernier)) return "salutation";
+    if (estAdieu(dernier)) return "adieu";
+    if (/^(?:jarvis|javis|buffy)$/.test(dernier)) return "presence";
+  }
+  nu = nu.replace(/(?:\s+(?:jarvis|javis|buffy|monsieur|s il te plait|s il vous plait|stp|svp))+$/, "").trim();
+  if (!nu) return null;
+  if (/^(?:ca va|ca va bien|ca va toi|ca va merci|ca va ou quoi|ca va et toi|et toi ca va|ca va aujourd hui|comment ca va|comment ca va aujourd hui|comment tu vas|comment vas tu|comment allez vous|comment vous allez|tu vas bien|tu vas bien ou quoi|vous allez bien|tout va bien|tu te sens bien|comment tu te sens|et toi|la forme)$/.test(nu)) return "etat";
+  if (/^(?:tu es la|es tu la|tu m entends|tu m entends bien|tu m entends parfaitement|tu m ecoutes|tu me recois|t es la|tu es present|es tu present|allo)(?: javis| jarvis| buffy)?$/.test(nu)) return "presence";
+  if (/^(?:merci|merci beaucoup|merci bien|nickel merci|super merci|impeccable merci|merci a toi|c est gentil merci)$/.test(nu)) return "merci";
   if (/^(?:qui es tu|tu es qui|tu es qui toi|presente toi|comment tu t appelles|comment t appelles tu|c est quoi ton nom|ton nom)$/.test(nu)) return "identite";
   if (/^(?:que peux tu faire|qu est ce que tu peux faire|tu peux faire quoi|tes capacites|quelles sont tes capacites|mode d emploi)$/.test(nu)) return "capacites";
   if (/^(?:quelle heure|quelle heure est il|il est quelle heure|l heure|donne moi l heure|quelle heure il est)$/.test(nu)) return "heure";

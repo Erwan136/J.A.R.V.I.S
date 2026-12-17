@@ -210,6 +210,17 @@ Le mode conversation envoyait au modèle des messages que Monsieur n'avait pas d
 
 ---
 
+## 3 sexies. Correctif « Un instant » / trente secondes / erreur monControleur (v202, 17 décembre 2026)
+
+- **Bug bloquant corrigé** : dans `parler()`, `monControleur` était déclaré avec `const` à l'intérieur du `try` mais lu dans le `finally`. Chaque réponse finissait donc sur `monControleur is not defined` et laissait l'état de la conversation à moitié bloqué. La variable est maintenant déclarée avant le `try` et assignée dedans.
+- **Petites phrases instantanées** : `intentionLocale` retire les mots de remplissage et formules (`ok`, `bon`, `alors`, `dis-moi`, `est-ce que`, `Jarvis`, `s'il te plaît`, etc.), accepte les variantes vocales (`sa va`, `cava`, `comment tu vas`, `ça va ou quoi`, `tu te sens bien`, `allo`) et reconnaît « Ok Jarvis, tu m'entends ? », « Est-ce que ça va ? », « Jarvis, ça va ? », « Est-ce que tout va bien ? », « Ça va et toi ? », « Comment ça va aujourd'hui ? », « Ok Jarvis » seul, « Allo ? », « Merci Jarvis. ». Ces demandes reçoivent une réponse locale en moins d'une seconde, sans « Un instant, Monsieur. » ni appel au modèle.
+- **Rappels à l'heure de Paris** : le routeur instantané enregistre le jour et l'heure du rappel en `Europe/Paris` (et non en UTC) ; un rappel créé après minuit heure de Paris ne tombe plus la veille. Deux tests de date codés en dur au 17 décembre 2026 sont devenus relatifs à aujourd'hui pour rester justes après minuit.
+- **Version** : `v202`, service worker `jarvis-coquille-v87`.
+
+**Limites vérifiées dans le sandbox** : les tests couvrent les formulations vocales ci-dessus et vérifient qu'aucun appel réseau n'est fait pour « Est-ce que ça va ? », « Ok Jarvis, tu m'entends ? », « Jarvis, ça va ? », « Est-ce que tout va bien ? » et « Ok Jarvis » (366 tests, bench 52/52 + 10/10). La lenteur réelle des réponses non locales (modèle, relais Claude) n'a pas pu être mesurée ici ; aucune vraie voix ni fenêtre navigateur n'a été testée.
+
+---
+
 ## 4. Ordre recommandé pour le prochain sprint
 
 1. **P0.6 + P0.4** (mesurer avant/après : latence par étage + jeu WER) — quelques jours.

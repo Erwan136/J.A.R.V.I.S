@@ -1,4 +1,4 @@
-/* JARVIS — panneau « JARVIS 2.0 » (v201, P0 a P2).
+/* JARVIS — panneau « JARVIS 2.0 » (v202, P0 a P2).
  *
  * Un seul bouton flottant ouvre un panneau a onglets qui donne acces a tous
  * les nouveaux modules : memoire v2, proactivite, securite et approbations,

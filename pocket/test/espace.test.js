@@ -287,6 +287,21 @@ test("les salutations, l'heure et la date se repondent sans Gemini", () => {
   for (const q of ["Salut Jarvis.", "bonjour", "Bonsoir, ça va ?", "Salut Jarvis, ça va ?", "Jarvis, tu es là ?", "Tu m'entends, Javis ?", "merci beaucoup", "au revoir", "on est le combien", "le combien sommes-nous"]) {
     assert.ok(intentionLocale(q), q);
   }
+  // Formulations vocales reelles : « Ok Jarvis tu m'entends ? », « Est-ce que ça va ? ».
+  assert.equal(intentionLocale("Ok Jarvis, tu m'entends ?"), "presence");
+  assert.equal(intentionLocale("Est-ce que tu m'entends ?"), "presence");
+  assert.equal(intentionLocale("Est-ce que ça va ?"), "etat");
+  assert.equal(intentionLocale("Jarvis, ça va ?"), "etat");
+  assert.equal(intentionLocale("Comment tu vas ?"), "etat");
+  assert.equal(intentionLocale("Sa va ?"), "etat");
+  assert.equal(intentionLocale("Dis-moi, tu vas bien ?"), "etat");
+  assert.equal(intentionLocale("Merci Jarvis."), "merci");
+  assert.equal(intentionLocale("Ok Jarvis, bonjour."), "salutation");
+  assert.equal(intentionLocale("Est-ce que tout va bien ?"), "etat");
+  assert.equal(intentionLocale("Ça va et toi ?"), "etat");
+  assert.equal(intentionLocale("Comment ça va aujourd'hui ?"), "etat");
+  assert.equal(intentionLocale("Ok Jarvis"), "presence");
+  assert.equal(intentionLocale("Allo ?"), "presence");
   assert.match(reponseLocale("capacites", new Date("2026-11-29T20:52:00+01:00")), /jours fériés/);
   for (const q of ["ouvre école directe", "explique Pythagore", "quel temps fait-il", "mon plan de la journée"]) {
     assert.equal(intentionLocale(q), null, q);

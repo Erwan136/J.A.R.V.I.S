@@ -116,16 +116,21 @@ test("lireReglages / ecrireReglages : fusion, bornes et valeur par défaut", asy
 });
 
 test("collecterSignaux : agrège tâches et alertes, résiste aux sources en panne", async () => {
+  // Dates relatives à aujourd'hui (heure de Paris) : le test ne doit pas
+  // expirer quand le calendrier change.
+  const jourParis = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(d);
+  const aujourdHui = jourParis(new Date());
+  const plusTardJour = jourParis(new Date(Date.now() + 3 * 86400000));
   const db = fauxDb({
     all: (sql) => {
       if (sql.includes("espace_taches")) {
         return [
-          { id: 7, titre: "Réviser le brevet", jour: "2026-12-17", echeance: "2026-12-17", priorite: 2, fait: 0 },
-          { id: 8, titre: "Ranger la chambre", jour: "2026-12-20", echeance: "2026-12-20", priorite: 0, fait: 0 },
+          { id: 7, titre: "Réviser le brevet", jour: aujourdHui, echeance: aujourdHui, priorite: 2, fait: 0 },
+          { id: 8, titre: "Ranger la chambre", jour: plusTardJour, echeance: plusTardJour, priorite: 0, fait: 0 },
         ];
       }
       if (sql.includes("espace_alertes")) {
-        return [{ id: 1, jour: "2026-12-17", cle: "colis", texte: "Colis arrivé", fait: 0 }];
+        return [{ id: 1, jour: aujourdHui, cle: "colis", texte: "Colis arrivé", fait: 0 }];
       }
       return [];
     },

@@ -602,7 +602,7 @@ function slugMatiere(s) {
     .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 }
 
-const VERSION = "v201";
+const VERSION = "v202";
 // Phrases d'attente : le client precharge leur voix pour qu'elles sortent
 // instantanement (memes textes dans public/index.html).
 export const ACK_RECHERCHE = "Je suis en train de rechercher ça sur le net, Monsieur.";
@@ -9037,10 +9037,16 @@ async function gererRequete(request, env, execution) {
               if (r.outil === "rappel" || r.outil === "minuteur") {
                 if (r.args && r.args.cible) {
                   const cible = new Date(r.args.cible);
+                  // Jour et heure en heure de Paris (pas en UTC) : un rappel
+                  // cree apres minuit heure de Paris tombait la veille.
+                  const jourCible = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(cible);
+                  const heureCible = new Intl.DateTimeFormat("fr-FR", {
+                    timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+                  }).format(cible);
                   await espaceExecuter({ env, jetonGoogle, jetonGoogle2, envoyerTelegram }, "espace_tache", {
                     titre: String(r.args.sujet || (r.outil === "minuteur" ? "Minuteur" : "Rappel")).slice(0, 120),
-                    jour: cible.toISOString().slice(0, 10),
-                    heure: cible.toISOString().slice(11, 16),
+                    jour: jourCible,
+                    heure: heureCible,
                     rappel: r.args.cible,
                     notes: "Créé par JARVIS (routeur instantané).",
                   });
