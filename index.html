@@ -409,11 +409,12 @@ function viewSettings(){
   const st=S.meta.settings||{};
   return '<div class="grid"><section class="card c6"><h2>Prénom</h2><div class="quick" style="margin:0"><input type="text" id="setName" value="'+esc(st.name||"")+'" aria-label="Prénom"><button class="btn primary" data-act="save-name">Enregistrer</button></div></section>'
   +'<section class="card c6"><h2>Synchronisation entre appareils</h2><p class="muted" style="margin-top:0">Statut : <b style="color:var(--ink)">'+(cfg.token?"activée":"désactivée")+'</b>. Tes données sont envoyées dans un Gist secret de ton compte GitHub, rien n\'est public. Crée un jeton sur github.com/settings/tokens (classic) avec uniquement la case « gist », puis colle-le ici, sur chaque appareil.</p><div class="quick" style="margin:0"><input type="password" id="setTok" placeholder="'+(cfg.token?"Jeton enregistré":"ghp_…")+'" aria-label="Jeton GitHub" autocomplete="off"><button class="btn primary" data-act="save-token">Activer</button></div>'+(cfg.token?'<p><button class="btn danger sm" data-act="clear-token">Désactiver</button></p>':"")+'</section>'
-  +'<section class="card c12"><h2>Sauvegarde et code de départ</h2><p class="muted" style="margin-top:0">Exporter copie tout ton contenu. Pour importer, colle un code puis appuie sur Importer.</p><textarea id="setData" style="min-height:120px" aria-label="Données" placeholder="Colle un code ici ou appuie sur Exporter"></textarea><p><button class="btn" data-act="export">Exporter</button> <button class="btn primary" data-act="import">Importer</button></p></section></div>';
+  +'<section class="card c12"><h2>Importer mes données</h2><p class="muted" style="margin-top:0">Copie ton code (appui long sur le code dans la conversation, Copier), puis appuie ci-dessous.</p><p><button class="btn primary" data-act="paste">Coller et importer</button></p><h2 style="margin-top:16px">Sauvegarde</h2><p class="muted" style="margin-top:0">Exporter copie tout ton contenu. Pour importer, colle un code puis appuie sur Importer.</p><textarea id="setData" style="min-height:120px" aria-label="Données" placeholder="Colle un code ici ou appuie sur Exporter"></textarea><p><button class="btn" data-act="export">Exporter</button> <button class="btn primary" data-act="import">Importer</button></p></section></div>';
 }
 const TITLES={reglages:"Réglages",aujourdhui:"Bonjour",objectifs:"Objectifs",agenda:"Agenda",business:"Business sites",actus:"Actualités",vie:"Ma vie"};
 function burst(el){const r=el.getBoundingClientRect();for(let i=0;i<14;i++){const p=document.createElement("span");p.className="pt";p.style.left=(r.left+r.width/2)+"px";p.style.top=(r.top+r.height/2)+"px";const an=Math.random()*6.28,d=20+Math.random()*34;p.style.setProperty("--dx",Math.cos(an)*d+"px");p.style.setProperty("--dy",Math.sin(an)*d+"px");document.body.appendChild(p);setTimeout(()=>p.remove(),750)}}
 function logDay(){const T=today(),tk=todayTasks();const d=S.days[T]||{};const done=tk.filter(t=>t.type==="daily"?t.lastDone===T:t.done).length;put("days",T,Object.assign({},d,{done:done,total:tk.length}))}
+function toast(t){const d=document.createElement("div");d.textContent=t;d.style.cssText="position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:#E9D79A;color:#1A2218;padding:12px 18px;border-radius:14px;z-index:60;max-width:90vw;font-weight:600";document.body.appendChild(d);setTimeout(()=>d.remove(),4000)}
 function render(){
   const a=document.activeElement;
   if(a&&(a.id==="quickTitle"||a.id==="topicName"||a.id==="setTok"||a.id==="setData"||a.id==="setName")&&a.value)return updateNavOnly();
@@ -474,6 +475,18 @@ function formNote(id){
     {k:"body",label:"Contenu",type:"textarea"}
   ],n,v=>put("notes",id||uid(),v),id?()=>del("notes",id):null);
 }
+function importText(txt){
+  txt=String(txt||"").trim();
+  const m=txt.match(/#setup=([A-Za-z0-9_\-%=+\/]+)/);
+  if(m){try{txt=decodeURIComponent(escape(atob(decodeURIComponent(m[1]).replace(/-/g,"+").replace(/_/g,"/"))))}catch(e){return false}}
+  let o;try{o=JSON.parse(txt)}catch(e){return false}
+  if(!o||typeof o!=="object")return false;
+  const t=Date.now();let n=0;
+  COLS.forEach(c=>Object.keys(o[c]||{}).forEach(id=>{S[c][id]=Object.assign({},o[c][id],{_t:t});n++}));
+  if(o.__token&&/^(ghp_|github_pat_)/.test(o.__token)){cfg={token:o.__token};localStorage.setItem(CK,JSON.stringify(cfg));connect()}
+  if(!n&&!o.__token)return false;
+  cache();render();return true;
+}
 function seed(){
   [["Relire mes objectifs (5 min)","matin"],["Faire du sport (30 min)","soir"],["Avancer sur un projet (1 h)","aprem"]].forEach(t=>put("tasks",uid(),{title:t[0],slot:t[1],type:"daily",lastDone:"",done:false,due:""}));
   [["Mon premier objectif","Perso","Modifie-le avec le crayon",10],["Un objectif sport","Sport","",20],["Un objectif business","Business","",5]].forEach(g=>put("goals",uid(),{title:g[0],area:g[1],detail:g[2],progress:g[3]}));
@@ -500,7 +513,8 @@ document.addEventListener("click",e=>{
   else if(act==="save-token"){const v=$("#setTok").value.trim();if(v){cfg={token:v};localStorage.setItem(CK,JSON.stringify(cfg));render();connect()}}
   else if(act==="clear-token"){cfg={};localStorage.removeItem(CK);setSync(false,"Local (sans synchro)");render()}
   else if(act==="export"){$("#setData").value=JSON.stringify(S);$("#setData").select()}
-  else if(act==="import"){try{const o=JSON.parse($("#setData").value);const t=Date.now();COLS.forEach(c=>Object.keys(o[c]||{}).forEach(id=>{S[c][id]=Object.assign({},o[c][id],{_t:t})}));cache();render()}catch(x){$("#setData").value="Code invalide."}}
+  else if(act==="import"){const ok=importText($("#setData").value);$("#setData").value=ok?"Importé.":"Code invalide."}
+  else if(act==="paste"){(navigator.clipboard&&navigator.clipboard.readText?navigator.clipboard.readText():Promise.reject()).then(t=>{const ok=importText(t);toast(ok?"Importé : tes données sont là.":"Le presse-papiers ne contient pas de code valide.")}).catch(()=>toast("Colle le code dans la zone ci-dessous, puis appuie sur Importer."))}
   else if(act==="edit-vision")openForm("Ma vision",[{k:"vision",label:"Ma phrase de vision",type:"textarea"}],S.meta.settings||{},v=>put("meta","settings",Object.assign({},S.meta.settings,v)));
   else if(act==="edit-meta")openForm("Objectif mensuel",[{k:"goal",label:"Chiffre d'affaires visé (€)",type:"number"}],S.meta.settings||{},v=>put("meta","settings",Object.assign({},S.meta.settings,v)));
 });
@@ -518,6 +532,7 @@ document.addEventListener("submit",e=>{
   if(f.dataset.form==="topic"){const i=$("#topicName");const v=i.value.trim();if(!v)return;i.value="";put("topics",uid(),{name:v});}
 });
 
+if(/#setup=/.test(location.hash)){const ok=importText(location.href.slice(location.href.indexOf("#setup=")));history.replaceState(null,"",location.pathname+"#aujourdhui");if(ok)setTimeout(()=>toast("Importé : tes données sont là."),300)}
 route();connect();
 setInterval(()=>{if(!document.hidden&&!document.querySelector("dialog[open]")&&!(document.activeElement&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)))render()},60000);
 })();
