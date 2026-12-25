@@ -857,7 +857,7 @@ function ecolePC(){const dsl=S.ds.slice().sort((a,b)=>a.date<b.date?-1:1);
 
 function moiPC(){const ic={'Identité':['user','#5B8DEF'],'Santé et rééducation':['HEART','#F87171'],'Wingfoil':['WAVE','#38BDF8'],'Course à pied':['repeat','#34D399'],'Autres sports':['bolt','#F5B14A'],'Matériel':['business','#A78BFA'],'Nutrition et hygiène':['LEAF','#34D399'],'Business':['business','#5B8DEF'],'Outils et projets':['stack','#5B8DEF'],'Comment travailler avec moi':['user','#F472B6']};
  const tl=(p,i)=>{const c=ic[p.t]||(/^Nutrition/.test(p.t)?ic['Nutrition et hygiène']:/^Santé/.test(p.t)?ic['Santé et rééducation']:['stack','#34D399']);return `<button class="xm" data-a="dro" data-k="prof" data-i="${i}" style="--c:${c[1]}"><span class="xmi">${icL(HIP[c[0]]||I[c[0]]||I.stack,34)}</span><b>${esc(p.t)}</b></button>`};
- return `<div class="xmoi">${DATA.prof.map(tl).join('')}</div>`+drawer()}
+ return (DATA.prof.length?`<div class="xmoi">${DATA.prof.map(tl).join('')}</div>`:`<section class="vp glass" style="padding:22px 28px"><h2>Ton profil</h2><div class="xe" style="font-size:16px;line-height:1.5">${tok()?'Aucun profil pour l\'instant. Appuie sur « Synchroniser » plus bas pour charger tes données.':'Aucun profil sur cet appareil. Colle ton jeton plus bas (carte Synchronisation) pour charger tes données.'}</div></section>`)+drawer()}
 // ----- business, vrac, moi
 
 const PST=['À contacter','Contacté','Démo','Signé'];
@@ -1101,7 +1101,8 @@ function resetDay(k,v){return (k==='pri'||k==='rout'||k==='hw')&&Array.isArray(v
 async function syncNow(manual){if(!tok()||syncing)return;syncing=true;S.sync={st:'run'};if(manual)render();
  try{let ok=false;for(let essai=0;essai<3&&!ok;essai++){const rem=await pull();const today=iso(now());
    const local={};SK.forEach(k=>local[k]=getK(k));let base=lsGet('vie_base',null);const merged={};
-   if(!rem.data||!rem.data.k){SK.forEach(k=>merged[k]=local[k])}
+   if(rem.data&&!rem.data.k)throw new Error('Format du fichier vie-data non reconnu : rien n\'a été écrit');
+   if(!rem.data){SK.forEach(k=>merged[k]=local[k])}
    else if(!base){try{localStorage.setItem('vie_backup',J(local))}catch(e){}SK.forEach(k=>{const rv=rem.data.k[k]&&rem.data.k[k].v;merged[k]=rv===undefined?local[k]:(rem.data.day&&rem.data.day!==today?resetDay(k,rv):rv)})}
    else SK.forEach(k=>{let rv=rem.data.k[k]&&rem.data.k[k].v;if(rv===undefined){merged[k]=local[k];return}if(rem.data.day&&rem.data.day!==today)rv=resetDay(k,rv);merged[k]=m3(base[k],local[k],rv)});
    const out={v:2,day:today,k:{}};SK.forEach(k=>{out.k[k]={v:merged[k]}});
