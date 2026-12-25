@@ -1,4 +1,4 @@
-<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Ma vie</title><meta name="build-version" content="2026-12-25-a"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="theme-color" content="#091216">
+<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><title>Ma vie</title><meta name="build-version" content="2026-12-25-b"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="theme-color" content="#091216">
 <style>
 :root{--hi:#F29A52;--lo:#C4622A;--edge:#D9692B;--tint:#FFC796;--hlrgb:255,200,150;--bg:#091216;--p1:#13222A;--p2:#0C171C;--bd:rgba(214,235,230,.09);--ink:#EEF3F1;--mut:#8A9A98;--dim:#566866;--am:#EDBC4C;--am2:#C99428;--amrgb:237,188,76;--amtxt:#FFE9B5;--amdark:#1B1405;--sport:#6FD0B8;--biz:#8FB8F0;--eco:#F0A08A;--perso:#B9A6E8;--f:-apple-system,"SF Pro Text","Inter","Helvetica Neue",Arial,sans-serif}
 *{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
@@ -615,6 +615,17 @@ body.v .agc .dh{background:rgba(9,19,17,.96)!important}
 .zg2{padding:24px 0 26px;gap:16px}.zg2t b{font-size:27px}.zbl{height:14px}.zg2n .zgm b{font-size:19px}.zg2n .zgm span{font-size:14px}.zg2p em{font-size:16px}.zgd{font-size:17px}
 .zobj .vp{padding:24px 32px 12px}.zpgrp .zgm b{font-size:18px}.zpgrp .zpr{padding:15px 0}.zpgrp .zgh{font-size:15.5px}
 .zdbar .zbar{flex:none;height:9px}.zdss .zds.zadd{align-self:start!important;height:58px;padding:0}
+
+/* v23 : iPhone */
+html{min-height:100%;background:var(--bg)}
+body{min-height:100vh;min-height:100dvh;touch-action:manipulation;-webkit-text-size-adjust:100%}
+@media(max-width:900px){
+ main{padding-top:calc(env(safe-area-inset-top,0px) + 16px)!important;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 190px)!important}
+ .mnav{padding-bottom:calc(env(safe-area-inset-bottom,0px) + 8px)!important}
+ .fab{bottom:calc(env(safe-area-inset-bottom,0px) + 84px)!important}
+ body{background-attachment:fixed}
+ .app{min-height:100vh;min-height:100dvh}
+}
 </style><body><div id="root"></div>
 <script>
 const THEMES={"blue": "Bleu nuit", "green": "Vert émeraude", "wine": "Bordeaux", "violet": "Violet profond"};const THC={"blue": "#5B8DEF", "green": "#2FBF8A", "wine": "#D6475F", "violet": "#9B6BF2"};
@@ -774,7 +785,7 @@ function agenda(){const v=aView(),m=MOBILE();const ds=aDates();const PX=m?(v==='
  let body,ovs=[];
  if(v==='month')body=`<div class="c" style="padding:10px">${monthGrid()}</div>`;
  else{const g=gridCols(ds,PX);ovs=g.ovs;const n=ds.length;const td=iso(now());
-  body=`<div class="c ${m?'':'agc'}" style="overflow:hidden"><div class="wk" style="grid-template-columns:44px repeat(${n},1fr)"><div class="dh"></div>${ds.map(d=>`<div class="dh ${iso(d)===td?'t':''}">${JC[d.getDay()]} ${d.getDate()}</div>`).join('')}<div>${Array.from({length:17},(_,i)=>`<div class="hr" style="height:${PX}px">${7+i}h</div>`).join('')}</div>${g.cols}</div></div>`}
+  body=`<div class="c ${m?'':'agc'}" style="overflow:${m&&n>3?'auto':'hidden'}"><div class="wk" style="grid-template-columns:44px repeat(${n},${m&&n>3?'minmax(108px,1fr)':'1fr'});${m&&n>3?'min-width:'+(44+n*108)+'px':''}"><div class="dh"></div>${ds.map(d=>`<div class="dh ${iso(d)===td?'t':''}">${JC[d.getDay()]} ${d.getDate()}</div>`).join('')}<div>${Array.from({length:17},(_,i)=>`<div class="hr" style="height:${PX}px">${7+i}h</div>`).join('')}</div>${g.cols}</div></div>`}
  const vac=`<div class="sub" style="margin:0 0 8px">Vacances scolaires du 19 décembre au 3 janvier. ${S.hideC?'':'Aucun cours cette semaine, ton emploi du temps reste à fournir.'}</div>`;
  const un=unplaced();
  const pan=`<div class="c"><div class="h"><b>Tâches à placer</b><span>${un.length}</span></div>${un.map(u=>`<button class="row ${S.selTask===u.id?'selr':''}" data-a="seltask" data-id="${u.id}" style="width:100%;padding:9px 16px"><span class="bar" style="width:3px;height:18px;border-radius:2px;background:${bar(u.dom)}"></span><span class="tt" style="font-size:13px">${esc(u.t)}</span></button>`).join('')||'<div class="empty">Tout est placé.</div>'}<div class="sub" style="padding:8px 16px 12px">${S.selTask?'Clique un créneau libre dans la grille.':'Choisis une tâche, puis clique un créneau libre.'}</div></div>`;
@@ -889,7 +900,7 @@ function vrac(){const m=MOBILE();const lg=S.log.slice(-12).reverse();
  const aide=`<div class="c"><div class="h"><b>Ce que je sais ranger</b><span></span></div>${[['Agenda','« demain 18h lecture 30 min »'],['École','« DS de maths le 12 janvier », « devoir d\'anglais »'],['Objectifs','« je veux lire 10 livres avant mars »'],['Business','« facture à faire », « prospect : nom »']].map(x=>`<div class="row" style="display:block"><div class="tt">${x[0]}</div><div class="sub">${x[1]}</div></div>`).join('')}</div>`;
  if(m)return inp+'<div style="height:12px"></div>'+hist+'<div style="height:12px"></div>'+tri;
  return `<div style="display:grid;grid-template-columns:1.6fr 1fr;gap:16px;align-items:start"><div style="display:grid;gap:16px">${inp}${hist}</div><div style="display:grid;gap:16px">${tri}${aide}</div></div>`}
-function moi(){const m=MOBILE();const pick=`<div class="c" style="padding:16px 20px;margin-bottom:12px"><div class="tt" style="margin-bottom:10px">Style de l'accueil PC</div><div class="swt" style="margin-bottom:16px">${[['lum','Lumineux'],['sob','Sobre']].map(x=>`<button class="${S.look===x[0]?'on':''}" data-a="look" data-k="${x[0]}"><i style="background:var(--am)"></i>${x[1]}</button>`).join('')}</div><div class="tt" style="margin-bottom:10px">Couleurs de l'appli</div><div class="swt">${Object.keys(THEMES).map(k=>`<button class="${S.theme===k?'on':''}" data-a="theme" data-k="${k}"><i style="background:${THC[k]}"></i>${THEMES[k]}</button>`).join('')}</div></div>`;if(!m)return `<div class="xmoiw">${moiPC()}${pausesCard()}${syncCard()}</div>`;return `<div class="${m?'':'moig'}">${DATA.prof.map((p,i)=>{const o=!m||S.moiOpen===i;return `<div class="c" style="margin-bottom:${m?10:12}px"><button class="h" data-a="mo" data-i="${i}" style="width:100%"><b style="flex:1;text-align:left">${esc(p.t)}</b><span>${p.l.length}</span></button>${o?p.l.map(l=>`<div class="row" style="padding:7px 18px"><span style="font-size:13px">${esc(l)}</span></div>`).join(''):''}</div>`}).join('')}</div><div style="height:16px"></div>${pick}${syncCard()}`}
+function moi(){const m=MOBILE();const pick=`<div class="c" style="padding:16px 20px;margin-bottom:12px"><div class="tt" style="margin-bottom:10px">Style de l'accueil PC</div><div class="swt" style="margin-bottom:16px">${[['lum','Lumineux'],['sob','Sobre']].map(x=>`<button class="${S.look===x[0]?'on':''}" data-a="look" data-k="${x[0]}"><i style="background:var(--am)"></i>${x[1]}</button>`).join('')}</div><div class="tt" style="margin-bottom:10px">Couleurs de l'appli</div><div class="swt">${Object.keys(THEMES).map(k=>`<button class="${S.theme===k?'on':''}" data-a="theme" data-k="${k}"><i style="background:${THC[k]}"></i>${THEMES[k]}</button>`).join('')}</div></div>`;if(!m)return `<div class="xmoiw">${moiPC()}${pausesCard()}${syncCard()}</div>`;return `<div class="${m?'':'moig'}">${DATA.prof.map((p,i)=>{const o=!m||S.moiOpen===i;return `<div class="c" style="margin-bottom:${m?10:12}px"><button class="h" data-a="mo" data-i="${i}" style="width:100%"><b style="flex:1;text-align:left">${esc(p.t)}</b><span>${p.l.length}</span></button>${o?p.l.map(l=>`<div class="row" style="padding:7px 18px"><span style="font-size:13px">${esc(l)}</span></div>`).join(''):''}</div>`}).join('')}</div><div style="height:16px"></div>${pausesCard()}${syncCard()}`}
 // ----- ranger
 function ranger(raw){const t=raw.trim();if(!t)return null;const l=t.toLowerCase();const id='x'+Math.random().toString(36).slice(2,7);let where,undo;
  const log=(w,u)=>{S.log.push({id,t,where:w,undo:u});return 'Rangé dans '+w};
@@ -1102,13 +1113,15 @@ async function syncNow(manual){if(!tok()||syncing)return;syncing=true;S.sync={st
  try{let ok=false;for(let essai=0;essai<3&&!ok;essai++){const rem=await pull();const today=iso(now());
    const local={};SK.forEach(k=>local[k]=getK(k));let base=lsGet('vie_base',null);const merged={};
    if(rem.data&&!rem.data.k)throw new Error('Format du fichier vie-data non reconnu : rien n\'a été écrit');
-   if(!rem.data){SK.forEach(k=>merged[k]=local[k])}
+   const rEp=rem.data&&rem.data.ep?String(rem.data.ep):'';const lEp=localStorage.getItem('vie_ep')||'';
+   if(rem.data&&rEp&&rEp!==lEp){SK.forEach(k=>{const rv=rem.data.k[k]&&rem.data.k[k].v;merged[k]=rv===undefined?(Array.isArray(local[k])?[]:local[k]&&typeof local[k]==='object'?{}:local[k]===true?false:local[k]):rv})}
+   else if(!rem.data){SK.forEach(k=>merged[k]=local[k])}
    else if(!base){try{localStorage.setItem('vie_backup',J(local))}catch(e){}SK.forEach(k=>{const rv=rem.data.k[k]&&rem.data.k[k].v;merged[k]=rv===undefined?local[k]:(rem.data.day&&rem.data.day!==today?resetDay(k,rv):rv)})}
    else SK.forEach(k=>{let rv=rem.data.k[k]&&rem.data.k[k].v;if(rv===undefined){merged[k]=local[k];return}if(rem.data.day&&rem.data.day!==today)rv=resetDay(k,rv);merged[k]=m3(base[k],local[k],rv)});
-   const out={v:2,day:today,k:{}};SK.forEach(k=>{out.k[k]={v:merged[k]}});
-   const same=rem.data&&rem.data.k&&rem.data.day===today&&SK.every(k=>rem.data.k[k]&&J(rem.data.k[k].v)===J(merged[k]));
+   const out={v:2,day:today,...(rEp?{ep:rEp}:{}),k:{}};SK.forEach(k=>{out.k[k]={v:merged[k]}});
+   const same=rem.data&&rem.data.k&&rem.data.day===today&&String(rem.data.ep||'')===rEp&&SK.every(k=>rem.data.k[k]&&J(rem.data.k[k].v)===J(merged[k]));
    if(!same){const body={message:'sync',content:b64e(J(out)),...(rem.sha?{sha:rem.sha}:{})};const r=await fetch(API(),{method:'PUT',headers:{...HEAD(),'Content-Type':'application/json'},body:JSON.stringify(body)});if(r.status===409||r.status===422)continue;if(r.status===401||r.status===403)throw new Error('Jeton sans droit d\'écriture sur vie-data');if(!r.ok)throw new Error('Écriture refusée ('+r.status+')')}
-   SK.forEach(k=>setK(k,merged[k]));try{localStorage.setItem('vie_base',J(merged))}catch(e){}save();
+   SK.forEach(k=>setK(k,merged[k]));try{localStorage.setItem('vie_base',J(merged));if(rEp)localStorage.setItem('vie_ep',rEp)}catch(e){}save();
    S.sync={st:'ok',at:Date.now()};try{localStorage.setItem('vie_syncat',String(Date.now()))}catch(e){}ok=true}
   if(!ok)throw new Error('Conflit répété, réessaie')}
  catch(e){S.sync={st:'err',msg:String(e.message||e)}}
